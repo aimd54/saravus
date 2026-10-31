@@ -1,5 +1,18 @@
 saravus
 Copyright The saravus Authors
 
-This product includes software developed by the saravus Authors.
-Licensed under the Apache License, Version 2.0.
+This product includes third-party software linked into the released binaries.
+Every bundled dependency that carries a NOTICE file of its own has that text
+reproduced below, in full and unaltered, as required by section 4(d) of the
+Apache License, Version 2.0.
+
+The web interface embedded in the binary bundles third-party code; its
+licences are served by the binary at /licenses.md. It embeds the
+Atkinson Hyperlegible Next and Mono fonts (Braille Institute of America),
+licensed under the SIL Open Font License 1.1. elkjs, used for the
+graph's layout, is licensed under the Eclipse Public License 2.0; its
+source is at https://github.com/kieler/elkjs.
+
+Dependencies that ship no NOTICE file are not listed here. They remain
+governed by their own license terms, which this file does not modify. The
+Apache License itself is in LICENSE.

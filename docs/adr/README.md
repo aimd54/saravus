@@ -6,3 +6,4 @@ changes only through a new record superseding it.
 
 | Record | Title | Status |
 |---|---|---|
+| [0001](0001-one-go-binary.md) | One Go binary with the interface embedded | accepted |

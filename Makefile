@@ -14,5 +14,47 @@ help: ## List the targets
 lint-docs: ## Lint the Markdown files
 	markdownlint-cli2 "**/*.md"
 
+BINARY  ?= saravus
+MODULE  := github.com/aimd54/saravus
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
+DATE    ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+LDFLAGS := -s -w \
+	-X $(MODULE)/internal/version.version=$(VERSION) \
+	-X $(MODULE)/internal/version.commit=$(COMMIT) \
+	-X $(MODULE)/internal/version.date=$(DATE)
+
+.PHONY: build
+build: ## Build the binary into bin/
+	CGO_ENABLED=0 go build -trimpath -ldflags '$(LDFLAGS)' -o bin/$(BINARY) ./cmd/saravus
+
+.PHONY: fmt-check
+fmt-check: ## Fail if any Go file needs gofmt
+	@out=$$(gofmt -l $$(git ls-files '*.go')); if [ -n "$$out" ]; then echo "gofmt needed on:"; echo "$$out"; exit 1; fi
+
+.PHONY: vet
+vet: ## Run go vet
+	go vet ./...
+
+.PHONY: lint
+lint: ## Run golangci-lint
+	golangci-lint run
+
+.PHONY: tidy-check
+tidy-check: ## Fail if go.mod or go.sum are not tidy
+	go mod tidy -diff
+
+.PHONY: notice
+notice: ## Regenerate NOTICE from the modules linked into the binary
+	go run ./hack/gennotice
+
+.PHONY: notice-check
+notice-check: ## Fail if NOTICE no longer matches the module graph
+	go run ./hack/gennotice -check
+
+.PHONY: test
+test: ## Run the Go tests with the race detector
+	go test -race -timeout 10m ./...
+
 .PHONY: check
-check: lint-docs ## Every local gate; CI runs the same
+check: fmt-check vet lint tidy-check notice-check test lint-docs ## Every local gate; CI runs the same
