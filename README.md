@@ -1,0 +1,39 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/mark-dark.svg">
+    <img src="docs/assets/mark-light.svg" alt="" width="64" height="64">
+  </picture>
+</p>
+
+# saravus
+
+saravus shows the journey of data through a lakehouse, live. Pick a
+dashboard or a table and see every hop back to its sources (topics,
+stream jobs, tables, batch jobs, the BI layer), each with its current
+state: whether the topic is lagging, whether the checkpoint advanced,
+when the table was last written, whether last night's run passed. The
+path comes from OpenLineage; the state comes from run events, metrics,
+alerts and the table catalog.
+
+It works on any stack that emits OpenLineage and exposes a
+Prometheus-compatible query API.
+
+## Status
+
+Under construction. There is no release yet.
+
+## About
+
+saravus is an independent personal project, unaffiliated with any
+company or organization, built from cited public sources.
+
+The name is the Roman name of the Saar, the longest stream feeding the
+Moselle; its Celtic root means "to flow".
+
+Apache, Apache Airflow, Apache Flink, Apache Iceberg, Apache Kafka,
+Apache Spark and Apache Superset are trademarks of the Apache Software
+Foundation.
+
+## Licence
+
+Apache License 2.0; see [LICENSE](LICENSE).
