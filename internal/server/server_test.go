@@ -97,6 +97,16 @@ func (f *fake) Subscribe() (<-chan struct{}, func()) {
 	return f.ticks, func() { close(f.stopped) }
 }
 
+// refresh tells the subscriber of a refresh, unless it has stopped, as a
+// real source drops a subscriber once stopped.
+func (f *fake) refresh() {
+	select {
+	case <-f.stopped:
+	default:
+		f.ticks <- struct{}{}
+	}
+}
+
 // liveFake is a fake whose subscription a test can drive and watch.
 func liveFake(j journey.Journey) *fake {
 	return &fake{j: j, ticks: make(chan struct{}, 1), stopped: make(chan struct{})}
@@ -319,7 +329,7 @@ func TestLiveSendsOnConnectAndPerRefresh(t *testing.T) {
 	if first.Root != "dash" || !first.ObservedAt.Equal(start.Add(time.Minute)) {
 		t.Fatalf("on connect: root %q observed %v", first.Root, first.ObservedAt)
 	}
-	f.ticks <- struct{}{}
+	f.refresh()
 	second := journeyEvent(t, in, "after a refresh")
 	if !second.ObservedAt.Equal(start.Add(2 * time.Minute)) {
 		t.Fatalf("a refresh sent the journey observed %v, want a rebuilt one at %v", second.ObservedAt, start.Add(2*time.Minute))
@@ -359,7 +369,7 @@ func TestLiveRefusesAnInvalidJourney(t *testing.T) {
 	released(t, f, "after a refused connect")
 }
 
-func TestLiveEndsWithAnErrorEvent(t *testing.T) {
+func TestLiveEndsWithAFailedEvent(t *testing.T) {
 	invalid := func(j journey.Journey) (journey.Journey, error) {
 		j.Hops = append(j.Hops, j.Hops[0])
 		return j, nil
@@ -392,12 +402,12 @@ func TestLiveEndsWithAnErrorEvent(t *testing.T) {
 			in := lines(res.Body)
 			block(t, in, "the retry hint")
 			journeyEvent(t, in, "on connect")
-			f.ticks <- struct{}{}
-			if b := block(t, in, "after a refresh"); len(b) != 2 || b[0] != "event: error" || b[1] != tc.want {
-				t.Fatalf("after a refresh: got %q, want an error event with %s", b, tc.want)
+			f.refresh()
+			if b := block(t, in, "after a refresh"); len(b) != 2 || b[0] != "event: failed" || b[1] != tc.want {
+				t.Fatalf("after a refresh: got %q, want a failed event with %s", b, tc.want)
 			}
-			ended(t, in, "after the error event")
-			released(t, f, "after the error event")
+			ended(t, in, "after the failed event")
+			released(t, f, "after the failed event")
 		})
 	}
 }

@@ -85,7 +85,7 @@ func sendError(w http.ResponseWriter, rc *http.ResponseController, status int, m
 	if err != nil {
 		return
 	}
-	if _, err := fmt.Fprintf(w, "event: error\ndata: %s\n\n", b); err != nil {
+	if _, err := fmt.Fprintf(w, "event: failed\ndata: %s\n\n", b); err != nil {
 		return
 	}
 	_ = rc.Flush()
