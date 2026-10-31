@@ -42,5 +42,6 @@ func newRoot() *cobra.Command {
 			fmt.Fprintln(cmd.OutOrStdout(), version.String())
 		},
 	})
+	root.AddCommand(newDemoCmd())
 	return root
 }

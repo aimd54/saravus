@@ -1,0 +1,151 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package server serves the journey API and the embedded interface.
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"strconv"
+
+	"github.com/aimd54/saravus/internal/journey"
+)
+
+// Source is where journeys come from: the demo here, the store later.
+type Source interface {
+	Journey(root string, dir journey.Direction, depth int) (journey.Journey, error)
+	Summaries() journey.Summaries
+	History(id string) (journey.History, error)
+	// Subscribe returns a channel told of every refresh, and a function that
+	// stops it.
+	Subscribe() (<-chan struct{}, func())
+}
+
+const (
+	defaultDepth = 3
+	maxDepth     = 10
+)
+
+type server struct {
+	src Source
+	ui  fs.FS
+	log *slog.Logger
+}
+
+// New returns the handler for every route.
+func New(src Source, ui fs.FS, log *slog.Logger) http.Handler {
+	s := &server{src: src, ui: ui, log: log}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		fmt.Fprintln(w, "ok")
+	})
+	mux.HandleFunc("GET /api/v1/journeys", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, s.src.Summaries())
+	})
+	mux.HandleFunc("GET /api/v1/journeys/{id}", s.journey)
+	mux.HandleFunc("GET /api/v1/journeys/{id}/live", s.live)
+	mux.HandleFunc("GET /api/v1/hops/{id}/history", s.history)
+	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotFound, "no such endpoint")
+	})
+	mux.HandleFunc("GET /", s.app)
+	return secure(mux)
+}
+
+// secure sets the headers every answer carries. The interface loads
+// nothing from another origin; React Flow positions nodes with inline
+// styles, hence 'unsafe-inline' for styles only.
+func secure(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hd := w.Header()
+		hd.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		hd.Set("X-Content-Type-Options", "nosniff")
+		hd.Set("Referrer-Policy", "no-referrer")
+		h.ServeHTTP(w, r)
+	})
+}
+
+type query struct {
+	root  string
+	dir   journey.Direction
+	depth int
+}
+
+func parse(r *http.Request) (query, error) {
+	q := query{root: r.PathValue("id"), depth: defaultDepth}
+	dir, err := journey.ParseDirection(r.URL.Query().Get("direction"))
+	if err != nil {
+		return q, err
+	}
+	q.dir = dir
+	if v := r.URL.Query().Get("depth"); v != "" {
+		d, err := strconv.Atoi(v)
+		if err != nil || d < 1 || d > maxDepth {
+			return q, fmt.Errorf("depth %q: a whole number from 1 to %d", v, maxDepth)
+		}
+		q.depth = d
+	}
+	return q, nil
+}
+
+// build asks the source for a journey and validates it. On failure it
+// returns the status and message to answer with.
+func (s *server) build(q query) (journey.Journey, int, string) {
+	j, err := s.src.Journey(q.root, q.dir, q.depth)
+	switch {
+	case errors.Is(err, journey.ErrNotFound):
+		return j, http.StatusNotFound, "no such hop"
+	case err != nil:
+		s.log.Error("building a journey", "root", q.root, "err", err)
+		return j, http.StatusInternalServerError, "the journey could not be built"
+	}
+	if err := journey.Validate(j); err != nil {
+		s.log.Error("the source built an invalid journey", "root", q.root, "err", err)
+		return j, http.StatusInternalServerError, "the journey could not be built"
+	}
+	return j, http.StatusOK, ""
+}
+
+func (s *server) journey(w http.ResponseWriter, r *http.Request) {
+	q, err := parse(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	j, status, msg := s.build(q)
+	if status != http.StatusOK {
+		writeError(w, status, msg)
+		return
+	}
+	writeJSON(w, http.StatusOK, j)
+}
+
+func (s *server) history(w http.ResponseWriter, r *http.Request) {
+	h, err := s.src.History(r.PathValue("id"))
+	switch {
+	case errors.Is(err, journey.ErrNotFound):
+		writeError(w, http.StatusNotFound, "no such hop")
+	case err != nil:
+		s.log.Error("building a history", "hop", r.PathValue("id"), "err", err)
+		writeError(w, http.StatusInternalServerError, "the history could not be built")
+	default:
+		writeJSON(w, http.StatusOK, h)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
