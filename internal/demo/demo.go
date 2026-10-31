@@ -1,0 +1,172 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package demo is a scripted source of journeys, for documentation
+// screenshots and for working on the interface without a cluster. It holds
+// four scenarios: an incident on a timeline, a
+// large journey, a degraded one and a table with no lineage.
+package demo
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/aimd54/saravus/internal/journey"
+)
+
+// Options sets the demo's timeline.
+type Options struct {
+	// Step is the timeline step to start at: 0 before the nightly run, 1
+	// failed, 2 recovered.
+	Step int
+	// Advance moves to the next step every AdvanceEvery refreshes, looping.
+	Advance      bool
+	AdvanceEvery int
+	// Refresh is how often open views are refreshed; each refresh moves the
+	// observation time on by Refresh.
+	Refresh time.Duration
+}
+
+// Demo serves the scenarios. It is safe for concurrent use.
+type Demo struct {
+	opts Options
+
+	mu   sync.Mutex
+	cur  int // the current step
+	tick int // refreshes since the current step began
+	subs map[chan struct{}]struct{}
+}
+
+// New checks the options and returns a demo at its first step.
+func New(o Options) (*Demo, error) {
+	var errs []error
+	if o.Step < 0 || o.Step >= len(steps) {
+		errs = append(errs, fmt.Errorf("step %d: the timeline has steps 0 to %d", o.Step, len(steps)-1))
+	}
+	if o.Refresh <= 0 {
+		errs = append(errs, fmt.Errorf("refresh %v: must be positive", o.Refresh))
+	}
+	if o.AdvanceEvery < 1 {
+		errs = append(errs, fmt.Errorf("advance every %d refreshes: must be at least 1", o.AdvanceEvery))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return &Demo{opts: o, cur: o.Step, subs: map[chan struct{}]struct{}{}}, nil
+}
+
+// Run refreshes every Refresh until ctx ends.
+func (d *Demo) Run(ctx context.Context) {
+	t := time.NewTicker(d.opts.Refresh)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			d.refresh()
+		}
+	}
+}
+
+// refresh moves the observation time on, advances the timeline when its
+// turn has come, and tells every subscriber.
+func (d *Demo) refresh() {
+	d.mu.Lock()
+	d.tick++
+	if d.opts.Advance && d.tick >= d.opts.AdvanceEvery {
+		d.cur, d.tick = (d.cur+1)%len(steps), 0
+	}
+	for c := range d.subs {
+		select {
+		case c <- struct{}{}:
+		default: // a refresh is already waiting; one is enough
+		}
+	}
+	d.mu.Unlock()
+}
+
+func (d *Demo) step() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.cur
+}
+
+// Subscribe returns a channel told of every refresh, and a function that
+// stops it.
+func (d *Demo) Subscribe() (<-chan struct{}, func()) {
+	c := make(chan struct{}, 1)
+	d.mu.Lock()
+	d.subs[c] = struct{}{}
+	d.mu.Unlock()
+	return c, func() {
+		d.mu.Lock()
+		delete(d.subs, c)
+		d.mu.Unlock()
+	}
+}
+
+// graph is every scenario as observed now.
+func (d *Demo) graph() (journey.Graph, time.Time) {
+	d.mu.Lock()
+	step, tick := d.cur, d.tick
+	d.mu.Unlock()
+	now := steps[step].Add(time.Duration(tick) * d.opts.Refresh)
+	var g journey.Graph
+	add := func(h []journey.Hop, e []journey.Edge) {
+		g.Hops = append(g.Hops, h...)
+		g.Edges = append(g.Edges, e...)
+	}
+	add(incident(step, now))
+	add(large(now))
+	add(degraded(now))
+	add(lone())
+	return g, now
+}
+
+// Journey walks the graph from root.
+func (d *Demo) Journey(root string, dir journey.Direction, depth int) (journey.Journey, error) {
+	g, now := d.graph()
+	return g.Walk(root, dir, depth, now)
+}
+
+// Summaries lists dashboards and end tables, worst first, then by name.
+func (d *Demo) Summaries() journey.Summaries {
+	g, now := d.graph()
+	feeds := map[string]bool{}
+	for _, e := range g.Edges {
+		feeds[e.From] = true
+	}
+	s := journey.Summaries{ObservedAt: now, Journeys: []journey.Summary{}}
+	for _, h := range g.Hops {
+		if h.Role == journey.RoleDashboard || (h.Role == journey.RoleDataset && !feeds[h.ID]) {
+			s.Journeys = append(s.Journeys, journey.Summary{ID: h.ID, Role: h.Role, Kind: h.Kind, KindLabel: h.KindLabel,
+				Name: h.Name, Team: h.Team, State: h.State, Figure: h.Figure})
+		}
+	}
+	slices.SortStableFunc(s.Journeys, func(a, b journey.Summary) int {
+		return cmp.Or(cmp.Compare(journey.Severity(a.State), journey.Severity(b.State)), cmp.Compare(a.Name, b.Name))
+	})
+	return s
+}
+
+// History is a hop's full history: 90 runs for a batch job, none otherwise.
+func (d *Demo) History(id string) (journey.History, error) {
+	g, now := d.graph()
+	for _, h := range g.Hops {
+		if h.ID != id {
+			continue
+		}
+		hist := journey.History{Hop: h, ObservedAt: now, Runs: []journey.HistoryRun{}}
+		if h.Kind == journey.KindBatch {
+			hist.Runs = runHistory(h.ID, h.State, now.Add(-30*time.Minute))
+		}
+		return hist, nil
+	}
+	return journey.History{}, fmt.Errorf("%w: %s", journey.ErrNotFound, id)
+}

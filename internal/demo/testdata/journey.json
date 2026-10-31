@@ -1,0 +1,496 @@
+{
+  "root": "daily-revenue-dashboard",
+  "direction": "upstream",
+  "depth": 5,
+  "observedAt": "2026-10-16T02:40:00Z",
+  "hops": [
+    {
+      "id": "sales-events",
+      "role": "dataset",
+      "kind": "topic",
+      "kindLabel": "KAFKA TOPIC",
+      "name": "sales.events",
+      "team": "team-sales",
+      "state": "ok",
+      "figure": {
+        "text": "lag 120"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "consumer lag 120 records"
+        }
+      ],
+      "detail": {
+        "status": "Consumed by events-ingest, lag within its usual range",
+        "numbers": [
+          {
+            "label": "lag",
+            "value": "120 records"
+          },
+          {
+            "label": "partitions",
+            "value": "12"
+          }
+        ],
+        "outputs": [
+          "events-ingest"
+        ]
+      }
+    },
+    {
+      "id": "events-ingest",
+      "role": "job",
+      "kind": "stream",
+      "kindLabel": "FLINK",
+      "name": "events-ingest",
+      "team": "team-sales",
+      "state": "ok",
+      "figure": {
+        "text": "ckpt 9 s"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "checkpoint completed 9 s ago"
+        }
+      ],
+      "detail": {
+        "status": "Running; last checkpoint 9 s ago",
+        "numbers": [
+          {
+            "label": "checkpoint age",
+            "value": "9 s"
+          },
+          {
+            "label": "restarts",
+            "value": "0"
+          },
+          {
+            "label": "throughput",
+            "value": "1 840 rec/s"
+          },
+          {
+            "label": "uptime",
+            "value": "6 d"
+          }
+        ],
+        "inputs": [
+          "sales.events"
+        ],
+        "outputs": [
+          "sales.events_raw"
+        ]
+      }
+    },
+    {
+      "id": "sales-events-raw",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "sales.events_raw",
+      "team": "team-sales",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T02:39:51Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "snapshot committed by events-ingest"
+        }
+      ],
+      "detail": {
+        "status": "Written 9 s ago by events-ingest",
+        "numbers": [
+          {
+            "label": "last write",
+            "value": "9 s ago"
+          },
+          {
+            "label": "records added",
+            "value": "1 802"
+          },
+          {
+            "label": "commits",
+            "value": "every 10 s"
+          },
+          {
+            "label": "writer",
+            "value": "events-ingest"
+          }
+        ],
+        "inputs": [
+          "events-ingest"
+        ],
+        "outputs": [
+          "daily-revenue"
+        ]
+      }
+    },
+    {
+      "id": "team-ingest",
+      "role": "collapsed",
+      "kind": "team",
+      "kindLabel": "OTHER TEAM",
+      "name": "team-ingest",
+      "team": "team-ingest"
+    },
+    {
+      "id": "ingest-orders",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "ingest.orders",
+      "team": "team-ingest",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T02:39:22Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "snapshot committed 38 s ago"
+        }
+      ],
+      "detail": {
+        "status": "Written 38 s ago; upstream owned by team-ingest",
+        "numbers": [
+          {
+            "label": "last write",
+            "value": "38 s ago"
+          },
+          {
+            "label": "records added",
+            "value": "311"
+          },
+          {
+            "label": "owner",
+            "value": "team-ingest"
+          },
+          {
+            "label": "access",
+            "value": "read grant"
+          }
+        ],
+        "outputs": [
+          "daily-revenue"
+        ]
+      }
+    },
+    {
+      "id": "silver-customers",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "silver.customers",
+      "team": "team-sales",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T02:03:00Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "snapshot committed 37 min ago"
+        }
+      ],
+      "detail": {
+        "status": "Written 37 min ago by customers-refresh",
+        "numbers": [
+          {
+            "label": "last write",
+            "value": "37 min ago"
+          },
+          {
+            "label": "records added",
+            "value": "1 204"
+          },
+          {
+            "label": "commits",
+            "value": "hourly"
+          },
+          {
+            "label": "writer",
+            "value": "customers-refresh"
+          }
+        ],
+        "inputs": [
+          "customers-refresh"
+        ],
+        "outputs": [
+          "daily-revenue"
+        ]
+      }
+    },
+    {
+      "id": "daily-revenue",
+      "role": "job",
+      "kind": "batch",
+      "kindLabel": "SPARK · AIRFLOW",
+      "name": "daily-revenue",
+      "team": "team-sales",
+      "state": "failed",
+      "figure": {
+        "text": "02:14"
+      },
+      "evidence": [
+        {
+          "source": "runs",
+          "observedAt": "2026-10-16T02:14:00Z",
+          "summary": "the run failed after 3 attempts"
+        }
+      ],
+      "detail": {
+        "status": "Failed at 02:14 · attempt 3 of 3",
+        "reason": "ExecutorLostFailure: executor 4 exited, OOMKilled (exit code 137)",
+        "runs": [
+          {
+            "state": "ok",
+            "durationSeconds": 360
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 397
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 434
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 381
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 418
+          },
+          {
+            "state": "late",
+            "durationSeconds": 528
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 402
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 439
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 386
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 423
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 370
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 407
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 444
+          },
+          {
+            "state": "failed",
+            "durationSeconds": 372
+          }
+        ],
+        "cadence": "usually ends 02:10 ± 4 min (learned) · scheduled daily 02:00",
+        "numbers": [
+          {
+            "label": "duration",
+            "value": "6 min 12 s"
+          },
+          {
+            "label": "rows written",
+            "value": "0"
+          },
+          {
+            "label": "next scheduled",
+            "value": "02:00"
+          },
+          {
+            "label": "run id",
+            "value": "app-20261016021402-0007",
+            "machine": true
+          }
+        ],
+        "inputs": [
+          "ingest.orders",
+          "silver.customers",
+          "sales.events_raw"
+        ],
+        "outputs": [
+          "gold.revenue"
+        ],
+        "links": [
+          {
+            "label": "Airflow",
+            "url": "https://airflow.internal/dags/daily_revenue/grid"
+          },
+          {
+            "label": "Spark History",
+            "url": "https://spark-history.internal/history/app-20261016021402-0007"
+          },
+          {
+            "label": "Grafana",
+            "url": "https://grafana.internal/d/saravus-job?var-job=daily-revenue"
+          }
+        ]
+      }
+    },
+    {
+      "id": "gold-revenue",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "gold.revenue",
+      "team": "team-sales",
+      "state": "late",
+      "figure": {
+        "text": "due 02:30"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "no snapshot since yesterday 02:10"
+        }
+      ],
+      "atRisk": {
+        "cause": "daily-revenue"
+      },
+      "detail": {
+        "status": "Late: expected by 02:30, last written yesterday at 02:10",
+        "numbers": [
+          {
+            "label": "last write",
+            "value": "yesterday 02:10"
+          },
+          {
+            "label": "records added",
+            "value": "48 112"
+          },
+          {
+            "label": "expected by",
+            "value": "02:30"
+          },
+          {
+            "label": "writer",
+            "value": "daily-revenue"
+          }
+        ],
+        "inputs": [
+          "daily-revenue"
+        ],
+        "outputs": [
+          "Daily revenue"
+        ]
+      }
+    },
+    {
+      "id": "daily-revenue-dashboard",
+      "role": "dashboard",
+      "kind": "dashboard",
+      "kindLabel": "DASHBOARD",
+      "name": "Daily revenue",
+      "team": "team-sales",
+      "state": "ok",
+      "figure": {
+        "text": "viewed",
+        "since": "2026-10-16T02:37:00Z"
+      },
+      "evidence": [
+        {
+          "source": "superset",
+          "observedAt": "2026-10-16T02:37:00Z",
+          "summary": "viewed, every chart query succeeded"
+        }
+      ],
+      "atRisk": {
+        "cause": "daily-revenue"
+      },
+      "detail": {
+        "status": "Viewed 3 min ago; every chart query succeeded",
+        "numbers": [
+          {
+            "label": "charts",
+            "value": "6"
+          },
+          {
+            "label": "views today",
+            "value": "14"
+          }
+        ],
+        "inputs": [
+          "gold.revenue"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "sales-events\u003eevents-ingest",
+      "from": "sales-events",
+      "to": "events-ingest",
+      "flow": "flowing"
+    },
+    {
+      "id": "events-ingest\u003esales-events-raw",
+      "from": "events-ingest",
+      "to": "sales-events-raw",
+      "flow": "flowing"
+    },
+    {
+      "id": "team-ingest\u003eingest-orders",
+      "from": "team-ingest",
+      "to": "ingest-orders",
+      "flow": "idle"
+    },
+    {
+      "id": "ingest-orders\u003edaily-revenue",
+      "from": "ingest-orders",
+      "to": "daily-revenue",
+      "flow": "idle"
+    },
+    {
+      "id": "silver-customers\u003edaily-revenue",
+      "from": "silver-customers",
+      "to": "daily-revenue",
+      "flow": "idle"
+    },
+    {
+      "id": "sales-events-raw\u003edaily-revenue",
+      "from": "sales-events-raw",
+      "to": "daily-revenue",
+      "flow": "idle"
+    },
+    {
+      "id": "daily-revenue\u003egold-revenue",
+      "from": "daily-revenue",
+      "to": "gold-revenue",
+      "flow": "missing"
+    },
+    {
+      "id": "gold-revenue\u003edaily-revenue-dashboard",
+      "from": "gold-revenue",
+      "to": "daily-revenue-dashboard",
+      "flow": "idle"
+    }
+  ]
+}

@@ -1,0 +1,82 @@
+{
+  "observedAt": "2026-10-16T02:40:00Z",
+  "journeys": [
+    {
+      "id": "weekly-churn",
+      "role": "dashboard",
+      "kind": "dashboard",
+      "kindLabel": "DASHBOARD",
+      "name": "Weekly churn",
+      "team": "team-care",
+      "state": "failed",
+      "figure": {
+        "text": "query failed",
+        "since": "2026-10-16T02:28:00Z"
+      }
+    },
+    {
+      "id": "finance-margin-adjustments",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "finance.margin_adjustments",
+      "team": "team-finance",
+      "state": "unknown",
+      "figure": {
+        "text": "no lineage yet"
+      }
+    },
+    {
+      "id": "lg-dash-1",
+      "role": "dashboard",
+      "kind": "dashboard",
+      "kindLabel": "DASHBOARD",
+      "name": "Card authorisation success and fraud review",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "viewed",
+        "since": "2026-10-16T02:37:00Z"
+      }
+    },
+    {
+      "id": "lg-dash-0",
+      "role": "dashboard",
+      "kind": "dashboard",
+      "kindLabel": "DASHBOARD",
+      "name": "Customer lifetime value by acquisition channel",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "viewed",
+        "since": "2026-10-16T02:38:00Z"
+      }
+    },
+    {
+      "id": "daily-revenue-dashboard",
+      "role": "dashboard",
+      "kind": "dashboard",
+      "kindLabel": "DASHBOARD",
+      "name": "Daily revenue",
+      "team": "team-sales",
+      "state": "ok",
+      "figure": {
+        "text": "viewed",
+        "since": "2026-10-16T02:37:00Z"
+      }
+    },
+    {
+      "id": "lg-dash-2",
+      "role": "dashboard",
+      "kind": "dashboard",
+      "kindLabel": "DASHBOARD",
+      "name": "Parcel delivery promise accuracy",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "viewed",
+        "since": "2026-10-16T02:36:00Z"
+      }
+    }
+  ]
+}

@@ -1,0 +1,758 @@
+{
+  "hop": {
+    "id": "daily-revenue",
+    "role": "job",
+    "kind": "batch",
+    "kindLabel": "SPARK · AIRFLOW",
+    "name": "daily-revenue",
+    "team": "team-sales",
+    "state": "failed",
+    "figure": {
+      "text": "02:14"
+    },
+    "evidence": [
+      {
+        "source": "runs",
+        "observedAt": "2026-10-16T02:14:00Z",
+        "summary": "the run failed after 3 attempts"
+      }
+    ],
+    "detail": {
+      "status": "Failed at 02:14 · attempt 3 of 3",
+      "reason": "ExecutorLostFailure: executor 4 exited, OOMKilled (exit code 137)",
+      "runs": [
+        {
+          "state": "ok",
+          "durationSeconds": 360
+        },
+        {
+          "state": "ok",
+          "durationSeconds": 397
+        },
+        {
+          "state": "ok",
+          "durationSeconds": 434
+        },
+        {
+          "state": "ok",
+          "durationSeconds": 381
+        },
+        {
+          "state": "ok",
+          "durationSeconds": 418
+        },
+        {
+          "state": "late",
+          "durationSeconds": 528
+        },
+        {
+          "state": "ok",
+          "durationSeconds": 402
+        },
+        {
+          "state": "ok",
+          "durationSeconds": 439
+        },
+        {
+          "state": "ok",
+          "durationSeconds": 386
+        },
+        {
+          "state": "ok",
+          "durationSeconds": 423
+        },
+        {
+          "state": "ok",
+          "durationSeconds": 370
+        },
+        {
+          "state": "ok",
+          "durationSeconds": 407
+        },
+        {
+          "state": "ok",
+          "durationSeconds": 444
+        },
+        {
+          "state": "failed",
+          "durationSeconds": 372
+        }
+      ],
+      "cadence": "usually ends 02:10 ± 4 min (learned) · scheduled daily 02:00",
+      "numbers": [
+        {
+          "label": "duration",
+          "value": "6 min 12 s"
+        },
+        {
+          "label": "rows written",
+          "value": "0"
+        },
+        {
+          "label": "next scheduled",
+          "value": "02:00"
+        },
+        {
+          "label": "run id",
+          "value": "app-20261016021402-0007",
+          "machine": true
+        }
+      ],
+      "inputs": [
+        "ingest.orders",
+        "silver.customers",
+        "sales.events_raw"
+      ],
+      "outputs": [
+        "gold.revenue"
+      ],
+      "links": [
+        {
+          "label": "Airflow",
+          "url": "https://airflow.internal/dags/daily_revenue/grid"
+        },
+        {
+          "label": "Spark History",
+          "url": "https://spark-history.internal/history/app-20261016021402-0007"
+        },
+        {
+          "label": "Grafana",
+          "url": "https://grafana.internal/d/saravus-job?var-job=daily-revenue"
+        }
+      ]
+    }
+  },
+  "observedAt": "2026-10-16T02:40:00Z",
+  "runs": [
+    {
+      "id": "daily-revenue-20261016",
+      "start": "2026-10-16T02:00:00Z",
+      "end": "2026-10-16T02:06:00Z",
+      "state": "failed",
+      "reason": "ExecutorLostFailure: executor 4 exited, OOMKilled (exit code 137)"
+    },
+    {
+      "id": "daily-revenue-20261015",
+      "start": "2026-10-15T02:00:00Z",
+      "end": "2026-10-15T02:06:37Z",
+      "state": "ok",
+      "rows": 48131
+    },
+    {
+      "id": "daily-revenue-20261014",
+      "start": "2026-10-14T02:00:00Z",
+      "end": "2026-10-14T02:07:14Z",
+      "state": "ok",
+      "rows": 48262
+    },
+    {
+      "id": "daily-revenue-20261013",
+      "start": "2026-10-13T02:00:00Z",
+      "end": "2026-10-13T02:07:51Z",
+      "state": "ok",
+      "rows": 48393
+    },
+    {
+      "id": "daily-revenue-20261012",
+      "start": "2026-10-12T02:00:00Z",
+      "end": "2026-10-12T02:06:28Z",
+      "state": "ok",
+      "rows": 48524
+    },
+    {
+      "id": "daily-revenue-20261011",
+      "start": "2026-10-11T02:00:00Z",
+      "end": "2026-10-11T02:31:05Z",
+      "state": "late",
+      "rows": 48655
+    },
+    {
+      "id": "daily-revenue-20261010",
+      "start": "2026-10-10T02:00:00Z",
+      "end": "2026-10-10T02:07:42Z",
+      "state": "ok",
+      "rows": 48786
+    },
+    {
+      "id": "daily-revenue-20261009",
+      "start": "2026-10-09T02:00:00Z",
+      "end": "2026-10-09T02:06:19Z",
+      "state": "ok",
+      "rows": 48017
+    },
+    {
+      "id": "daily-revenue-20261008",
+      "start": "2026-10-08T02:00:00Z",
+      "end": "2026-10-08T02:06:56Z",
+      "state": "ok",
+      "rows": 48148
+    },
+    {
+      "id": "daily-revenue-20261007",
+      "start": "2026-10-07T02:00:00Z",
+      "end": "2026-10-07T02:07:33Z",
+      "state": "ok",
+      "rows": 48279
+    },
+    {
+      "id": "daily-revenue-20261006",
+      "start": "2026-10-06T02:00:00Z",
+      "end": "2026-10-06T02:06:10Z",
+      "state": "ok",
+      "rows": 48410
+    },
+    {
+      "id": "daily-revenue-20261005",
+      "start": "2026-10-05T02:00:00Z",
+      "end": "2026-10-05T02:06:47Z",
+      "state": "failed",
+      "reason": "ExecutorLostFailure: executor 2 exited, OOMKilled (exit code 137)"
+    },
+    {
+      "id": "daily-revenue-20261004",
+      "start": "2026-10-04T02:00:00Z",
+      "end": "2026-10-04T02:07:24Z",
+      "state": "ok",
+      "rows": 48672
+    },
+    {
+      "id": "daily-revenue-20261003",
+      "start": "2026-10-03T02:00:00Z",
+      "end": "2026-10-03T02:06:01Z",
+      "state": "ok",
+      "rows": 48803
+    },
+    {
+      "id": "daily-revenue-20261002",
+      "start": "2026-10-02T02:00:00Z",
+      "end": "2026-10-02T02:06:38Z",
+      "state": "ok",
+      "rows": 48034
+    },
+    {
+      "id": "daily-revenue-20261001",
+      "start": "2026-10-01T02:00:00Z",
+      "end": "2026-10-01T02:07:15Z",
+      "state": "ok",
+      "rows": 48165
+    },
+    {
+      "id": "daily-revenue-20260930",
+      "start": "2026-09-30T02:00:00Z",
+      "end": "2026-09-30T02:07:52Z",
+      "state": "ok",
+      "rows": 48296
+    },
+    {
+      "id": "daily-revenue-20260929",
+      "start": "2026-09-29T02:00:00Z",
+      "end": "2026-09-29T02:06:29Z",
+      "state": "ok",
+      "rows": 48427
+    },
+    {
+      "id": "daily-revenue-20260928",
+      "start": "2026-09-28T02:00:00Z",
+      "end": "2026-09-28T02:07:06Z",
+      "state": "ok",
+      "rows": 48558
+    },
+    {
+      "id": "daily-revenue-20260927",
+      "start": "2026-09-27T02:00:00Z",
+      "end": "2026-09-27T02:07:43Z",
+      "state": "ok",
+      "rows": 48689
+    },
+    {
+      "id": "daily-revenue-20260926",
+      "start": "2026-09-26T02:00:00Z",
+      "end": "2026-09-26T02:06:20Z",
+      "state": "ok",
+      "rows": 48820
+    },
+    {
+      "id": "daily-revenue-20260925",
+      "start": "2026-09-25T02:00:00Z",
+      "end": "2026-09-25T02:06:57Z",
+      "state": "ok",
+      "rows": 48051
+    },
+    {
+      "id": "daily-revenue-20260924",
+      "start": "2026-09-24T02:00:00Z",
+      "end": "2026-09-24T02:31:34Z",
+      "state": "late",
+      "rows": 48182
+    },
+    {
+      "id": "daily-revenue-20260923",
+      "start": "2026-09-23T02:00:00Z",
+      "end": "2026-09-23T02:06:11Z",
+      "state": "ok",
+      "rows": 48313
+    },
+    {
+      "id": "daily-revenue-20260922",
+      "start": "2026-09-22T02:00:00Z",
+      "end": "2026-09-22T02:06:48Z",
+      "state": "ok",
+      "rows": 48444
+    },
+    {
+      "id": "daily-revenue-20260921",
+      "start": "2026-09-21T02:00:00Z",
+      "end": "2026-09-21T02:07:25Z",
+      "state": "ok",
+      "rows": 48575
+    },
+    {
+      "id": "daily-revenue-20260920",
+      "start": "2026-09-20T02:00:00Z",
+      "end": "2026-09-20T02:06:02Z",
+      "state": "ok",
+      "rows": 48706
+    },
+    {
+      "id": "daily-revenue-20260919",
+      "start": "2026-09-19T02:00:00Z",
+      "end": "2026-09-19T02:06:39Z",
+      "state": "ok",
+      "rows": 48837
+    },
+    {
+      "id": "daily-revenue-20260918",
+      "start": "2026-09-18T02:00:00Z",
+      "end": "2026-09-18T02:07:16Z",
+      "state": "ok",
+      "rows": 48068
+    },
+    {
+      "id": "daily-revenue-20260917",
+      "start": "2026-09-17T02:00:00Z",
+      "end": "2026-09-17T02:07:53Z",
+      "state": "ok",
+      "rows": 48199
+    },
+    {
+      "id": "daily-revenue-20260916",
+      "start": "2026-09-16T02:00:00Z",
+      "end": "2026-09-16T02:06:30Z",
+      "state": "ok",
+      "rows": 48330
+    },
+    {
+      "id": "daily-revenue-20260915",
+      "start": "2026-09-15T02:00:00Z",
+      "end": "2026-09-15T02:07:07Z",
+      "state": "ok",
+      "rows": 48461
+    },
+    {
+      "id": "daily-revenue-20260914",
+      "start": "2026-09-14T02:00:00Z",
+      "end": "2026-09-14T02:07:44Z",
+      "state": "ok",
+      "rows": 48592
+    },
+    {
+      "id": "daily-revenue-20260913",
+      "start": "2026-09-13T02:00:00Z",
+      "end": "2026-09-13T02:06:21Z",
+      "state": "ok",
+      "rows": 48723
+    },
+    {
+      "id": "daily-revenue-20260912",
+      "start": "2026-09-12T02:00:00Z",
+      "end": "2026-09-12T02:06:58Z",
+      "state": "failed",
+      "reason": "ExecutorLostFailure: executor 2 exited, OOMKilled (exit code 137)"
+    },
+    {
+      "id": "daily-revenue-20260911",
+      "start": "2026-09-11T02:00:00Z",
+      "end": "2026-09-11T02:07:35Z",
+      "state": "ok",
+      "rows": 48085
+    },
+    {
+      "id": "daily-revenue-20260910",
+      "start": "2026-09-10T02:00:00Z",
+      "end": "2026-09-10T02:06:12Z",
+      "state": "ok",
+      "rows": 48216
+    },
+    {
+      "id": "daily-revenue-20260909",
+      "start": "2026-09-09T02:00:00Z",
+      "end": "2026-09-09T02:06:49Z",
+      "state": "ok",
+      "rows": 48347
+    },
+    {
+      "id": "daily-revenue-20260908",
+      "start": "2026-09-08T02:00:00Z",
+      "end": "2026-09-08T02:07:26Z",
+      "state": "ok",
+      "rows": 48478
+    },
+    {
+      "id": "daily-revenue-20260907",
+      "start": "2026-09-07T02:00:00Z",
+      "end": "2026-09-07T02:30:03Z",
+      "state": "late",
+      "rows": 48609
+    },
+    {
+      "id": "daily-revenue-20260906",
+      "start": "2026-09-06T02:00:00Z",
+      "end": "2026-09-06T02:06:40Z",
+      "state": "ok",
+      "rows": 48740
+    },
+    {
+      "id": "daily-revenue-20260905",
+      "start": "2026-09-05T02:00:00Z",
+      "end": "2026-09-05T02:07:17Z",
+      "state": "ok",
+      "rows": 48871
+    },
+    {
+      "id": "daily-revenue-20260904",
+      "start": "2026-09-04T02:00:00Z",
+      "end": "2026-09-04T02:07:54Z",
+      "state": "ok",
+      "rows": 48102
+    },
+    {
+      "id": "daily-revenue-20260903",
+      "start": "2026-09-03T02:00:00Z",
+      "end": "2026-09-03T02:06:31Z",
+      "state": "ok",
+      "rows": 48233
+    },
+    {
+      "id": "daily-revenue-20260902",
+      "start": "2026-09-02T02:00:00Z",
+      "end": "2026-09-02T02:07:08Z",
+      "state": "ok",
+      "rows": 48364
+    },
+    {
+      "id": "daily-revenue-20260901",
+      "start": "2026-09-01T02:00:00Z",
+      "end": "2026-09-01T02:07:45Z",
+      "state": "ok",
+      "rows": 48495
+    },
+    {
+      "id": "daily-revenue-20260831",
+      "start": "2026-08-31T02:00:00Z",
+      "end": "2026-08-31T02:06:22Z",
+      "state": "ok",
+      "rows": 48626
+    },
+    {
+      "id": "daily-revenue-20260830",
+      "start": "2026-08-30T02:00:00Z",
+      "end": "2026-08-30T02:06:59Z",
+      "state": "ok",
+      "rows": 48757
+    },
+    {
+      "id": "daily-revenue-20260829",
+      "start": "2026-08-29T02:00:00Z",
+      "end": "2026-08-29T02:07:36Z",
+      "state": "ok",
+      "rows": 48888
+    },
+    {
+      "id": "daily-revenue-20260828",
+      "start": "2026-08-28T02:00:00Z",
+      "end": "2026-08-28T02:06:13Z",
+      "state": "ok",
+      "rows": 48119
+    },
+    {
+      "id": "daily-revenue-20260827",
+      "start": "2026-08-27T02:00:00Z",
+      "end": "2026-08-27T02:06:50Z",
+      "state": "ok",
+      "rows": 48250
+    },
+    {
+      "id": "daily-revenue-20260826",
+      "start": "2026-08-26T02:00:00Z",
+      "end": "2026-08-26T02:07:27Z",
+      "state": "ok",
+      "rows": 48381
+    },
+    {
+      "id": "daily-revenue-20260825",
+      "start": "2026-08-25T02:00:00Z",
+      "end": "2026-08-25T02:06:04Z",
+      "state": "ok",
+      "rows": 48512
+    },
+    {
+      "id": "daily-revenue-20260824",
+      "start": "2026-08-24T02:00:00Z",
+      "end": "2026-08-24T02:06:41Z",
+      "state": "ok",
+      "rows": 48643
+    },
+    {
+      "id": "daily-revenue-20260823",
+      "start": "2026-08-23T02:00:00Z",
+      "end": "2026-08-23T02:07:18Z",
+      "state": "ok",
+      "rows": 48774
+    },
+    {
+      "id": "daily-revenue-20260822",
+      "start": "2026-08-22T02:00:00Z",
+      "end": "2026-08-22T02:07:55Z",
+      "state": "ok",
+      "rows": 48005
+    },
+    {
+      "id": "daily-revenue-20260821",
+      "start": "2026-08-21T02:00:00Z",
+      "end": "2026-08-21T02:30:32Z",
+      "state": "late",
+      "rows": 48136
+    },
+    {
+      "id": "daily-revenue-20260820",
+      "start": "2026-08-20T02:00:00Z",
+      "end": "2026-08-20T02:07:09Z",
+      "state": "failed",
+      "reason": "ExecutorLostFailure: executor 2 exited, OOMKilled (exit code 137)"
+    },
+    {
+      "id": "daily-revenue-20260819",
+      "start": "2026-08-19T02:00:00Z",
+      "end": "2026-08-19T02:07:46Z",
+      "state": "ok",
+      "rows": 48398
+    },
+    {
+      "id": "daily-revenue-20260818",
+      "start": "2026-08-18T02:00:00Z",
+      "end": "2026-08-18T02:06:23Z",
+      "state": "ok",
+      "rows": 48529
+    },
+    {
+      "id": "daily-revenue-20260817",
+      "start": "2026-08-17T02:00:00Z",
+      "end": "2026-08-17T02:07:00Z",
+      "state": "ok",
+      "rows": 48660
+    },
+    {
+      "id": "daily-revenue-20260816",
+      "start": "2026-08-16T02:00:00Z",
+      "end": "2026-08-16T02:07:37Z",
+      "state": "ok",
+      "rows": 48791
+    },
+    {
+      "id": "daily-revenue-20260815",
+      "start": "2026-08-15T02:00:00Z",
+      "end": "2026-08-15T02:06:14Z",
+      "state": "ok",
+      "rows": 48022
+    },
+    {
+      "id": "daily-revenue-20260814",
+      "start": "2026-08-14T02:00:00Z",
+      "end": "2026-08-14T02:06:51Z",
+      "state": "ok",
+      "rows": 48153
+    },
+    {
+      "id": "daily-revenue-20260813",
+      "start": "2026-08-13T02:00:00Z",
+      "end": "2026-08-13T02:07:28Z",
+      "state": "ok",
+      "rows": 48284
+    },
+    {
+      "id": "daily-revenue-20260812",
+      "start": "2026-08-12T02:00:00Z",
+      "end": "2026-08-12T02:06:05Z",
+      "state": "ok",
+      "rows": 48415
+    },
+    {
+      "id": "daily-revenue-20260811",
+      "start": "2026-08-11T02:00:00Z",
+      "end": "2026-08-11T02:06:42Z",
+      "state": "ok",
+      "rows": 48546
+    },
+    {
+      "id": "daily-revenue-20260810",
+      "start": "2026-08-10T02:00:00Z",
+      "end": "2026-08-10T02:07:19Z",
+      "state": "ok",
+      "rows": 48677
+    },
+    {
+      "id": "daily-revenue-20260809",
+      "start": "2026-08-09T02:00:00Z",
+      "end": "2026-08-09T02:07:56Z",
+      "state": "ok",
+      "rows": 48808
+    },
+    {
+      "id": "daily-revenue-20260808",
+      "start": "2026-08-08T02:00:00Z",
+      "end": "2026-08-08T02:06:33Z",
+      "state": "ok",
+      "rows": 48039
+    },
+    {
+      "id": "daily-revenue-20260807",
+      "start": "2026-08-07T02:00:00Z",
+      "end": "2026-08-07T02:07:10Z",
+      "state": "ok",
+      "rows": 48170
+    },
+    {
+      "id": "daily-revenue-20260806",
+      "start": "2026-08-06T02:00:00Z",
+      "end": "2026-08-06T02:07:47Z",
+      "state": "ok",
+      "rows": 48301
+    },
+    {
+      "id": "daily-revenue-20260805",
+      "start": "2026-08-05T02:00:00Z",
+      "end": "2026-08-05T02:06:24Z",
+      "state": "ok",
+      "rows": 48432
+    },
+    {
+      "id": "daily-revenue-20260804",
+      "start": "2026-08-04T02:00:00Z",
+      "end": "2026-08-04T02:31:01Z",
+      "state": "late",
+      "rows": 48563
+    },
+    {
+      "id": "daily-revenue-20260803",
+      "start": "2026-08-03T02:00:00Z",
+      "end": "2026-08-03T02:07:38Z",
+      "state": "ok",
+      "rows": 48694
+    },
+    {
+      "id": "daily-revenue-20260802",
+      "start": "2026-08-02T02:00:00Z",
+      "end": "2026-08-02T02:06:15Z",
+      "state": "ok",
+      "rows": 48825
+    },
+    {
+      "id": "daily-revenue-20260801",
+      "start": "2026-08-01T02:00:00Z",
+      "end": "2026-08-01T02:06:52Z",
+      "state": "ok",
+      "rows": 48056
+    },
+    {
+      "id": "daily-revenue-20260731",
+      "start": "2026-07-31T02:00:00Z",
+      "end": "2026-07-31T02:07:29Z",
+      "state": "ok",
+      "rows": 48187
+    },
+    {
+      "id": "daily-revenue-20260730",
+      "start": "2026-07-30T02:00:00Z",
+      "end": "2026-07-30T02:06:06Z",
+      "state": "ok",
+      "rows": 48318
+    },
+    {
+      "id": "daily-revenue-20260729",
+      "start": "2026-07-29T02:00:00Z",
+      "end": "2026-07-29T02:06:43Z",
+      "state": "ok",
+      "rows": 48449
+    },
+    {
+      "id": "daily-revenue-20260728",
+      "start": "2026-07-28T02:00:00Z",
+      "end": "2026-07-28T02:07:20Z",
+      "state": "failed",
+      "reason": "ExecutorLostFailure: executor 2 exited, OOMKilled (exit code 137)"
+    },
+    {
+      "id": "daily-revenue-20260727",
+      "start": "2026-07-27T02:00:00Z",
+      "end": "2026-07-27T02:07:57Z",
+      "state": "ok",
+      "rows": 48711
+    },
+    {
+      "id": "daily-revenue-20260726",
+      "start": "2026-07-26T02:00:00Z",
+      "end": "2026-07-26T02:06:34Z",
+      "state": "ok",
+      "rows": 48842
+    },
+    {
+      "id": "daily-revenue-20260725",
+      "start": "2026-07-25T02:00:00Z",
+      "end": "2026-07-25T02:07:11Z",
+      "state": "ok",
+      "rows": 48073
+    },
+    {
+      "id": "daily-revenue-20260724",
+      "start": "2026-07-24T02:00:00Z",
+      "end": "2026-07-24T02:07:48Z",
+      "state": "ok",
+      "rows": 48204
+    },
+    {
+      "id": "daily-revenue-20260723",
+      "start": "2026-07-23T02:00:00Z",
+      "end": "2026-07-23T02:06:25Z",
+      "state": "ok",
+      "rows": 48335
+    },
+    {
+      "id": "daily-revenue-20260722",
+      "start": "2026-07-22T02:00:00Z",
+      "end": "2026-07-22T02:07:02Z",
+      "state": "ok",
+      "rows": 48466
+    },
+    {
+      "id": "daily-revenue-20260721",
+      "start": "2026-07-21T02:00:00Z",
+      "end": "2026-07-21T02:07:39Z",
+      "state": "ok",
+      "rows": 48597
+    },
+    {
+      "id": "daily-revenue-20260720",
+      "start": "2026-07-20T02:00:00Z",
+      "end": "2026-07-20T02:06:16Z",
+      "state": "ok",
+      "rows": 48728
+    },
+    {
+      "id": "daily-revenue-20260719",
+      "start": "2026-07-19T02:00:00Z",
+      "end": "2026-07-19T02:06:53Z",
+      "state": "ok",
+      "rows": 48859
+    }
+  ]
+}
