@@ -1,0 +1,23 @@
+# Editor and OS noise
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+
+# Claude Code local settings
+.claude/settings.local.json*
+
+# Local files
+*.private.*
+
+# Build output
+/bin/
+/web/node_modules/
+/web/dist/*
+!/web/dist/.keep
+/web/test-results/
+/web/playwright-report/
+
+# Tool state written by mise
+/.mise/

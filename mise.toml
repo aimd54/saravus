@@ -1,0 +1,8 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+
+[tools]
+go = "1.27.3"
+node = "26.12.1"
+"npm:markdownlint-cli2" = "0.24.0"
+"aqua:golangci/golangci-lint" = "2.15.0"

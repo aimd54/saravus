@@ -1,0 +1,22 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# markdownlint-cli2 configuration, used by make lint-docs and CI.
+
+config:
+  # Line length: wide tables and long links are kept on purpose.
+  MD013: false
+  # Inline HTML: only the README's themed mark.
+  MD033:
+    allowed_elements: [p, picture, source, img]
+  # The README opens with its mark above the title.
+  MD041:
+    allow_preamble: true
+  # Table pipe alignment: padded and compact tables are both fine.
+  MD060: false
+
+# Skip anything gitignored.
+gitignore: true
+
+ignores:
+  - "web/node_modules/**"
