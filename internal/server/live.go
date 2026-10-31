@@ -60,10 +60,12 @@ func (s *server) live(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
-			j, status, _ := s.build(q)
+			j, status, msg := s.build(q)
 			if status != http.StatusOK {
-				// The hop went away or the source failed; the client's
-				// reconnection will get the answer as a status.
+				// The hop went away or the source failed. A stream cannot
+				// change its status, so say why in an event and close; the
+				// client falls back to a plain request for the answer.
+				sendError(w, rc, status, msg)
 				return
 			}
 			if send(j) != nil {
@@ -71,4 +73,20 @@ func (s *server) live(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+}
+
+// sendError writes the event that ends a stream, carrying what a plain
+// request would have been answered with.
+func sendError(w http.ResponseWriter, rc *http.ResponseController, status int, msg string) {
+	b, err := json.Marshal(struct {
+		Error  string `json:"error"`
+		Status int    `json:"status"`
+	}{msg, status})
+	if err != nil {
+		return
+	}
+	if _, err := fmt.Fprintf(w, "event: error\ndata: %s\n\n", b); err != nil {
+		return
+	}
+	_ = rc.Flush()
 }

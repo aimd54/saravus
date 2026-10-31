@@ -135,7 +135,8 @@ func (d *Demo) Journey(root string, dir journey.Direction, depth int) (journey.J
 	return g.Walk(root, dir, depth, now)
 }
 
-// Summaries lists dashboards and end tables, worst first, then by name.
+// Summaries lists dashboards and end tables, then by name within each rank:
+// failed, late, at risk, unknown, ok.
 func (d *Demo) Summaries() journey.Summaries {
 	g, now := d.graph()
 	feeds := map[string]bool{}
@@ -146,13 +147,26 @@ func (d *Demo) Summaries() journey.Summaries {
 	for _, h := range g.Hops {
 		if h.Role == journey.RoleDashboard || (h.Role == journey.RoleDataset && !feeds[h.ID]) {
 			s.Journeys = append(s.Journeys, journey.Summary{ID: h.ID, Role: h.Role, Kind: h.Kind, KindLabel: h.KindLabel,
-				Name: h.Name, Team: h.Team, State: h.State, Figure: h.Figure})
+				Name: h.Name, Team: h.Team, State: h.State, Figure: h.Figure, AtRisk: h.AtRisk})
 		}
 	}
 	slices.SortStableFunc(s.Journeys, func(a, b journey.Summary) int {
-		return cmp.Or(cmp.Compare(journey.Severity(a.State), journey.Severity(b.State)), cmp.Compare(a.Name, b.Name))
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(a.Name, b.Name))
 	})
 	return s
+}
+
+// rank orders summaries from the worst. A summary whose own state is ok or
+// unknown but which sits downstream of a late or failed hop ranks just after
+// the late ones.
+func rank(s journey.Summary) int {
+	switch {
+	case s.State == journey.StateFailed || s.State == journey.StateLate:
+		return journey.Severity(s.State)
+	case s.AtRisk != nil:
+		return 2
+	}
+	return journey.Severity(s.State) + 1
 }
 
 // History is a hop's full history: 90 runs for a batch job, none otherwise.

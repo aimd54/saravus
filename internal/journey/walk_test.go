@@ -104,6 +104,21 @@ func TestCauseBeyondTheWalkIsCleared(t *testing.T) {
 	}
 }
 
+func TestCauseInsideTheWalkIsKept(t *testing.T) {
+	g := chain()
+	g.Hops[3].AtRisk = &AtRisk{Cause: "b"}
+	j := walk(t, g, "d", Upstream, 3)
+	for _, h := range j.Hops {
+		if h.ID == "d" {
+			if h.AtRisk == nil || h.AtRisk.Cause != "b" {
+				t.Fatalf("d should stay at risk from b, got %+v", h.AtRisk)
+			}
+			return
+		}
+	}
+	t.Fatal("d is missing from the walk")
+}
+
 func TestWalkRefusals(t *testing.T) {
 	if _, err := chain().Walk("nowhere", Upstream, 1, at); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown root: %v", err)

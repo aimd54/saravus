@@ -56,11 +56,104 @@ func TestDefectsRefused(t *testing.T) {
 		{"edge to nowhere", "edge", func(j *Journey) { j.Edges[0].To = "gone" }},
 		{"duplicate edge", "edge", func(j *Journey) { j.Edges = append(j.Edges, j.Edges[0]) }},
 		{"unknown flow", "flow", func(j *Journey) { j.Edges[0].Flow = "dripping" }},
+		{"no name", "has no name", func(j *Journey) { j.Hops[2].Name = "" }},
+		{"edge from nowhere", "outside the journey", func(j *Journey) { j.Edges[0].From = "gone" }},
+		{"edge without an id", "empty or appears twice", func(j *Journey) { j.Edges[0].ID = "" }},
+		{"collapsed with evidence", "only its team", func(j *Journey) { j.Hops[0].Evidence = []Evidence{{Source: "metrics", Summary: "late"}} }},
+		{"collapsed at risk", "only its team", func(j *Journey) { j.Hops[0].AtRisk = &AtRisk{Cause: "job"} }},
+		{"collapsed with a detail", "only its team", func(j *Journey) { j.Hops[0].Detail = &Detail{Status: "failed"} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			j := valid()
 			tc.edit(&j)
 			err := Validate(j)
+			if err == nil {
+				t.Fatal("accepted")
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error %q does not mention %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func validSummaries() Summaries {
+	return Summaries{
+		ObservedAt: time.Date(2026, 10, 16, 2, 40, 0, 0, time.UTC),
+		Journeys: []Summary{
+			{ID: "dash", Role: RoleDashboard, Kind: KindDashboard, KindLabel: "DASHBOARD", Name: "Daily revenue", Team: "team-sales", State: StateOK, AtRisk: &AtRisk{Cause: "job"}},
+			{ID: "tbl", Role: RoleDataset, Kind: KindTable, KindLabel: "ICEBERG TABLE", Name: "gold.revenue", Team: "team-sales", State: StateLate},
+		},
+	}
+}
+
+func TestValidSummariesAccepted(t *testing.T) {
+	if err := ValidateSummaries(validSummaries()); err != nil {
+		t.Fatalf("valid summaries were refused: %v", err)
+	}
+	if err := ValidateSummaries(Summaries{}); err != nil {
+		t.Fatalf("an empty list was refused: %v", err)
+	}
+}
+
+func TestSummaryDefectsRefused(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		edit       func(*Summaries)
+	}{
+		{"empty id", "without an id", func(s *Summaries) { s.Journeys[0].ID = "" }},
+		{"duplicate id", "appears twice", func(s *Summaries) { s.Journeys[1].ID = "dash" }},
+		{"no role", "does not fit", func(s *Summaries) { s.Journeys[0].Role = "" }},
+		{"kind against role", "does not fit", func(s *Summaries) { s.Journeys[1].Kind = KindDashboard }},
+		{"no name", "has no name", func(s *Summaries) { s.Journeys[0].Name = "" }},
+		{"no team", "has no team", func(s *Summaries) { s.Journeys[1].Team = "" }},
+		{"no state", "state", func(s *Summaries) { s.Journeys[1].State = "" }},
+		{"unknown state", "state", func(s *Summaries) { s.Journeys[1].State = "green" }},
+		{"cause is itself", "at-risk cause", func(s *Summaries) { s.Journeys[0].AtRisk.Cause = "dash" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := validSummaries()
+			tc.edit(&s)
+			err := ValidateSummaries(s)
+			if err == nil {
+				t.Fatal("accepted")
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error %q does not mention %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func validHistory() History {
+	return History{
+		Hop:        Hop{ID: "job", Role: RoleJob, Kind: KindBatch, KindLabel: "SPARK", Name: "daily", Team: "team-sales", State: StateFailed},
+		ObservedAt: time.Date(2026, 10, 16, 2, 40, 0, 0, time.UTC),
+		Runs:       []HistoryRun{{ID: "r1", State: StateFailed}},
+	}
+}
+
+func TestValidHistoryAccepted(t *testing.T) {
+	if err := ValidateHistory(validHistory()); err != nil {
+		t.Fatalf("a valid history was refused: %v", err)
+	}
+}
+
+func TestHistoryDefectsRefused(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		edit       func(*History)
+	}{
+		{"hop without an id", "without a hop id", func(h *History) { h.Hop.ID = "" }},
+		{"kind against role", "does not fit", func(h *History) { h.Hop.Kind = KindTable }},
+		{"no team", "has no team", func(h *History) { h.Hop.Team = "" }},
+		{"no state", "state", func(h *History) { h.Hop.State = "" }},
+		{"no name", "has no name", func(h *History) { h.Hop.Name = "" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := validHistory()
+			tc.edit(&h)
+			err := ValidateHistory(h)
 			if err == nil {
 				t.Fatal("accepted")
 			}

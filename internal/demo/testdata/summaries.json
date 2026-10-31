@@ -12,6 +12,57 @@
       "figure": {
         "text": "query failed",
         "since": "2026-10-16T02:28:00Z"
+      },
+      "atRisk": {
+        "cause": "churn-weekly"
+      }
+    },
+    {
+      "id": "lg-dash-1",
+      "role": "dashboard",
+      "kind": "dashboard",
+      "kindLabel": "DASHBOARD",
+      "name": "Card authorisation success and fraud review",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "viewed",
+        "since": "2026-10-16T02:37:00Z"
+      },
+      "atRisk": {
+        "cause": "lg-batch-5"
+      }
+    },
+    {
+      "id": "daily-revenue-dashboard",
+      "role": "dashboard",
+      "kind": "dashboard",
+      "kindLabel": "DASHBOARD",
+      "name": "Daily revenue",
+      "team": "team-sales",
+      "state": "ok",
+      "figure": {
+        "text": "viewed",
+        "since": "2026-10-16T02:37:00Z"
+      },
+      "atRisk": {
+        "cause": "daily-revenue"
+      }
+    },
+    {
+      "id": "lg-dash-2",
+      "role": "dashboard",
+      "kind": "dashboard",
+      "kindLabel": "DASHBOARD",
+      "name": "Parcel delivery promise accuracy",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "viewed",
+        "since": "2026-10-16T02:36:00Z"
+      },
+      "atRisk": {
+        "cause": "lg-batch-5"
       }
     },
     {
@@ -27,19 +78,6 @@
       }
     },
     {
-      "id": "lg-dash-1",
-      "role": "dashboard",
-      "kind": "dashboard",
-      "kindLabel": "DASHBOARD",
-      "name": "Card authorisation success and fraud review",
-      "team": "team-analytics",
-      "state": "ok",
-      "figure": {
-        "text": "viewed",
-        "since": "2026-10-16T02:37:00Z"
-      }
-    },
-    {
       "id": "lg-dash-0",
       "role": "dashboard",
       "kind": "dashboard",
@@ -50,32 +88,6 @@
       "figure": {
         "text": "viewed",
         "since": "2026-10-16T02:38:00Z"
-      }
-    },
-    {
-      "id": "daily-revenue-dashboard",
-      "role": "dashboard",
-      "kind": "dashboard",
-      "kindLabel": "DASHBOARD",
-      "name": "Daily revenue",
-      "team": "team-sales",
-      "state": "ok",
-      "figure": {
-        "text": "viewed",
-        "since": "2026-10-16T02:37:00Z"
-      }
-    },
-    {
-      "id": "lg-dash-2",
-      "role": "dashboard",
-      "kind": "dashboard",
-      "kindLabel": "DASHBOARD",
-      "name": "Parcel delivery promise accuracy",
-      "team": "team-analytics",
-      "state": "ok",
-      "figure": {
-        "text": "viewed",
-        "since": "2026-10-16T02:36:00Z"
       }
     }
   ]

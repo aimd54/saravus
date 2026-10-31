@@ -6,12 +6,14 @@ package server
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -20,37 +22,84 @@ import (
 )
 
 type fake struct {
-	j       journey.Journey
-	err     error
-	gotDir  journey.Direction
-	gotDep  int
+	j   journey.Journey
+	err error
+	// script, when set, shapes the answer of the n-th call to Journey, from 1.
+	script func(n int, j journey.Journey) (journey.Journey, error)
+	// sums and hist, when set, replace the valid summaries and history.
+	sums    *journey.Summaries
+	hist    *journey.History
 	ticks   chan struct{}
 	stopped chan struct{}
+
+	mu     sync.Mutex
+	calls  int
+	gotDir journey.Direction
+	gotDep int
 }
 
 func (f *fake) Journey(root string, dir journey.Direction, depth int) (journey.Journey, error) {
+	f.mu.Lock()
+	f.calls++
+	n := f.calls
 	f.gotDir, f.gotDep = dir, depth
+	f.mu.Unlock()
 	if f.err != nil {
 		return journey.Journey{}, f.err
 	}
 	j := f.j
 	j.Root = root
+	if f.script != nil {
+		return f.script(n, j)
+	}
 	return j, nil
 }
 
+// asked is what the source was last asked for.
+func (f *fake) asked() (journey.Direction, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.gotDir, f.gotDep
+}
+
+// called is how many times the source was asked for a journey.
+func (f *fake) called() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls
+}
+
 func (f *fake) Summaries() journey.Summaries {
-	return journey.Summaries{Journeys: []journey.Summary{{ID: "dash", Name: "Daily revenue", State: journey.StateFailed}}}
+	if f.sums != nil {
+		return *f.sums
+	}
+	return journey.Summaries{Journeys: []journey.Summary{{
+		ID: "dash", Role: journey.RoleDashboard, Kind: journey.KindDashboard, KindLabel: "DASHBOARD",
+		Name: "Daily revenue", Team: "team-sales", State: journey.StateFailed,
+	}}}
 }
 
 func (f *fake) History(id string) (journey.History, error) {
 	if id != "job" {
 		return journey.History{}, journey.ErrNotFound
 	}
-	return journey.History{Hop: journey.Hop{ID: "job"}, Runs: []journey.HistoryRun{{ID: "r1"}}}, nil
+	if f.hist != nil {
+		return *f.hist, nil
+	}
+	return journey.History{
+		Hop: journey.Hop{ID: "job", Role: journey.RoleJob, Kind: journey.KindBatch, KindLabel: "SPARK",
+			Name: "daily-revenue", Team: "team-sales", State: journey.StateFailed},
+		Runs: []journey.HistoryRun{{ID: "r1"}},
+	}, nil
 }
 
 func (f *fake) Subscribe() (<-chan struct{}, func()) {
 	return f.ticks, func() { close(f.stopped) }
+}
+
+// liveFake is a fake whose subscription a test can drive and watch.
+func liveFake(j journey.Journey) *fake {
+	return &fake{j: j, ticks: make(chan struct{}, 1), stopped: make(chan struct{})}
 }
 
 func oneHop() journey.Journey {
@@ -95,8 +144,8 @@ func TestJourneyDefaults(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &j); err != nil || j.Root != "dash" || len(j.Hops) != 1 {
 		t.Fatalf("body %s (%v)", body, err)
 	}
-	if f.gotDir != journey.Upstream || f.gotDep != 3 {
-		t.Fatalf("source asked for %s %d, want upstream 3", f.gotDir, f.gotDep)
+	if dir, dep := f.asked(); dir != journey.Upstream || dep != 3 {
+		t.Fatalf("source asked for %s %d, want upstream 3", dir, dep)
 	}
 	if ct := res.Header.Get("Content-Type"); ct != "application/json" {
 		t.Fatalf("content type %q", ct)
@@ -106,8 +155,19 @@ func TestJourneyDefaults(t *testing.T) {
 func TestJourneyParameters(t *testing.T) {
 	f := &fake{j: oneHop()}
 	s := serve(t, f, ui)
-	if res, _ := get(t, s.URL+"/api/v1/journeys/dash?direction=both&depth=7"); res.StatusCode != 200 || f.gotDir != journey.Both || f.gotDep != 7 {
-		t.Fatalf("status %d, asked %s %d", res.StatusCode, f.gotDir, f.gotDep)
+	if res, _ := get(t, s.URL+"/api/v1/journeys/dash?direction=both&depth=7"); res.StatusCode != 200 {
+		t.Fatalf("status %d", res.StatusCode)
+	}
+	if dir, dep := f.asked(); dir != journey.Both || dep != 7 {
+		t.Fatalf("source asked for %s %d, want both 7", dir, dep)
+	}
+	for _, depth := range []int{1, maxDepth} {
+		if res, body := get(t, fmt.Sprintf("%s/api/v1/journeys/dash?depth=%d", s.URL, depth)); res.StatusCode != 200 {
+			t.Fatalf("depth %d: status %d, body %s", depth, res.StatusCode, body)
+		}
+		if _, dep := f.asked(); dep != depth {
+			t.Fatalf("source asked for depth %d, want %d", dep, depth)
+		}
 	}
 	for _, q := range []string{"depth=0", "depth=11", "depth=two", "direction=sideways"} {
 		if res, body := get(t, s.URL+"/api/v1/journeys/dash?"+q); res.StatusCode != 400 || !strings.Contains(body, `"error"`) {
@@ -145,48 +205,191 @@ func TestSummariesAndHistory(t *testing.T) {
 	}
 }
 
-func TestLiveSendsOnConnectAndPerRefresh(t *testing.T) {
-	f := &fake{j: oneHop(), ticks: make(chan struct{}, 1), stopped: make(chan struct{})}
-	s := serve(t, f, ui)
-	res, err := http.Get(s.URL + "/api/v1/journeys/dash/live")
+func TestInvalidSummariesAndHistoryRefused(t *testing.T) {
+	bad := journey.Summaries{Journeys: []journey.Summary{{ID: "dash", Name: "Daily revenue"}}}
+	s := serve(t, &fake{sums: &bad}, ui)
+	if res, body := get(t, s.URL+"/api/v1/journeys"); res.StatusCode != 500 || body != "{\"error\":\"the journeys could not be listed\"}\n" {
+		t.Fatalf("invalid summaries: %d %q", res.StatusCode, body)
+	}
+	badHist := journey.History{Hop: journey.Hop{ID: "job"}, Runs: []journey.HistoryRun{{ID: "r1"}}}
+	s = serve(t, &fake{hist: &badHist}, ui)
+	if res, body := get(t, s.URL+"/api/v1/hops/job/history"); res.StatusCode != 500 || body != "{\"error\":\"the history could not be built\"}\n" {
+		t.Fatalf("invalid history: %d %q", res.StatusCode, body)
+	}
+}
+
+// openLive connects to a stream and checks only its status. A stream has no
+// end to read to, so the body is closed when the test is done and read line
+// by line, each line with a deadline.
+func openLive(t *testing.T, url string) *http.Response {
+	t.Helper()
+	res, err := http.Get(url)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ct := res.Header.Get("Content-Type"); ct != "text/event-stream" {
-		t.Fatalf("content type %q", ct)
-	}
-	r := bufio.NewReader(res.Body)
-	events := make(chan string)
+	t.Cleanup(func() { _ = res.Body.Close() })
+	return res
+}
+
+// lines reads a body line by line on its own goroutine, closing the channel
+// at the end of the body.
+func lines(body io.Reader) <-chan string {
+	out := make(chan string, 64)
 	go func() {
+		defer close(out)
+		r := bufio.NewReader(body)
 		for {
 			line, err := r.ReadString('\n')
 			if err != nil {
-				close(events)
 				return
 			}
-			if strings.HasPrefix(line, "data: ") {
-				events <- line
-			}
+			out <- strings.TrimSuffix(line, "\n")
 		}
 	}()
-	wait := func(what string) {
+	return out
+}
+
+// block returns the lines up to the next blank one, the end of an event.
+func block(t *testing.T, in <-chan string, what string) []string {
+	t.Helper()
+	var b []string
+	for {
 		select {
-		case e, ok := <-events:
-			if !ok || !strings.Contains(e, `"root":"dash"`) {
-				t.Fatalf("%s: got %q", what, e)
+		case l, ok := <-in:
+			if !ok {
+				t.Fatalf("%s: the stream ended after %q", what, b)
 			}
+			if l == "" {
+				return b
+			}
+			b = append(b, l)
 		case <-time.After(2 * time.Second):
 			t.Fatalf("%s: no event", what)
 		}
 	}
-	wait("on connect")
+}
+
+// journeyEvent reads the next event and decodes it as a journey.
+func journeyEvent(t *testing.T, in <-chan string, what string) journey.Journey {
+	t.Helper()
+	b := block(t, in, what)
+	if len(b) != 2 || b[0] != "event: journey" || !strings.HasPrefix(b[1], "data: ") {
+		t.Fatalf("%s: got %q, want an event: journey line then a data line", what, b)
+	}
+	var j journey.Journey
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(b[1], "data: ")), &j); err != nil {
+		t.Fatalf("%s: %v", what, err)
+	}
+	return j
+}
+
+// ended fails unless the stream closes without another line.
+func ended(t *testing.T, in <-chan string, what string) {
+	t.Helper()
+	select {
+	case l, ok := <-in:
+		if ok {
+			t.Fatalf("%s: the stream sent %q instead of closing", what, l)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("%s: the stream stayed open", what)
+	}
+}
+
+func TestLiveSendsOnConnectAndPerRefresh(t *testing.T) {
+	f := liveFake(oneHop())
+	start := time.Date(2026, 10, 16, 2, 40, 0, 0, time.UTC)
+	f.script = func(n int, j journey.Journey) (journey.Journey, error) {
+		j.ObservedAt = start.Add(time.Duration(n) * time.Minute)
+		return j, nil
+	}
+	s := serve(t, f, ui)
+	res := openLive(t, s.URL+"/api/v1/journeys/dash/live")
+	if res.StatusCode != 200 {
+		t.Fatalf("status %d", res.StatusCode)
+	}
+	if ct := res.Header.Get("Content-Type"); ct != "text/event-stream" {
+		t.Fatalf("content type %q", ct)
+	}
+	in := lines(res.Body)
+	if b := block(t, in, "the retry hint"); len(b) != 1 || b[0] != "retry: 3000" {
+		t.Fatalf("first block %q, want the retry hint", b)
+	}
+	first := journeyEvent(t, in, "on connect")
+	if first.Root != "dash" || !first.ObservedAt.Equal(start.Add(time.Minute)) {
+		t.Fatalf("on connect: root %q observed %v", first.Root, first.ObservedAt)
+	}
 	f.ticks <- struct{}{}
-	wait("after a refresh")
+	second := journeyEvent(t, in, "after a refresh")
+	if !second.ObservedAt.Equal(start.Add(2 * time.Minute)) {
+		t.Fatalf("a refresh sent the journey observed %v, want a rebuilt one at %v", second.ObservedAt, start.Add(2*time.Minute))
+	}
+	if n := f.called(); n != 2 {
+		t.Fatalf("the source was asked %d times, want 2", n)
+	}
 	_ = res.Body.Close()
 	select {
 	case <-f.stopped:
 	case <-time.After(2 * time.Second):
 		t.Fatal("the subscription was not stopped when the client left")
+	}
+}
+
+func TestLiveRefusesAnInvalidJourney(t *testing.T) {
+	bad := oneHop()
+	bad.Hops = append(bad.Hops, bad.Hops[0])
+	s := serve(t, liveFake(bad), ui)
+	res := openLive(t, s.URL+"/api/v1/journeys/dash/live")
+	if res.StatusCode != 500 {
+		t.Fatalf("an invalid journey was streamed with status %d", res.StatusCode)
+	}
+	if ct := res.Header.Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("content type %q", ct)
+	}
+	if b, _ := io.ReadAll(res.Body); string(b) != "{\"error\":\"the journey could not be built\"}\n" {
+		t.Fatalf("body %q", b)
+	}
+}
+
+func TestLiveEndsWithAnErrorEvent(t *testing.T) {
+	invalid := func(j journey.Journey) (journey.Journey, error) {
+		j.Hops = append(j.Hops, j.Hops[0])
+		return j, nil
+	}
+	for _, tc := range []struct {
+		name, want string
+		then       func(journey.Journey) (journey.Journey, error)
+	}{
+		{"invalid journey", `data: {"error":"the journey could not be built","status":500}`, invalid},
+		{"hop gone", `data: {"error":"no such hop","status":404}`, func(journey.Journey) (journey.Journey, error) {
+			return journey.Journey{}, fmt.Errorf("%w: dash", journey.ErrNotFound)
+		}},
+		{"source failure", `data: {"error":"the journey could not be built","status":500}`, func(journey.Journey) (journey.Journey, error) {
+			return journey.Journey{}, errors.New("store unreachable")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := liveFake(oneHop())
+			f.script = func(n int, j journey.Journey) (journey.Journey, error) {
+				if n == 1 {
+					return j, nil
+				}
+				return tc.then(j)
+			}
+			s := serve(t, f, ui)
+			res := openLive(t, s.URL+"/api/v1/journeys/dash/live")
+			if res.StatusCode != 200 {
+				t.Fatalf("status %d", res.StatusCode)
+			}
+			in := lines(res.Body)
+			block(t, in, "the retry hint")
+			journeyEvent(t, in, "on connect")
+			f.ticks <- struct{}{}
+			if b := block(t, in, "after a refresh"); len(b) != 2 || b[0] != "event: error" || b[1] != tc.want {
+				t.Fatalf("after a refresh: got %q, want an error event with %s", b, tc.want)
+			}
+			ended(t, in, "after the error event")
+		})
 	}
 }
 
@@ -205,14 +408,30 @@ func TestApp(t *testing.T) {
 		t.Fatalf("asset cache control %q", cc)
 	}
 	res, _ = get(t, s.URL+"/")
+	wantSecure(t, "/", res)
+}
+
+func wantSecure(t *testing.T, path string, res *http.Response) {
+	t.Helper()
 	for name, want := range map[string]string{
 		"Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
 		"X-Content-Type-Options":  "nosniff",
 		"Referrer-Policy":         "no-referrer",
 	} {
 		if got := res.Header.Get(name); got != want {
-			t.Fatalf("%s %q, want %q", name, got, want)
+			t.Fatalf("%s: %s %q, want %q", path, name, got, want)
 		}
+	}
+}
+
+func TestAPIAnswersAreSecured(t *testing.T) {
+	s := serve(t, &fake{}, ui)
+	for path, status := range map[string]int{"/api/v1/journeys": 200, "/api/v1/nothing": 404} {
+		res, _ := get(t, s.URL+path)
+		if res.StatusCode != status {
+			t.Fatalf("%s: status %d, want %d", path, res.StatusCode, status)
+		}
+		wantSecure(t, path, res)
 	}
 }
 

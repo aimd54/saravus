@@ -218,6 +218,7 @@ type Summary struct {
 	Team      string  `json:"team"`
 	State     State   `json:"state"`
 	Figure    *Figure `json:"figure,omitempty"`
+	AtRisk    *AtRisk `json:"atRisk,omitempty"`
 }
 
 // Summaries is the home view: dashboards and end tables, worst first.

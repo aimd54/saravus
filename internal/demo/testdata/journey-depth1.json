@@ -1,0 +1,108 @@
+{
+  "root": "daily-revenue-dashboard",
+  "direction": "upstream",
+  "depth": 1,
+  "observedAt": "2026-10-16T02:40:00Z",
+  "hops": [
+    {
+      "id": "gold-revenue",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "gold.revenue",
+      "team": "team-sales",
+      "state": "late",
+      "figure": {
+        "text": "due 02:30"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "no snapshot since yesterday 02:10"
+        }
+      ],
+      "atRisk": {
+        "cause": ""
+      },
+      "beyond": {
+        "upstream": 1,
+        "downstream": 0
+      },
+      "detail": {
+        "status": "Late: expected by 02:30, last written yesterday at 02:10",
+        "numbers": [
+          {
+            "label": "last write",
+            "value": "yesterday 02:10"
+          },
+          {
+            "label": "records added",
+            "value": "48 112"
+          },
+          {
+            "label": "expected by",
+            "value": "02:30"
+          },
+          {
+            "label": "writer",
+            "value": "daily-revenue"
+          }
+        ],
+        "inputs": [
+          "daily-revenue"
+        ],
+        "outputs": [
+          "Daily revenue"
+        ]
+      }
+    },
+    {
+      "id": "daily-revenue-dashboard",
+      "role": "dashboard",
+      "kind": "dashboard",
+      "kindLabel": "DASHBOARD",
+      "name": "Daily revenue",
+      "team": "team-sales",
+      "state": "ok",
+      "figure": {
+        "text": "viewed",
+        "since": "2026-10-16T02:37:00Z"
+      },
+      "evidence": [
+        {
+          "source": "superset",
+          "observedAt": "2026-10-16T02:37:00Z",
+          "summary": "viewed, every chart query succeeded"
+        }
+      ],
+      "atRisk": {
+        "cause": ""
+      },
+      "detail": {
+        "status": "Viewed 3 min ago; every chart query succeeded",
+        "numbers": [
+          {
+            "label": "charts",
+            "value": "6"
+          },
+          {
+            "label": "views today",
+            "value": "14"
+          }
+        ],
+        "inputs": [
+          "gold.revenue"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "gold-revenue\u003edaily-revenue-dashboard",
+      "from": "gold-revenue",
+      "to": "daily-revenue-dashboard",
+      "flow": "idle"
+    }
+  ]
+}

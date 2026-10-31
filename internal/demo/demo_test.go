@@ -96,7 +96,13 @@ func TestIncidentAtStepOne(t *testing.T) {
 
 func TestIncidentOutsideStepOneIsHealthy(t *testing.T) {
 	for _, step := range []int{0, 2} {
-		j, _ := newDemo(t, Options{Step: step}).Journey("daily-revenue-dashboard", journey.Upstream, 5)
+		j, err := newDemo(t, Options{Step: step}).Journey("daily-revenue-dashboard", journey.Upstream, 5)
+		if err != nil {
+			t.Fatalf("step %d: %v", step, err)
+		}
+		if got := len(j.Hops); got != 9 {
+			t.Fatalf("step %d: %d hops at depth 5, want 9", step, got)
+		}
 		for _, h := range j.Hops {
 			if h.AtRisk != nil || (h.State != "" && h.State != journey.StateOK) {
 				t.Fatalf("step %d: %s is %q, at risk %v", step, h.ID, h.State, h.AtRisk)
@@ -126,13 +132,23 @@ func TestLargeJourneySize(t *testing.T) {
 	}
 }
 
+// told fails unless the subscription hears of a refresh within a second.
+func told(t *testing.T, ticks <-chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-ticks:
+	case <-time.After(time.Second):
+		t.Fatalf("%s: the subscriber was not told of the refresh", what)
+	}
+}
+
 func TestAdvanceAfterEveryNRefreshes(t *testing.T) {
 	d := newDemo(t, Options{Advance: true, AdvanceEvery: 2, Refresh: time.Minute})
 	ticks, stop := d.Subscribe()
 	defer stop()
 	first := d.Summaries().ObservedAt
 	d.refresh()
-	<-ticks
+	told(t, ticks, "first refresh")
 	if d.step() != 0 {
 		t.Fatalf("advanced after one refresh of two")
 	}
@@ -140,7 +156,7 @@ func TestAdvanceAfterEveryNRefreshes(t *testing.T) {
 		t.Fatalf("observation time moved by %v, want one refresh", got)
 	}
 	d.refresh()
-	<-ticks
+	told(t, ticks, "second refresh")
 	if d.step() != 1 {
 		t.Fatalf("step %d after two refreshes, want 1", d.step())
 	}
@@ -170,19 +186,80 @@ func TestOptionsRefused(t *testing.T) {
 	}
 }
 
+// class ranks a summary the way the home view reads: failed, late, at risk,
+// unknown, ok.
+func class(s journey.Summary) int {
+	switch {
+	case s.State == journey.StateFailed:
+		return 0
+	case s.State == journey.StateLate:
+		return 1
+	case s.AtRisk != nil:
+		return 2
+	case s.State == journey.StateUnknown:
+		return 3
+	}
+	return 4
+}
+
 func TestSummariesWorstFirst(t *testing.T) {
 	s := newDemo(t, Options{Step: 1}).Summaries()
 	if len(s.Journeys) < 5 {
 		t.Fatalf("only %d summaries", len(s.Journeys))
 	}
 	for i := 1; i < len(s.Journeys); i++ {
-		if journey.Severity(s.Journeys[i-1].State) > journey.Severity(s.Journeys[i].State) {
-			t.Fatalf("%s (%s) sorted after %s (%s)", s.Journeys[i].ID, s.Journeys[i].State, s.Journeys[i-1].ID, s.Journeys[i-1].State)
+		a, b := s.Journeys[i-1], s.Journeys[i]
+		if class(a) > class(b) {
+			t.Fatalf("%s (class %d) sorted after %s (class %d)", b.ID, class(b), a.ID, class(a))
 		}
+	}
+	first := -1 // the first summary that is neither failed nor late
+	for i, j := range s.Journeys {
+		if class(j) > 1 {
+			first = i
+			break
+		}
+	}
+	if first < 1 || class(s.Journeys[0]) != 0 {
+		t.Fatalf("the failed and late summaries should come first, the first other is at %d", first)
+	}
+	if j := s.Journeys[first]; j.AtRisk == nil {
+		t.Fatalf("%s comes right after the failed and late ones but is not at risk", j.ID)
+	}
+	atRisk := -1
+	for i, j := range s.Journeys {
+		if j.ID == "daily-revenue-dashboard" {
+			atRisk = i
+		}
+	}
+	if atRisk < first || class(s.Journeys[atRisk]) != 2 {
+		t.Fatalf("daily-revenue-dashboard is at %d, want among the at-risk ones from %d", atRisk, first)
+	}
+	if r := s.Journeys[atRisk].AtRisk; r == nil || r.Cause != "daily-revenue" || s.Journeys[atRisk].State != journey.StateOK {
+		t.Fatalf("the dashboard is %q and should be ok and at risk from daily-revenue, got %+v", s.Journeys[atRisk].State, r)
 	}
 	for _, j := range s.Journeys {
 		if j.Role == journey.RoleCollapsed || j.Role == journey.RoleJob {
 			t.Fatalf("summary %s has role %s", j.ID, j.Role)
+		}
+	}
+}
+
+func TestSummariesAndHistoriesAreValid(t *testing.T) {
+	for step := range steps {
+		d := newDemo(t, Options{Step: step})
+		if err := journey.ValidateSummaries(d.Summaries()); err != nil {
+			t.Fatalf("step %d: %v", step, err)
+		}
+		g, _ := d.graph()
+		for _, h := range g.Hops {
+			hist, err := d.History(h.ID)
+			if err != nil {
+				t.Fatalf("step %d, %s: %v", step, h.ID, err)
+			}
+			if err := journey.ValidateHistory(hist); err != nil {
+				t.Fatalf("step %d, %s: %v", step, h.ID, err)
+			}
 		}
 	}
 }
@@ -199,8 +276,12 @@ func TestHistory(t *testing.T) {
 	if _, err := d.History("nowhere"); !errors.Is(err, journey.ErrNotFound) {
 		t.Fatalf("unknown hop: %v", err)
 	}
-	if t2, _ := d.History("gold-revenue"); len(t2.Runs) != 0 {
-		t.Fatalf("a table has %d runs", len(t2.Runs))
+	table, err := d.History("gold-revenue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if table.Hop.ID != "gold-revenue" || len(table.Runs) != 0 {
+		t.Fatalf("history of %q has %d runs, want gold-revenue with none", table.Hop.ID, len(table.Runs))
 	}
 }
 
@@ -214,7 +295,13 @@ func TestGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, v := range map[string]any{"journey.json": j, "summaries.json": d.Summaries(), "history.json": h} {
+	// A walk cut short by its depth carries beyond counts and an at-risk
+	// cause outside it.
+	cut, err := d.Journey("daily-revenue-dashboard", journey.Upstream, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, v := range map[string]any{"journey.json": j, "journey-depth1.json": cut, "summaries.json": d.Summaries(), "history.json": h} {
 		got, err := json.MarshalIndent(v, "", "  ")
 		if err != nil {
 			t.Fatal(err)

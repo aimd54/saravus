@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"io"
@@ -32,10 +33,14 @@ func (l *lockedBuffer) String() string {
 	return l.b.String()
 }
 
-func TestDemoServesAndStops(t *testing.T) {
+// startDemo runs the demo command on a free port and returns its base URL,
+// a function that stops it, and the channel its exit code arrives on.
+func startDemo(t *testing.T) (string, context.CancelFunc, <-chan int, *lockedBuffer) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
 	var out, errOut lockedBuffer
-	done := make(chan int)
+	done := make(chan int, 1)
 	go func() { done <- Execute(ctx, []string{"demo", "--addr", "127.0.0.1:0", "--step", "1"}, &out, &errOut) }()
 	re := regexp.MustCompile(`http://127\.0\.0\.1:\d+`)
 	var base string
@@ -46,6 +51,11 @@ func TestDemoServesAndStops(t *testing.T) {
 	if base == "" {
 		t.Fatalf("no address printed: %q", errOut.String())
 	}
+	return base, cancel, done, &errOut
+}
+
+func TestDemoServesAndStops(t *testing.T) {
+	base, cancel, done, errOut := startDemo(t)
 	res, err := http.Get(base + "/api/v1/journeys/daily-revenue-dashboard?depth=5")
 	if err != nil {
 		t.Fatal(err)
@@ -63,6 +73,49 @@ func TestDemoServesAndStops(t *testing.T) {
 		}
 	case <-time.After(6 * time.Second):
 		t.Fatal("the demo did not stop")
+	}
+}
+
+func TestDemoStopsWithAnOpenStream(t *testing.T) {
+	base, cancel, done, errOut := startDemo(t)
+	res, err := http.Get(base + "/api/v1/journeys/daily-revenue-dashboard/live")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = res.Body.Close() })
+	if res.StatusCode != 200 {
+		t.Fatalf("status %d", res.StatusCode)
+	}
+	event := make(chan string, 1)
+	go func() {
+		sc := bufio.NewScanner(res.Body)
+		for sc.Scan() {
+			if strings.HasPrefix(sc.Text(), "data: ") {
+				event <- sc.Text()
+				return
+			}
+		}
+	}()
+	select {
+	case e := <-event:
+		if !strings.Contains(e, `"root":"daily-revenue-dashboard"`) {
+			t.Fatalf("first event %q", e)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no event on connect")
+	}
+	start := time.Now()
+	cancel()
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("exit %d after %v: %s", code, time.Since(start), errOut.String())
+		}
+		if took := time.Since(start); took > 2*time.Second {
+			t.Fatalf("the demo took %v to stop with a stream open", took)
+		}
+	case <-time.After(7 * time.Second):
+		t.Fatal("the demo did not stop with a stream open")
 	}
 }
 

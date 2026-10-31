@@ -63,6 +63,42 @@ func Validate(j Journey) error {
 	return errors.Join(errs...)
 }
 
+// ValidateSummaries checks that a home view is fit to serve. Each summary
+// needs an id of its own and must pass the rules of a hop with the same
+// fields. Its at-risk cause need not be another summary, since the cause is
+// usually a job the view does not list.
+func ValidateSummaries(s Summaries) error {
+	var errs []error
+	ids := make(map[string]bool, len(s.Journeys))
+	for _, sm := range s.Journeys {
+		if sm.ID == "" {
+			errs = append(errs, errors.New("a summary without an id"))
+			continue
+		}
+		if ids[sm.ID] {
+			errs = append(errs, fmt.Errorf("summary %s appears twice", sm.ID))
+		}
+		ids[sm.ID] = true
+		errs = append(errs, validateHop(Hop{ID: sm.ID, Role: sm.Role, Kind: sm.Kind, KindLabel: sm.KindLabel,
+			Name: sm.Name, Team: sm.Team, State: sm.State, Figure: sm.Figure, AtRisk: sm.AtRisk})...)
+		if sm.AtRisk != nil && sm.AtRisk.Cause == sm.ID {
+			errs = append(errs, fmt.Errorf("summary %s: at-risk cause is the summary itself", sm.ID))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// ValidateHistory checks that a history page is fit to serve: its hop needs
+// an id and must pass the rules of any hop in a journey.
+func ValidateHistory(h History) error {
+	var errs []error
+	if h.Hop.ID == "" {
+		errs = append(errs, errors.New("a history without a hop id"))
+	}
+	errs = append(errs, validateHop(h.Hop)...)
+	return errors.Join(errs...)
+}
+
 func validateHop(h Hop) []error {
 	var errs []error
 	if !slices.Contains(kindsByRole[h.Role], h.Kind) {

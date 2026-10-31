@@ -45,9 +45,7 @@ func New(src Source, ui fs.FS, log *slog.Logger) http.Handler {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		fmt.Fprintln(w, "ok")
 	})
-	mux.HandleFunc("GET /api/v1/journeys", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, s.src.Summaries())
-	})
+	mux.HandleFunc("GET /api/v1/journeys", s.summaries)
 	mux.HandleFunc("GET /api/v1/journeys/{id}", s.journey)
 	mux.HandleFunc("GET /api/v1/journeys/{id}/live", s.live)
 	mux.HandleFunc("GET /api/v1/hops/{id}/history", s.history)
@@ -126,6 +124,16 @@ func (s *server) journey(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, j)
 }
 
+func (s *server) summaries(w http.ResponseWriter, _ *http.Request) {
+	sum := s.src.Summaries()
+	if err := journey.ValidateSummaries(sum); err != nil {
+		s.log.Error("the source built invalid summaries", "err", err)
+		writeError(w, http.StatusInternalServerError, "the journeys could not be listed")
+		return
+	}
+	writeJSON(w, http.StatusOK, sum)
+}
+
 func (s *server) history(w http.ResponseWriter, r *http.Request) {
 	h, err := s.src.History(r.PathValue("id"))
 	switch {
@@ -135,6 +143,11 @@ func (s *server) history(w http.ResponseWriter, r *http.Request) {
 		s.log.Error("building a history", "hop", r.PathValue("id"), "err", err)
 		writeError(w, http.StatusInternalServerError, "the history could not be built")
 	default:
+		if err := journey.ValidateHistory(h); err != nil {
+			s.log.Error("the source built an invalid history", "hop", r.PathValue("id"), "err", err)
+			writeError(w, http.StatusInternalServerError, "the history could not be built")
+			return
+		}
 		writeJSON(w, http.StatusOK, h)
 	}
 }
