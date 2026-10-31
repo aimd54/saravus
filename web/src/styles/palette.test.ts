@@ -1,0 +1,49 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+// The palette.
+const VALUES: Record<string, [dark: string, light: string]> = {
+  canvas: ['#0a0f15', '#f3f6fb'], rail: ['#060a11', '#eaedf2'], surface: ['#171a1d', '#ffffff'],
+  raised: ['#1f2226', '#ffffff'], grid: ['#252a32', '#ced1d6'], border: ['#30363e', '#d3d6da'],
+  edge: ['#6f757e', '#787a7e'], text: ['#e9edf2', '#1e1f21'], muted: ['#abb2bb', '#585b5f'],
+  accent: ['#a29dfc', '#5e48c8'], 'on-accent': ['#0a0f15', '#ffffff'], ok: ['#61cb7c', '#117034'],
+  late: ['#fec348', '#9f5e0a'], failed: ['#f75d59', '#99000d'], unknown: ['#a0a5ac', '#5e646c'],
+  'ok-tint': ['#222f2a', '#eff5f0'], 'late-tint': ['#322f27', '#f9f3ef'],
+  'failed-tint': ['#332526', '#faefed'], 'unknown-tint': ['#282b2e', '#f3f3f4'],
+};
+
+const SRC = join(__dirname, '..');
+const tokens = readFileSync(join(SRC, 'styles', 'tokens.css'), 'utf8');
+
+function block(selector: string): Record<string, string> {
+  const start = tokens.indexOf(selector);
+  expect(start, `${selector} in tokens.css`).toBeGreaterThanOrEqual(0);
+  const body = tokens.slice(tokens.indexOf('{', start) + 1, tokens.indexOf('}', start));
+  return Object.fromEntries([...body.matchAll(/--sv-([a-z-]+):\s*(#[0-9a-f]{6})/g)].map((m) => [m[1]!, m[2]!]));
+}
+
+function files(dir: string): string[] {
+  return readdirSync(dir).flatMap((f) => {
+    const p = join(dir, f);
+    return statSync(p).isDirectory() ? files(p) : [p];
+  });
+}
+
+describe('palette', () => {
+  it.each([['dark', 0], ['light', 1]] as const)('the %s theme holds its values', (theme, i) => {
+    const got = block(`:root[data-theme='${theme}']`);
+    expect(Object.keys(got).sort()).toEqual(Object.keys(VALUES).sort());
+    for (const [name, values] of Object.entries(VALUES)) expect(got[name], name).toBe(values[i]);
+  });
+
+  it('no other file holds a colour literal', () => {
+    const offenders = files(SRC)
+      .filter((p) => /\.(tsx?|css)$/.test(p) && !p.endsWith('tokens.css') && !p.endsWith('palette.test.ts'))
+      .filter((p) => /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|oklch\(/.test(readFileSync(p, 'utf8')));
+    expect(offenders).toEqual([]);
+  });
+});

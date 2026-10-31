@@ -1,0 +1,8 @@
+<!-- Copyright The saravus Authors -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <style>path{stroke:#5e48c8;fill:none}path.m{fill:#5e48c8;stroke:none}@media (prefers-color-scheme:dark){path{stroke:#a29dfc}path.m{fill:#a29dfc}}</style>
+  <path d="M4 8.5 C10.5 8.5 11.5 16 17.5 16" stroke-width="2.8" stroke-linecap="round"/>
+  <path d="M4 23.5 C10.5 23.5 11.5 16 17.5 16" stroke-width="2.8" stroke-linecap="round"/>
+  <path class="m" d="M15 13.8 L27 12.9 A3.1 3.1 0 0 1 27 19.1 L15 18.2 Z"/>
+</svg>

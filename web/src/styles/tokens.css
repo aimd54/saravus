@@ -1,0 +1,79 @@
+/* Copyright The saravus Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The interface's tokens. Colour means state; the one
+   accent means flow. Dark is the default theme. */
+
+@font-face {
+  font-family: 'Atkinson Hyperlegible Next';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: block;
+  src: url('@fonts-next/atkinson-hyperlegible-next-latin-wght-normal.woff2') format('woff2-variations');
+}
+
+@font-face {
+  font-family: 'Atkinson Hyperlegible Mono';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: block;
+  src: url('@fonts-mono/atkinson-hyperlegible-mono-latin-wght-normal.woff2') format('woff2-variations');
+}
+
+:root {
+  --sv-font-ui: 'Atkinson Hyperlegible Next', sans-serif;
+  --sv-font-mono: 'Atkinson Hyperlegible Mono', monospace;
+  --sv-dur-fast: 150ms;
+  --sv-dur-unfold: 220ms;
+  --sv-dur-fold: 180ms;
+  --sv-dur-ring: 300ms;
+  --sv-dur-ripple: 600ms;
+  --sv-ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --sv-ease-in: cubic-bezier(0.4, 0, 1, 1);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --sv-canvas: #0a0f15;
+  --sv-rail: #060a11;
+  --sv-surface: #171a1d;
+  --sv-raised: #1f2226;
+  --sv-grid: #252a32;
+  --sv-border: #30363e;
+  --sv-edge: #6f757e;
+  --sv-text: #e9edf2;
+  --sv-muted: #abb2bb;
+  --sv-accent: #a29dfc;
+  --sv-on-accent: #0a0f15;
+  --sv-ok: #61cb7c;
+  --sv-late: #fec348;
+  --sv-failed: #f75d59;
+  --sv-unknown: #a0a5ac;
+  --sv-ok-tint: #222f2a;
+  --sv-late-tint: #322f27;
+  --sv-failed-tint: #332526;
+  --sv-unknown-tint: #282b2e;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --sv-canvas: #f3f6fb;
+  --sv-rail: #eaedf2;
+  --sv-surface: #ffffff;
+  --sv-raised: #ffffff;
+  --sv-grid: #ced1d6;
+  --sv-border: #d3d6da;
+  --sv-edge: #787a7e;
+  --sv-text: #1e1f21;
+  --sv-muted: #585b5f;
+  --sv-accent: #5e48c8;
+  --sv-on-accent: #ffffff;
+  --sv-ok: #117034;
+  --sv-late: #9f5e0a;
+  --sv-failed: #99000d;
+  --sv-unknown: #5e646c;
+  --sv-ok-tint: #eff5f0;
+  --sv-late-tint: #f9f3ef;
+  --sv-failed-tint: #faefed;
+  --sv-unknown-tint: #f3f3f4;
+}

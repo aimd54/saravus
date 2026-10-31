@@ -24,8 +24,21 @@ LDFLAGS := -s -w \
 	-X $(MODULE)/internal/version.commit=$(COMMIT) \
 	-X $(MODULE)/internal/version.date=$(DATE)
 
+web/node_modules/.package-lock.json: web/package-lock.json
+	cd web && npm ci
+
+.PHONY: web
+web: web/node_modules/.package-lock.json ## Build the interface into web/dist/app
+	cd web && npm run build
+
+.PHONY: web-check
+web-check: web/node_modules/.package-lock.json ## Lint, type-check and test the interface
+	cd web && npm run lint
+	cd web && npm run typecheck
+	cd web && npm test
+
 .PHONY: build
-build: ## Build the binary into bin/
+build: web ## Build the binary into bin/
 	CGO_ENABLED=0 go build -trimpath -ldflags '$(LDFLAGS)' -o bin/$(BINARY) ./cmd/saravus
 
 .PHONY: fmt-check
@@ -57,4 +70,4 @@ test: ## Run the Go tests with the race detector
 	go test -race -timeout 10m ./...
 
 .PHONY: check
-check: fmt-check vet lint tidy-check notice-check test lint-docs ## Every local gate; CI runs the same
+check: fmt-check vet lint tidy-check notice-check test web-check web lint-docs ## Every local gate; CI runs the same

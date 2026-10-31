@@ -1,0 +1,43 @@
+/* Copyright The saravus Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+@import 'tailwindcss';
+@import './tokens.css';
+@import './graph.css';
+
+@theme inline {
+  --color-canvas: var(--sv-canvas);
+  --color-rail: var(--sv-rail);
+  --color-surface: var(--sv-surface);
+  --color-raised: var(--sv-raised);
+  --color-border: var(--sv-border);
+  --color-text: var(--sv-text);
+  --color-muted: var(--sv-muted);
+  --color-accent: var(--sv-accent);
+  --color-on-accent: var(--sv-on-accent);
+  --color-ok: var(--sv-ok);
+  --color-late: var(--sv-late);
+  --color-failed: var(--sv-failed);
+  --color-unknown: var(--sv-unknown);
+  --font-ui: var(--sv-font-ui);
+  --font-mono: var(--sv-font-mono);
+}
+
+html, body, #root { height: 100%; margin: 0; }
+
+body {
+  background: var(--sv-canvas);
+  color: var(--sv-text);
+  font-family: var(--sv-font-ui);
+  font-size: 13px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.sv-mono { font-family: var(--sv-font-mono); font-size: 12px; }
+
+:focus-visible { outline: 2px solid var(--sv-accent); outline-offset: 2px; }
+
+@keyframes sv-fade-in { from { opacity: 0; } to { opacity: 1; } }
+.sv-fade { animation: sv-fade-in var(--sv-dur-fast) var(--sv-ease-out); }
+:root[data-motion='paused'] .sv-fade { animation: none; }
