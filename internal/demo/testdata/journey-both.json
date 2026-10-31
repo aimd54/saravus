@@ -1,0 +1,237 @@
+{
+  "root": "gold-revenue",
+  "direction": "both",
+  "depth": 1,
+  "observedAt": "2026-10-16T02:40:00Z",
+  "hops": [
+    {
+      "id": "daily-revenue",
+      "role": "job",
+      "kind": "batch",
+      "kindLabel": "SPARK · AIRFLOW",
+      "name": "daily-revenue",
+      "team": "team-sales",
+      "state": "failed",
+      "figure": {
+        "text": "02:14"
+      },
+      "evidence": [
+        {
+          "source": "runs",
+          "observedAt": "2026-10-16T02:14:00Z",
+          "summary": "the run failed after 3 attempts"
+        }
+      ],
+      "beyond": {
+        "upstream": 3,
+        "downstream": 0
+      },
+      "detail": {
+        "status": "Failed at 02:14 · attempt 3 of 3",
+        "reason": "ExecutorLostFailure: executor 4 exited, OOMKilled (exit code 137)",
+        "runs": [
+          {
+            "state": "ok",
+            "durationSeconds": 360
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 397
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 434
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 381
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 418
+          },
+          {
+            "state": "late",
+            "durationSeconds": 528
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 402
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 439
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 386
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 423
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 370
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 407
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 444
+          },
+          {
+            "state": "failed",
+            "durationSeconds": 372
+          }
+        ],
+        "cadence": "usually ends 02:10 ± 4 min (learned) · scheduled daily 02:00",
+        "numbers": [
+          {
+            "label": "duration",
+            "value": "6 min 12 s"
+          },
+          {
+            "label": "rows written",
+            "value": "0"
+          },
+          {
+            "label": "next scheduled",
+            "value": "02:00"
+          },
+          {
+            "label": "run id",
+            "value": "app-20261016021402-0007",
+            "machine": true
+          }
+        ],
+        "inputs": [
+          "ingest.orders",
+          "silver.customers",
+          "sales.events_raw"
+        ],
+        "outputs": [
+          "gold.revenue"
+        ],
+        "links": [
+          {
+            "label": "Airflow",
+            "url": "https://airflow.internal/dags/daily_revenue/grid"
+          },
+          {
+            "label": "Spark History",
+            "url": "https://spark-history.internal/history/app-20261016021402-0007"
+          },
+          {
+            "label": "Grafana",
+            "url": "https://grafana.internal/d/saravus-job?var-job=daily-revenue"
+          }
+        ]
+      }
+    },
+    {
+      "id": "gold-revenue",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "gold.revenue",
+      "team": "team-sales",
+      "state": "late",
+      "figure": {
+        "text": "due 02:30"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "no snapshot since yesterday 02:10"
+        }
+      ],
+      "atRisk": {
+        "cause": "daily-revenue"
+      },
+      "detail": {
+        "status": "Late: expected by 02:30, last written yesterday at 02:10",
+        "numbers": [
+          {
+            "label": "last write",
+            "value": "yesterday 02:10"
+          },
+          {
+            "label": "records added",
+            "value": "48 112"
+          },
+          {
+            "label": "expected by",
+            "value": "02:30"
+          },
+          {
+            "label": "writer",
+            "value": "daily-revenue"
+          }
+        ],
+        "inputs": [
+          "daily-revenue"
+        ],
+        "outputs": [
+          "Daily revenue"
+        ]
+      }
+    },
+    {
+      "id": "daily-revenue-dashboard",
+      "role": "dashboard",
+      "kind": "dashboard",
+      "kindLabel": "DASHBOARD",
+      "name": "Daily revenue",
+      "team": "team-sales",
+      "state": "ok",
+      "figure": {
+        "text": "viewed",
+        "since": "2026-10-16T02:37:00Z"
+      },
+      "evidence": [
+        {
+          "source": "superset",
+          "observedAt": "2026-10-16T02:37:00Z",
+          "summary": "viewed, every chart query succeeded"
+        }
+      ],
+      "atRisk": {
+        "cause": "daily-revenue"
+      },
+      "detail": {
+        "status": "Viewed 3 min ago; every chart query succeeded",
+        "numbers": [
+          {
+            "label": "charts",
+            "value": "6"
+          },
+          {
+            "label": "views today",
+            "value": "14"
+          }
+        ],
+        "inputs": [
+          "gold.revenue"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "daily-revenue\u003egold-revenue",
+      "from": "daily-revenue",
+      "to": "gold-revenue",
+      "flow": "missing"
+    },
+    {
+      "id": "gold-revenue\u003edaily-revenue-dashboard",
+      "from": "gold-revenue",
+      "to": "daily-revenue-dashboard",
+      "flow": "idle"
+    }
+  ]
+}

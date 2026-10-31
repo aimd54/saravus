@@ -328,17 +328,24 @@ func TestLiveSendsOnConnectAndPerRefresh(t *testing.T) {
 		t.Fatalf("the source was asked %d times, want 2", n)
 	}
 	_ = res.Body.Close()
+	released(t, f, "when the client left")
+}
+
+// released fails unless the stream stops its subscription.
+func released(t *testing.T, f *fake, what string) {
+	t.Helper()
 	select {
 	case <-f.stopped:
 	case <-time.After(2 * time.Second):
-		t.Fatal("the subscription was not stopped when the client left")
+		t.Fatalf("the subscription was not stopped %s", what)
 	}
 }
 
 func TestLiveRefusesAnInvalidJourney(t *testing.T) {
 	bad := oneHop()
 	bad.Hops = append(bad.Hops, bad.Hops[0])
-	s := serve(t, liveFake(bad), ui)
+	f := liveFake(bad)
+	s := serve(t, f, ui)
 	res := openLive(t, s.URL+"/api/v1/journeys/dash/live")
 	if res.StatusCode != 500 {
 		t.Fatalf("an invalid journey was streamed with status %d", res.StatusCode)
@@ -349,6 +356,7 @@ func TestLiveRefusesAnInvalidJourney(t *testing.T) {
 	if b, _ := io.ReadAll(res.Body); string(b) != "{\"error\":\"the journey could not be built\"}\n" {
 		t.Fatalf("body %q", b)
 	}
+	released(t, f, "after a refused connect")
 }
 
 func TestLiveEndsWithAnErrorEvent(t *testing.T) {
@@ -389,6 +397,7 @@ func TestLiveEndsWithAnErrorEvent(t *testing.T) {
 				t.Fatalf("after a refresh: got %q, want an error event with %s", b, tc.want)
 			}
 			ended(t, in, "after the error event")
+			released(t, f, "after the error event")
 		})
 	}
 }

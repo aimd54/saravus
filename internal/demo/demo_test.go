@@ -301,7 +301,19 @@ func TestGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, v := range map[string]any{"journey.json": j, "journey-depth1.json": cut, "summaries.json": d.Summaries(), "history.json": h} {
+	// One walk in each of the other directions pins their wire values.
+	down, err := d.Journey("gold-revenue", journey.Downstream, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	both, err := d.Journey("gold-revenue", journey.Both, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, v := range map[string]any{
+		"journey.json": j, "journey-depth1.json": cut, "journey-downstream.json": down, "journey-both.json": both,
+		"summaries.json": d.Summaries(), "history.json": h,
+	} {
 		got, err := json.MarshalIndent(v, "", "  ")
 		if err != nil {
 			t.Fatal(err)
