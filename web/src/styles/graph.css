@@ -2,3 +2,110 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* The graph's silhouettes, state cues, edges and motion. */
+
+/* Cards: the silhouette is an SVG path behind the text, so every outline
+   follows the shape. */
+.sv-node { position: relative; box-sizing: border-box; cursor: pointer; }
+.sv-sil { position: absolute; left: -16px; top: -16px; overflow: visible; pointer-events: none; }
+.sv-body { fill: var(--sv-surface); stroke: var(--sv-border); stroke-width: 1; stroke-linejoin: round;
+  transition: fill var(--sv-dur-fast), stroke var(--sv-dur-fast), stroke-width var(--sv-dur-fast); }
+.sv-deco { fill: none; stroke: var(--sv-border); stroke-width: 1; }
+.sv-st-late .sv-body { fill: var(--sv-late-tint); stroke: var(--sv-late); stroke-width: 1.5; }
+.sv-st-failed .sv-body { fill: var(--sv-failed-tint); stroke: var(--sv-failed); stroke-width: 2.5; }
+.sv-st-late .sv-deco { stroke: var(--sv-late); }
+.sv-st-failed .sv-deco { stroke: var(--sv-failed); }
+.sv-unfolded .sv-body { fill: var(--sv-raised); }
+:root[data-theme='light'] .sv-unfolded .sv-sil { filter: drop-shadow(0 4px 14px var(--sv-grid)); }
+.sv-role-collapsed .sv-body { stroke: var(--sv-edge); stroke-width: 1.25; }
+.sv-hatch { fill: url(#sv-hatch); }
+.react-flow__node.selected .sv-body, .react-flow__node:focus-visible .sv-body { stroke: var(--sv-accent); stroke-width: 2; }
+
+.sv-compact { position: absolute; inset: 0; box-sizing: border-box; padding-top: 6px; padding-bottom: 6px;
+  display: flex; flex-direction: column; justify-content: space-between; }
+.sv-kind { display: flex; align-items: center; gap: 5px; font-size: 10px; line-height: 13px; font-weight: 500;
+  letter-spacing: 0.06em; text-transform: uppercase; color: var(--sv-muted); white-space: nowrap; }
+.sv-name { font-size: 13px; line-height: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; color: var(--sv-text); }
+.sv-role-collapsed .sv-name, .sv-role-collapsed .sv-line { color: var(--sv-muted); font-weight: 500; }
+.sv-line { display: flex; align-items: center; gap: 5px; font-size: 11.5px; line-height: 15px; color: var(--sv-muted);
+  white-space: nowrap; min-width: 0; }
+.sv-word { font-weight: 600; }
+.sv-num { overflow: hidden; text-overflow: ellipsis; min-width: 0; font-variant-numeric: tabular-nums; }
+.sv-icon, .sv-glyph { flex: none; }
+.sv-st-ok .sv-word { color: var(--sv-ok); }
+.sv-st-late .sv-word { color: var(--sv-late); }
+.sv-st-failed .sv-word { color: var(--sv-failed); }
+.sv-st-unknown .sv-word { color: var(--sv-unknown); }
+
+.sv-glyph-ok .sv-g-fill { fill: var(--sv-ok); }
+.sv-glyph-late .sv-g-fill { fill: var(--sv-late); }
+.sv-glyph-failed .sv-g-fill { fill: var(--sv-failed); }
+.sv-g-cut { fill: var(--sv-surface); }
+.sv-g-ring { fill: none; stroke: var(--sv-unknown); }
+
+/* Zoomed out: the glyph as a badge, a constant 14 pixels on screen. */
+.sv-badge { position: absolute; top: -7px; right: -7px; transform-origin: top right; display: flex; padding: 2px;
+  background: var(--sv-canvas); border-radius: 50%; }
+
+/* At risk: a dashed late ring outside the silhouette, with its tab. */
+.sv-ring { fill: none; stroke: var(--sv-late); stroke-width: 1.5; stroke-dasharray: 4 3; stroke-linejoin: round;
+  animation: sv-fade-in var(--sv-dur-ring) var(--sv-ease-out); }
+.sv-risk-tab { position: absolute; left: 10px; top: -12px; z-index: 2; display: inline-flex; align-items: center; gap: 3px;
+  padding: 0 5px; height: 15px; font: inherit; font-size: 10px; font-weight: 600; letter-spacing: 0.02em; line-height: 15px;
+  color: var(--sv-late); background: var(--sv-canvas); border: 0; border-radius: 3px; cursor: pointer;
+  animation: sv-fade-in var(--sv-dur-ring) var(--sv-ease-out); }
+
+.sv-chip { position: absolute; top: 50%; translate: 0 -50%; z-index: 2; font: inherit; font-size: 10px; font-weight: 600;
+  color: var(--sv-muted); background: var(--sv-canvas); border: 1px solid var(--sv-border); border-radius: 999px;
+  padding: 0 5px; line-height: 14px; cursor: pointer; }
+.sv-chip-up { left: -14px; }
+.sv-chip-down { right: -14px; }
+
+/* Unfolded content: compact text fades out over the first third, the full
+   text in over the last 40%. */
+.sv-full { position: absolute; inset: 0; box-sizing: border-box; padding: 12px 18px 12px 20px; display: flex;
+  flex-direction: column; gap: 7px; overflow: auto; opacity: 0; pointer-events: none;
+  transition: opacity calc(var(--sv-dur-fold) / 3) var(--sv-ease-in); }
+.sv-unfolded .sv-full { opacity: 1; pointer-events: auto;
+  transition: opacity calc(var(--sv-dur-unfold) * 0.4) var(--sv-ease-out) calc(var(--sv-dur-unfold) * 0.6); }
+.sv-compact { transition: opacity calc(var(--sv-dur-fold) * 0.4) var(--sv-ease-out) calc(var(--sv-dur-fold) * 0.6); }
+.sv-unfolded .sv-compact { opacity: 0; transition: opacity calc(var(--sv-dur-unfold) / 3) var(--sv-ease-in); }
+.sv-unfolded .sv-chip, .sv-unfolded .sv-badge { display: none; }
+.sv-full-head { display: flex; justify-content: space-between; align-items: center; }
+.sv-team { font-size: 11px; color: var(--sv-muted); border: 1px solid var(--sv-border); border-radius: 999px; padding: 1px 8px; }
+.sv-full-name { font-size: 17px; font-weight: 650; line-height: 20px; overflow-wrap: anywhere; }
+.sv-full-status { display: flex; align-items: center; gap: 6px; color: var(--sv-muted); font-size: 12.5px; }
+.sv-reason { background: var(--sv-canvas); border-radius: 6px; padding: 6px 9px; line-height: 1.4; color: var(--sv-text); }
+.sv-label { font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--sv-muted); font-weight: 500; }
+.sv-bars { display: flex; align-items: flex-end; gap: 3px; height: 20px; }
+.sv-bar { width: 12px; border-radius: 2px; display: block; }
+.sv-bar-ok { background: var(--sv-ok); }
+.sv-bar-late { background: var(--sv-late); }
+.sv-bar-failed { background: var(--sv-failed); }
+.sv-bar-unknown { background: var(--sv-unknown); }
+.sv-cadence { font-size: 12px; color: var(--sv-muted); }
+.sv-numbers { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; border-top: 1px solid var(--sv-border);
+  padding-top: 7px; margin: 0; }
+.sv-numbers div { display: flex; flex-direction: column; }
+.sv-numbers dt { font-size: 11px; color: var(--sv-muted); }
+.sv-numbers dd { margin: 0; font-size: 15px; font-weight: 600; }
+.sv-numbers dd.sv-mono { font-size: 12px; font-weight: 400; padding-top: 2px; }
+.sv-evidence { margin: 0; padding: 0; list-style: none; font-size: 12px; color: var(--sv-muted); }
+.sv-source { color: var(--sv-text); font-weight: 600; }
+.sv-io { font-size: 12px; border-top: 1px solid var(--sv-border); padding-top: 6px; }
+.sv-io-label { color: var(--sv-muted); }
+.sv-links { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; margin-top: auto; }
+.sv-links a, .sv-links button { color: var(--sv-accent); background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+
+/* A state arriving: one ripple, 12 pixels out over 600 milliseconds. */
+.sv-ripple { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; transform-box: fill-box; transform-origin: center;
+  opacity: 0; animation: sv-ripple var(--sv-dur-ripple) var(--sv-ease-out); }
+.sv-ripple-ok { stroke: var(--sv-ok); }
+.sv-ripple-late { stroke: var(--sv-late); }
+.sv-ripple-failed { stroke: var(--sv-failed); }
+.sv-ripple-unknown { stroke: var(--sv-unknown); }
+@keyframes sv-ripple { from { transform: scale(1); opacity: 0.8; } to { transform: scale(var(--sx), var(--sy)); opacity: 0; } }
+
+/* Paused: unfolding jumps, ripples are dropped; colour fades remain. */
+:root[data-motion='paused'] .sv-full, :root[data-motion='paused'] .sv-compact { transition: none; }
+:root[data-motion='paused'] .sv-ripple { display: none; }
+:root[data-motion='paused'] .sv-ring, :root[data-motion='paused'] .sv-risk-tab { animation: none; }

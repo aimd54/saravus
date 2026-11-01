@@ -1,0 +1,159 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { ArrowLeft } from 'lucide-react';
+import type { CSSProperties } from 'react';
+import type { Hop, State } from '../api/types';
+import { ago, figureText } from '../time';
+import { useNameFit } from './fit';
+import { foldCorner, padding, rrect, silhouette } from './geometry';
+import { Glyph, STATE_WORD } from './Glyph';
+import { KindIcon } from './KindIcon';
+
+export interface Ripple { key: number; state: State }
+
+export interface CardProps {
+  hop: Hop;
+  /** The journey's observation time, which relative times are measured at. */
+  now: Date;
+  zoom: number;
+  unfolded: boolean;
+  width: number;
+  height: number;
+  ripple?: Ripple;
+  /** '' when the cause lies beyond the journey's depth. */
+  onSelectCause?: (id: string) => void;
+  onExpand?: (side: 'upstream' | 'downstream') => void;
+  onHistory?: (id: string) => void;
+}
+
+const BADGE_BELOW = 0.6;
+
+export function Card(p: CardProps) {
+  const { hop, width: w, height: h } = p;
+  const collapsed = hop.role === 'collapsed';
+  const state = collapsed ? undefined : hop.state;
+  const fit = useNameFit();
+  const pad = padding(hop.role);
+  const label = collapsed
+    ? `${hop.team}, another team's part`
+    : `${hop.kindLabel.toLowerCase()} ${hop.name}, ${state}${hop.atRisk ? ', at risk' : ''}`;
+  const classes = ['sv-node', `sv-role-${hop.role}`, state && `sv-st-${state}`, p.unfolded && 'sv-unfolded'].filter(Boolean).join(' ');
+  const figure = figureText(hop.figure, p.now);
+
+  return (
+    <div className={classes} style={{ width: w, height: h }} role="group" aria-label={label}
+      aria-expanded={collapsed ? undefined : p.unfolded} data-hop={hop.id}>
+      <svg className="sv-sil" width={w + 32} height={h + 32} viewBox={`-16 -16 ${w + 32} ${h + 32}`} aria-hidden="true">
+        {p.ripple && state && (
+          <path key={p.ripple.key} className={`sv-ripple sv-ripple-${p.ripple.state}`} d={silhouette(hop.role, 0, 0, w, h)}
+            style={{ '--sx': (w + 24) / w, '--sy': (h + 24) / h } as CSSProperties} />
+        )}
+        {hop.atRisk && !collapsed && <path className="sv-ring" d={silhouette(hop.role, -4, -4, w + 8, h + 8)} />}
+        <path className="sv-body" d={silhouette(hop.role, 0, 0, w, h)} />
+        {hop.role === 'dashboard' && <path className="sv-deco" d={foldCorner(w)} />}
+        {collapsed && <path className="sv-hatch" d={rrect(3, 3, w - 6, h - 6, 1)} />}
+      </svg>
+
+      {hop.atRisk && !collapsed && (
+        <button type="button" className="sv-risk-tab" aria-label="at risk: show the upstream cause"
+          onClick={(e) => { e.stopPropagation(); p.onSelectCause?.(hop.atRisk!.cause); }}>
+          <ArrowLeft size={9} aria-hidden="true" />at risk
+        </button>
+      )}
+
+      {state && state !== 'ok' && p.zoom < BADGE_BELOW && (
+        <span className="sv-badge" style={{ transform: `scale(${1 / p.zoom})` }}><Glyph state={state} size={14} /></span>
+      )}
+
+      {hop.beyond && !collapsed && !p.unfolded && (
+        <>
+          {hop.beyond.upstream > 0 && (
+            <button type="button" className="sv-chip sv-chip-up" aria-label={`${hop.beyond.upstream} more upstream`}
+              onClick={(e) => { e.stopPropagation(); p.onExpand?.('upstream'); }}>+{hop.beyond.upstream}</button>
+          )}
+          {hop.beyond.downstream > 0 && (
+            <button type="button" className="sv-chip sv-chip-down" aria-label={`${hop.beyond.downstream} more downstream`}
+              onClick={(e) => { e.stopPropagation(); p.onExpand?.('downstream'); }}>+{hop.beyond.downstream}</button>
+          )}
+        </>
+      )}
+
+      <div className="sv-compact" style={{ paddingLeft: pad.left, paddingRight: pad.right }} aria-hidden={p.unfolded}>
+        <div className="sv-kind"><KindIcon kind={hop.kind} />{hop.kindLabel}</div>
+        <div className="sv-name" title={hop.name}>{fit(hop.name, w - pad.left - pad.right)}</div>
+        <div className="sv-line">
+          {collapsed ? (
+            <span>owns this part</span>
+          ) : (
+            <>
+              <Glyph state={state!} />
+              <b className="sv-word">{STATE_WORD[state!]}</b>
+              <span key={figure} className="sv-num sv-fade">{figure}</span>
+            </>
+          )}
+        </div>
+      </div>
+
+      {!collapsed && (
+        <div className="sv-full" inert={!p.unfolded} aria-hidden={!p.unfolded}>
+          <Full {...p} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Full({ hop, now, onHistory }: CardProps) {
+  const d = hop.detail;
+  const isJob = hop.role === 'job';
+  return (
+    <>
+      <div className="sv-full-head">
+        <span className="sv-kind"><KindIcon kind={hop.kind} size={12} />{hop.kindLabel}</span>
+        <span className="sv-team">{hop.team}</span>
+      </div>
+      <div className="sv-full-name">{hop.name}</div>
+      <div className="sv-full-status">
+        <Glyph state={hop.state!} size={12} /><b className="sv-word">{STATE_WORD[hop.state!]}</b>
+        {d && <span>{d.status}</span>}
+      </div>
+      {d?.reason && <div className="sv-reason sv-mono">{d.reason}</div>}
+      {d && d.runs.length > 0 && (
+        <>
+          <div className="sv-label">Last {d.runs.length} runs</div>
+          <div className="sv-bars" role="img" aria-label={`last ${d.runs.length} runs: ${d.runs.map((r) => r.state).join(', ')}`}>
+            {d.runs.map((r, i) => (
+              <i key={i} className={`sv-bar sv-bar-${r.state}`} style={{ height: Math.min(20, Math.max(6, r.durationSeconds / 24)) }} />
+            ))}
+          </div>
+        </>
+      )}
+      {d?.cadence && <div className="sv-cadence">{d.cadence}</div>}
+      {d && d.numbers.length > 0 && (
+        <dl className="sv-numbers">
+          {d.numbers.map((n) => (
+            <div key={n.label}><dt>{n.label}</dt><dd className={n.machine ? 'sv-mono' : 'sv-num'}>{n.value}</dd></div>
+          ))}
+        </dl>
+      )}
+      {hop.evidence.length > 0 && (
+        <ul className="sv-evidence">
+          {hop.evidence.map((e, i) => (
+            <li key={i}><span className="sv-source">{e.source}</span> {ago(e.observedAt, now)}: {e.summary}</li>
+          ))}
+        </ul>
+      )}
+      {d && (d.inputs.length > 0 || d.outputs.length > 0) && (
+        <div className="sv-io">
+          {d.inputs.length > 0 && <><span className="sv-io-label">{isJob ? 'reads' : 'written by'}</span> {d.inputs.join(', ')} </>}
+          {d.outputs.length > 0 && <><span className="sv-io-label">{isJob ? 'writes' : 'read by'}</span> {d.outputs.join(', ')}</>}
+        </div>
+      )}
+      <div className="sv-links">
+        {d?.links.map((l) => <a key={l.url} href={l.url} target="_blank" rel="noreferrer">{l.label}</a>)}
+        <button type="button" onClick={(e) => { e.stopPropagation(); onHistory?.(hop.id); }}>Full history</button>
+      </div>
+    </>
+  );
+}
