@@ -1,0 +1,70 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// A small router over the History API: three pages and their URLs.
+
+import { useMemo, useSyncExternalStore } from 'react';
+import { DIRECTIONS, type Direction } from './api/types';
+
+export type Route = { name: 'home' } | { name: 'journey'; id: string } | { name: 'history'; id: string } | { name: 'notFound' };
+
+export function match(pathname: string): Route {
+  if (pathname === '/') return { name: 'home' };
+  let m = /^\/journey\/([^/]+)$/.exec(pathname);
+  if (m) return { name: 'journey', id: decodeURIComponent(m[1]!) };
+  m = /^\/hop\/([^/]+)\/history$/.exec(pathname);
+  if (m) return { name: 'history', id: decodeURIComponent(m[1]!) };
+  return { name: 'notFound' };
+}
+
+export interface JourneyParams { direction: Direction; depth: number; open: string[] }
+
+export const MAX_DEPTH = 10;
+
+export function parseJourneyParams(q: URLSearchParams): JourneyParams {
+  const d = q.get('direction');
+  const direction = (DIRECTIONS as readonly string[]).includes(d ?? '') ? (d as Direction) : 'upstream';
+  const n = Number.parseInt(q.get('depth') ?? '3', 10);
+  const depth = Number.isNaN(n) ? 3 : Math.min(MAX_DEPTH, Math.max(1, n));
+  const open = (q.get('open') ?? '').split(',').filter(Boolean);
+  return { direction, depth, open };
+}
+
+export function journeyHref(id: string, p: JourneyParams): string {
+  const q = new URLSearchParams({ direction: p.direction, depth: String(p.depth) });
+  if (p.open.length) q.set('open', p.open.join(','));
+  return `/journey/${encodeURIComponent(id)}?${q}`;
+}
+
+export function historyHref(id: string, from: string): string {
+  return `/hop/${encodeURIComponent(id)}/history?${new URLSearchParams({ from })}`;
+}
+
+/** Where the history page's back link goes: the journey it came from, if
+ *  that is a journey path on this origin, else the hop's own journey. */
+export function safeReturn(from: string | null, id: string): string {
+  if (from && /^\/journey\/[^/]+(\?.*)?$/.test(from)) return from;
+  return `/journey/${encodeURIComponent(id)}`;
+}
+
+const listeners = new Set<() => void>();
+
+function subscribe(cb: () => void) {
+  listeners.add(cb);
+  window.addEventListener('popstate', cb);
+  return () => {
+    listeners.delete(cb);
+    window.removeEventListener('popstate', cb);
+  };
+}
+
+export function navigate(to: string, opts: { replace?: boolean } = {}) {
+  if (opts.replace) history.replaceState(null, '', to);
+  else history.pushState(null, '', to);
+  for (const l of listeners) l();
+}
+
+export function useLocation(): URL {
+  const href = useSyncExternalStore(subscribe, () => location.pathname + location.search);
+  return useMemo(() => new URL(href, location.origin), [href]);
+}

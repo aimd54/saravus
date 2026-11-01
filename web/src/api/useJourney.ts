@@ -1,0 +1,91 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { useEffect, useRef, useState } from 'react';
+import { decodeJourney } from './decode';
+import { fetchJSON } from './fetchJSON';
+import type { Direction, Journey } from './types';
+
+export type LiveStatus = 'loading' | 'live' | 'reconnecting' | 'missing' | 'failed';
+
+export interface Live {
+  status: LiveStatus;
+  journey?: Journey;
+  /** Counts the stream's events, so the live dot beats once per refresh. */
+  refreshes: number;
+  /** When the last event arrived, by the browser's clock. */
+  receivedAt?: Date;
+  message?: string;
+}
+
+export interface Transport { fetch: typeof fetch; EventSource: typeof EventSource }
+
+const browser: Transport = { fetch: (...a) => fetch(...a), EventSource: globalThis.EventSource };
+
+const LOADING: Live = { status: 'loading', refreshes: 0 };
+
+// EventSource.CLOSED: the connection is over and will not be retried.
+const CLOSED = 2;
+
+/** The journey from id, kept current over Server-Sent Events. A drop keeps
+ *  the last journey on screen as "reconnecting"; EventSource reconnects by
+ *  itself, and the first event after it returns the view to "live". A
+ *  stream that ends for good, by a failed event or a refused connection,
+ *  falls back to a plain request for the same journey: that either starts
+ *  the stream again or reports why it cannot. State is keyed by the
+ *  request, so a new request reads "loading" without a reset inside the
+ *  effect. */
+export function useJourney(id: string, direction: Direction, depth: number, transport: Transport = browser): Live {
+  const key = `${id}|${direction}|${depth}`;
+  const [state, setState] = useState<{ key: string; live: Live }>({ key: '', live: LOADING });
+  const t = useRef(transport);
+  useEffect(() => {
+    let closed = false;
+    let es: EventSource | undefined;
+    const set = (f: (l: Live) => Live) => setState((s) => ({ key, live: f(s.key === key ? s.live : LOADING) }));
+    const path = `/api/v1/journeys/${encodeURIComponent(id)}`;
+    const q = `?${new URLSearchParams({ direction, depth: String(depth) })}`;
+    const load = () => {
+      void fetchJSON(path + q, decodeJourney, t.current.fetch).then((r) => {
+        if (closed) return;
+        if (r.status !== 'ok') {
+          set((l) => ({ status: r.status, refreshes: l.refreshes, message: r.status === 'failed' ? r.message : undefined }));
+          return;
+        }
+        set((l) => ({ status: 'live', journey: r.value, refreshes: l.refreshes, receivedAt: new Date() }));
+        follow();
+      });
+    };
+    // The stream has ended for good: the server said why in a failed
+    // event, or refused the connect. A plain request gives the answer.
+    const fallBack = () => {
+      es?.close();
+      es = undefined;
+      load();
+    };
+    const follow = () => {
+      const s = new t.current.EventSource(`${path}/live${q}`);
+      es = s;
+      s.addEventListener('journey', (ev) => {
+        try {
+          const next = decodeJourney(JSON.parse((ev as MessageEvent<string>).data));
+          set((l) => ({ status: 'live', journey: next, refreshes: l.refreshes + 1, receivedAt: new Date() }));
+        } catch (e) {
+          s.close();
+          set((l) => ({ ...l, status: 'failed', message: e instanceof Error ? e.message : String(e) }));
+        }
+      });
+      s.addEventListener('failed', fallBack);
+      s.onerror = () => {
+        if (s.readyState === CLOSED) fallBack();
+        else set((l) => (l.status === 'live' ? { ...l, status: 'reconnecting' } : l));
+      };
+    };
+    load();
+    return () => {
+      closed = true;
+      es?.close();
+    };
+  }, [key, id, direction, depth]);
+  return state.key === key ? state.live : LOADING;
+}

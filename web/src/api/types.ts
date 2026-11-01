@@ -1,0 +1,71 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The journey API's documents, as internal/journey defines them.
+
+export const DIRECTIONS = ['upstream', 'both', 'downstream'] as const;
+export const ROLES = ['dataset', 'job', 'dashboard', 'collapsed'] as const;
+export const KINDS = ['table', 'topic', 'batch', 'stream', 'dashboard', 'team'] as const;
+export const STATES = ['ok', 'late', 'failed', 'unknown'] as const;
+export const FLOWS = ['idle', 'flowing', 'missing'] as const;
+
+export type Direction = (typeof DIRECTIONS)[number];
+export type Role = (typeof ROLES)[number];
+export type Kind = (typeof KINDS)[number];
+export type State = (typeof STATES)[number];
+export type Flow = (typeof FLOWS)[number];
+
+export interface Figure { text: string; since?: Date }
+export interface Evidence { source: string; observedAt: Date; summary: string }
+export interface Run { state: State; durationSeconds: number }
+export interface KeyNumber { label: string; value: string; machine: boolean }
+export interface Link { label: string; url: string }
+
+export interface Detail {
+  status: string;
+  reason?: string;
+  runs: Run[];
+  cadence?: string;
+  numbers: KeyNumber[];
+  inputs: string[];
+  outputs: string[];
+  links: Link[];
+}
+
+export interface Hop {
+  id: string;
+  role: Role;
+  kind: Kind;
+  kindLabel: string;
+  name: string;
+  team: string;
+  /** Absent only on a collapsed box. */
+  state?: State;
+  figure?: Figure;
+  evidence: Evidence[];
+  /** cause is '' when the cause lies beyond the journey's depth. */
+  atRisk?: { cause: string };
+  beyond?: { upstream: number; downstream: number };
+  detail?: Detail;
+}
+
+export interface Edge { id: string; from: string; to: string; flow: Flow }
+
+export interface Journey {
+  root: string;
+  direction: Direction;
+  depth: number;
+  observedAt: Date;
+  hops: Hop[];
+  edges: Edge[];
+}
+
+export interface Summary {
+  id: string; role: Role; kind: Kind; kindLabel: string; name: string; team: string; state: State; figure?: Figure;
+  /** cause names the late or failed hop upstream of this one. */
+  atRisk?: { cause: string };
+}
+export interface Summaries { observedAt: Date; journeys: Summary[] }
+
+export interface HistoryRun { id: string; start: Date; end: Date; state: State; rows?: number; reason?: string }
+export interface History { hop: Hop; observedAt: Date; runs: HistoryRun[] }

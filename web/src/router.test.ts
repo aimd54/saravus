@@ -1,0 +1,42 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { historyHref, journeyHref, match, parseJourneyParams, safeReturn } from './router';
+
+describe('routes', () => {
+  it.each([
+    ['/', { name: 'home' }],
+    ['/journey/daily-revenue-dashboard', { name: 'journey', id: 'daily-revenue-dashboard' }],
+    ['/journey/a%2Fb', { name: 'journey', id: 'a/b' }],
+    ['/hop/daily-revenue/history', { name: 'history', id: 'daily-revenue' }],
+    ['/elsewhere', { name: 'notFound' }],
+  ])('%s', (path, want) => expect(match(path)).toEqual(want));
+});
+
+describe('journey parameters', () => {
+  it('default to upstream, depth 3, nothing open', () => {
+    expect(parseJourneyParams(new URLSearchParams(''))).toEqual({ direction: 'upstream', depth: 3, open: [] });
+  });
+  it('round-trip through the URL', () => {
+    const href = journeyHref('x', { direction: 'both', depth: 5, open: ['a', 'b c'] });
+    expect(href).toBe('/journey/x?direction=both&depth=5&open=a%2Cb+c');
+    expect(parseJourneyParams(new URL(href, 'http://h').searchParams)).toEqual({ direction: 'both', depth: 5, open: ['a', 'b c'] });
+  });
+  it('clamp what they cannot use', () => {
+    expect(parseJourneyParams(new URLSearchParams('direction=sideways&depth=99'))).toEqual({ direction: 'upstream', depth: 10, open: [] });
+    expect(parseJourneyParams(new URLSearchParams('depth=0'))).toMatchObject({ depth: 1 });
+  });
+});
+
+describe('returning from history', () => {
+  it('keeps a journey path', () => {
+    const from = '/journey/x?open=daily-revenue';
+    expect(safeReturn(new URL(historyHref('daily-revenue', from), 'http://h').searchParams.get('from'), 'daily-revenue')).toBe(from);
+  });
+  it('refuses anything else', () => {
+    for (const from of ['https://evil.internal/journey/x', '//evil.internal/journey/x', '/elsewhere', null]) {
+      expect(safeReturn(from, 'daily-revenue')).toBe('/journey/daily-revenue');
+    }
+  });
+});
