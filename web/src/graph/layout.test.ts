@@ -1,0 +1,68 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import ELK from 'elkjs/lib/elk.bundled.js';
+import { describe, expect, it } from 'vitest';
+import { CARD, UNFOLDED } from './geometry';
+import { anchor, chooseAnchor, elkEngine, interpolate, type Frame } from './layout';
+
+const engine = elkEngine(new ELK());
+const node = (id: string, size: { width: number; height: number } = CARD) => ({ id, ...size });
+
+describe('elkEngine', () => {
+  it('reads left to right with 28 pixels between layers', async () => {
+    const f = await engine([node('a'), node('b'), node('c')], [{ id: 'a>b', from: 'a', to: 'b' }, { id: 'b>c', from: 'b', to: 'c' }]);
+    expect(f.b!.x - (f.a!.x + CARD.width)).toBeGreaterThanOrEqual(28);
+    expect(f.c!.x).toBeGreaterThan(f.b!.x);
+  });
+
+  it('keeps the input order within a layer', async () => {
+    const f = await engine([node('a1'), node('a2'), node('a3'), node('b')],
+      ['a1', 'a2', 'a3'].map((a) => ({ id: `${a}>b`, from: a, to: 'b' })));
+    expect(f.a1!.y).toBeLessThan(f.a2!.y);
+    expect(f.a2!.y).toBeLessThan(f.a3!.y);
+  });
+
+  it('gives an unfolded card its size', async () => {
+    const f = await engine([node('a', UNFOLDED)], []);
+    expect(f.a).toMatchObject({ width: 420, height: 352 });
+  });
+});
+
+describe('anchor', () => {
+  const prev: Frame = { a: { x: 100, y: 200, width: 148, height: 64 }, b: { x: 300, y: 200, width: 148, height: 64 } };
+  const next: Frame = { a: { x: 0, y: 0, width: 420, height: 352 }, b: { x: 450, y: 144, width: 148, height: 64 } };
+
+  it('keeps the anchor’s left middle point', () => {
+    const out = anchor(prev, next, 'a');
+    expect(out.a!.x).toBe(100);
+    expect(out.a!.y + out.a!.height / 2).toBe(232);
+    expect(out.b!.x - out.a!.x).toBe(450);
+  });
+
+  it('changes nothing for an anchor that was not on screen', () => {
+    expect(anchor(prev, next, 'zz')).toEqual(next);
+  });
+});
+
+it('interpolate reaches its target', () => {
+  const from: Frame = { a: { x: 0, y: 0, width: 148, height: 64 } };
+  const to: Frame = { a: { x: 100, y: 50, width: 420, height: 352 }, n: { x: 9, y: 9, width: 148, height: 64 } };
+  expect(interpolate(from, to, 0).a).toEqual(from.a);
+  expect(interpolate(from, to, 1)).toEqual(to);
+  expect(interpolate(from, to, 0.5).a).toEqual({ x: 50, y: 25, width: 284, height: 208 });
+  expect(interpolate(from, to, 0.5).n).toEqual(to.n);
+});
+
+describe('chooseAnchor', () => {
+  const prev: Frame = { a: { x: 0, y: 0, width: 1, height: 1 }, b: { x: 0, y: 0, width: 1, height: 1 }, r: { x: 0, y: 0, width: 1, height: 1 } };
+  it.each([
+    ['the card just toggled', 'b', ['a'], 'b'],
+    ['the first open card when nothing was toggled', undefined, ['a', 'b'], 'a'],
+    ['the root when nothing is open', undefined, [], 'r'],
+    ['the first open card on screen', 'zz', ['zz', 'b'], 'b'],
+  ] as const)('%s', (_, toggled, open, want) => {
+    expect(chooseAnchor(toggled, open, 'r', prev)).toBe(want);
+  });
+  it('nothing on the first layout', () => expect(chooseAnchor(undefined, [], 'r', {})).toBeUndefined());
+});

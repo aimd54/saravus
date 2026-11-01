@@ -1,0 +1,29 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { getBezierPath, type Edge, type EdgeProps } from '@xyflow/react';
+import type { Flow } from '../api/types';
+
+export type FlowEdgeType = Edge<{ flow: Flow }, 'flow'>;
+
+/** An edge: idle, data flowing (accent with droplets), or a missing write
+ *  (dashed, with ✕ at its middle). */
+export function EdgeShape({ path, mid, flow }: { path: string; mid: { x: number; y: number }; flow: Flow }) {
+  return (
+    <g className={`sv-edge sv-edge-${flow}`}>
+      <path className="sv-edge-line" d={path} markerEnd={`url(#sv-arrow-${flow})`} />
+      {flow === 'flowing' && <path className="sv-drops" d={path} />}
+      {flow === 'missing' && (
+        <g className="sv-xmark" transform={`translate(${mid.x},${mid.y})`}>
+          <circle r="6" />
+          <path d="M-2.1,-2.1 L2.1,2.1 M2.1,-2.1 L-2.1,2.1" />
+        </g>
+      )}
+    </g>
+  );
+}
+
+export function FlowEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data }: EdgeProps<FlowEdgeType>) {
+  const [path, x, y] = getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition });
+  return <EdgeShape path={path} mid={{ x, y }} flow={data?.flow ?? 'idle'} />;
+}
