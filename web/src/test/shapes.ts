@@ -17,7 +17,17 @@ export const GLYPH_DRAWINGS: Record<State, string> = {
   unknown: '<circle cx="6" cy="6" r="4" class="sv-g-ring" stroke-width="1.6"></circle>',
 };
 
-/** True when el is the glyph of state: labelled so and drawn so. */
-export function isGlyph(el: Element | null, state: State): boolean {
-  return el?.getAttribute('data-glyph') === state && el.innerHTML === GLYPH_DRAWINGS[state];
+/** The box every drawing above is made in. */
+export const GLYPH_VIEWBOX = '0 0 12 12';
+
+/** True when el is the glyph of state, labelled so and drawn so, at size
+ *  pixels square over the whole of its drawing's box. */
+export function isGlyph(el: Element | null, state: State, size: number): boolean {
+  return (
+    el?.getAttribute('data-glyph') === state &&
+    el.innerHTML === GLYPH_DRAWINGS[state] &&
+    el.getAttribute('viewBox') === GLYPH_VIEWBOX &&
+    el.getAttribute('width') === String(size) &&
+    el.getAttribute('height') === String(size)
+  );
 }

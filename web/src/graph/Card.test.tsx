@@ -1,6 +1,8 @@
 // Copyright The saravus Authors
 // SPDX-License-Identifier: Apache-2.0
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -25,7 +27,7 @@ describe('Card', () => {
   it.each(['ok', 'late', 'failed', 'unknown'] as State[])('shows %s by glyph, word and class', (state) => {
     const { container } = card(hop({ state }));
     const compact = container.querySelector<HTMLElement>('.sv-compact')!;
-    expect(isGlyph(compact.querySelector('[data-glyph]'), state)).toBe(true);
+    expect(isGlyph(compact.querySelector('[data-glyph]'), state, 11)).toBe(true);
     expect(within(compact).getByText(state, { selector: 'b' })).toBeInTheDocument();
     expect(container.firstElementChild).toHaveClass(`sv-st-${state}`);
   });
@@ -65,7 +67,7 @@ describe('Card', () => {
     const badge = container.querySelector<HTMLElement>('.sv-badge');
     expect(badge).not.toBeNull();
     expect(badge!.style.transform).toBe('scale(2)');
-    expect(isGlyph(badge!.querySelector('[data-glyph]'), 'failed')).toBe(true);
+    expect(isGlyph(badge!.querySelector('[data-glyph]'), 'failed', 14)).toBe(true);
   });
 
   it.each([
@@ -115,7 +117,7 @@ describe('Card', () => {
   it.each(['ok', 'late', 'failed', 'unknown'] as State[])('shows %s unfolded by glyph and word', (state) => {
     const { container } = card(hop({ state }), unfolded);
     const status = container.querySelector<HTMLElement>('.sv-full-status')!;
-    expect(isGlyph(status.querySelector('[data-glyph]'), state)).toBe(true);
+    expect(isGlyph(status.querySelector('[data-glyph]'), state, 12)).toBe(true);
     expect(within(status).getByText(state, { selector: 'b' })).toBeInTheDocument();
   });
 
@@ -129,15 +131,48 @@ describe('Card', () => {
       expect(run.querySelector('.sv-bar')).toHaveClass(`sv-bar-${state}`);
       const glyph = run.querySelector('[data-glyph]');
       if (state === 'ok') expect(glyph).toBeNull();
-      else expect(isGlyph(glyph, state), state).toBe(true);
+      else expect(isGlyph(glyph, state, 8), state).toBe(true);
     });
   });
 
-  it('counts the names past the third on the reads and writes line', () => {
-    const inputs = Array.from({ length: 12 }, (_, i) => `in-${i}`);
-    const detail = { status: 's', runs: [], numbers: [], inputs, outputs: ['out-0'], links: [] };
-    const { container } = card(hop({ role: 'job', kind: 'batch', detail }), unfolded);
-    expect(container.querySelector('.sv-io')).toHaveTextContent('reads in-0, in-1, in-2 +9 more writes out-0');
+  const io = (role: Role, inputs: number, outputs: number) => {
+    const detail = {
+      status: 's', runs: [], numbers: [], links: [],
+      inputs: Array.from({ length: inputs }, (_, i) => `in-${i}`),
+      outputs: Array.from({ length: outputs }, (_, i) => `out-${i}`),
+    };
+    const kind = role === 'job' ? 'batch' : 'table';
+    const line = card(hop({ role, kind, detail }), unfolded).container.querySelector<HTMLElement>('.sv-io')!;
+    return {
+      text: line.textContent!.replace(/\s+/g, ' ').trim(),
+      sides: [...line.querySelectorAll('.sv-io-side')].map((s) => s.textContent!.replace(/\s+/g, ' ').trim()),
+    };
+  };
+
+  it('counts the names past the third on each side of the reads and writes line', () => {
+    const { text, sides } = io('job', 12, 5);
+    expect(sides).toEqual(['reads in-0, in-1, in-2 +9 more', 'writes out-0, out-1, out-2 +2 more']);
+    expect(text).toBe('reads in-0, in-1, in-2 +9 more · writes out-0, out-1, out-2 +2 more');
+  });
+
+  it('names exactly three whole, with nothing counted', () => {
+    const { text, sides } = io('dataset', 3, 3);
+    expect(sides).toEqual(['written by in-0, in-1, in-2', 'read by out-0, out-1, out-2']);
+    expect(text).toBe('written by in-0, in-1, in-2 · read by out-0, out-1, out-2');
+  });
+
+  it('puts no separator beside a side that is alone', () => {
+    expect(io('job', 2, 0)).toEqual({ text: 'reads in-0, in-1', sides: ['reads in-0, in-1'] });
+    expect(io('job', 0, 1)).toEqual({ text: 'writes out-0', sides: ['writes out-0'] });
+  });
+
+  // jsdom applies no stylesheet, so the rule itself is checked here; Task
+  // 12's screenshots check what it does.
+  it('lets a long unbroken name on the reads and writes line wrap', () => {
+    const css = readFileSync(join(__dirname, '..', 'styles', 'graph.css'), 'utf8');
+    const rule = css.match(/^\.sv-io \{([^}]*)\}/m);
+    expect(rule, '.sv-io in graph.css').not.toBeNull();
+    expect(rule![1]).toMatch(/(^|;)\s*overflow-wrap:\s*anywhere\s*(;|$)/);
   });
 
   it('keeps the links in sight below the part that scrolls', () => {

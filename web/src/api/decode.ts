@@ -158,11 +158,12 @@ function atRisk(v: unknown, at: string): { cause: string } {
   return { cause: str(obj(v, at, FIELDS.AtRisk).cause, `${at}.cause`) };
 }
 
-// The rules internal/journey's validateHop applies to a hop or a summary,
-// with the ones of Validate and ValidateSummaries that need no other hop:
-// an id, and an at-risk cause other than the hop itself. Rules across a
-// document (unique ids, the root among the hops, edges and causes naming
-// hops of the journey) are the server's, which refuses such a document.
+// The rules internal/journey's validateHop applies to a hop wherever it is
+// served (a journey, a summary, a history page), among them an at-risk cause
+// other than the hop itself, and a non-empty id, which each validator checks
+// on its own. Rules across a document (unique ids, the root among the hops,
+// edges and causes naming hops of the journey) are the server's, which
+// refuses such a document.
 function hopRules(o: Obj, at: string, role: Role, kind: Kind, name: string, team: string) {
   if (o.id === '') throw new DecodeError(`${at}: no id`);
   if (typeof o.atRisk === 'object' && o.atRisk !== null && (o.atRisk as Obj).cause === o.id) {

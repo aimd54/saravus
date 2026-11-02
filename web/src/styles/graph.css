@@ -94,8 +94,8 @@
 .sv-numbers dd.sv-mono { font-size: 12px; font-weight: 400; padding-top: 2px; }
 .sv-evidence { margin: 0; padding: 0; list-style: none; font-size: 12px; color: var(--sv-muted); }
 .sv-source { color: var(--sv-text); font-weight: 600; }
-.sv-io { font-size: 12px; border-top: 1px solid var(--sv-border); padding-top: 6px; }
-.sv-io-label { color: var(--sv-muted); }
+.sv-io { font-size: 12px; border-top: 1px solid var(--sv-border); padding-top: 6px; overflow-wrap: anywhere; }
+.sv-io-label, .sv-io-sep { color: var(--sv-muted); }
 .sv-links { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; flex: none; }
 .sv-links a, .sv-links button { color: var(--sv-accent); background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
 

@@ -163,8 +163,14 @@ function Full({ hop, now, onHistory }: CardProps) {
         )}
         {d && (d.inputs.length > 0 || d.outputs.length > 0) && (
           <div className="sv-io">
-            {d.inputs.length > 0 && <><span className="sv-io-label">{isJob ? 'reads' : 'written by'}</span> {names(d.inputs)} </>}
-            {d.outputs.length > 0 && <><span className="sv-io-label">{isJob ? 'writes' : 'read by'}</span> {names(d.outputs)}</>}
+            {d.inputs.length > 0 && (
+              <span className="sv-io-side"><span className="sv-io-label">{isJob ? 'reads' : 'written by'}</span> {names(d.inputs)}</span>
+            )}
+            {/* Between the sides, so a count is never read as the next side's. */}
+            {d.inputs.length > 0 && d.outputs.length > 0 && <span className="sv-io-sep"> · </span>}
+            {d.outputs.length > 0 && (
+              <span className="sv-io-side"><span className="sv-io-label">{isJob ? 'writes' : 'read by'}</span> {names(d.outputs)}</span>
+            )}
           </div>
         )}
       </div>
