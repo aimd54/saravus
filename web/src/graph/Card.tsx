@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { ArrowLeft } from 'lucide-react';
-import type { CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import type { Hop, State } from '../api/types';
 import { ago, figureText } from '../time';
 import { useNameFit } from './fit';
@@ -111,15 +111,36 @@ export function Card(p: CardProps) {
   );
 }
 
-function Full({ hop, now, onHistory }: CardProps) {
+/** True while el's content is taller than el. Measured whenever el or one
+ *  of its children changes size (the tween resizes the card, a font
+ *  loading resizes the lines), and again when the hop changes. */
+function useOverflows(ref: RefObject<HTMLElement | null>, on: boolean, hop: Hop): boolean {
+  const [overflows, setOverflows] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!on || !el) return;
+    const ro = new ResizeObserver(() => setOverflows(el.scrollHeight > el.clientHeight));
+    ro.observe(el);
+    for (const c of el.children) ro.observe(c);
+    return () => ro.disconnect();
+  }, [ref, on, hop]);
+  return on && overflows;
+}
+
+function Full({ hop, now, unfolded, onHistory }: CardProps) {
   const d = hop.detail;
   const isJob = hop.role === 'job';
+  const main = useRef<HTMLDivElement>(null);
+  const scrolls = useOverflows(main, unfolded, hop);
   return (
     <>
-      {/* Everything above the links scrolls, if it must, inside the card:
-          nowheel keeps the wheel from zooming the canvas there, and the
-          links stay in sight below. */}
-      <div className="sv-full-main nowheel">
+      {/* Everything above the links scrolls, if it must, inside the card,
+          and the links stay in sight below. Only while it scrolls does it
+          take the wheel from the canvas (nowheel) and a place in the Tab
+          order, named, so the keyboard can scroll it too; otherwise the
+          wheel over the card zooms the canvas. */}
+      <div ref={main} className={scrolls ? 'sv-full-main nowheel' : 'sv-full-main'}
+        {...(scrolls && { role: 'group', 'aria-label': `${hop.name}, details`, tabIndex: 0 })}>
         <div className="sv-full-head">
           <span className="sv-kind"><KindIcon kind={hop.kind} size={12} />{hop.kindLabel}</span>
           <span className="sv-team">{hop.team}</span>

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Hop, Role, State } from '../api/types';
 import { isGlyph } from '../test/shapes';
 import { Card } from './Card';
@@ -24,6 +24,8 @@ const card = (h: Hop, extra: Partial<Parameters<typeof Card>[0]> = {}) =>
   render(<Card hop={h} now={now} zoom={1} unfolded={false} width={CARD.width} height={CARD.height} {...extra} />);
 
 describe('Card', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it.each(['ok', 'late', 'failed', 'unknown'] as State[])('shows %s by glyph, word and class', (state) => {
     const { container } = card(hop({ state }));
     const compact = container.querySelector<HTMLElement>('.sv-compact')!;
@@ -135,6 +137,51 @@ describe('Card', () => {
     });
   });
 
+  // jsdom lays nothing out, so the middle's two heights are given here.
+  const sized = (scroll: number, client: number) => {
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function (this: Element) {
+      return this.classList.contains('sv-full-main') ? scroll : 0;
+    });
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element) {
+      return this.classList.contains('sv-full-main') ? client : 0;
+    });
+  };
+  const middle = (h: Hop, over: Partial<Parameters<typeof Card>[0]> = unfolded) =>
+    card(h, over).container.querySelector<HTMLElement>('.sv-full-main')!;
+
+  it('takes the wheel and a named Tab stop while the middle scrolls', () => {
+    sized(500, 384);
+    const main = middle(hop());
+    expect(main).toHaveClass('nowheel');
+    expect(main).toHaveAttribute('tabindex', '0');
+    expect(main).toHaveAttribute('role', 'group');
+    expect(main).toHaveAccessibleName('gold.revenue, details');
+  });
+
+  it.each([
+    ['fits', 384, 384, unfolded],
+    ['is folded', 500, 384, {}],
+  ] as const)('leaves the wheel to the canvas and the middle out of the Tab order when it %s', (_, scroll, client, over) => {
+    sized(scroll, client);
+    const main = middle(hop(), over);
+    expect(main).toHaveClass('sv-full-main');
+    expect(main).not.toHaveClass('nowheel');
+    expect(main).not.toHaveAttribute('tabindex');
+    expect(main).not.toHaveAttribute('role');
+    expect(main).not.toHaveAttribute('aria-label');
+  });
+
+  it('gives the wheel back and leaves the Tab order once a scrolling card folds', () => {
+    sized(500, 384);
+    const h = hop();
+    const { container, rerender } = card(h, unfolded);
+    const main = () => container.querySelector<HTMLElement>('.sv-full-main')!;
+    expect(main()).toHaveClass('nowheel');
+    rerender(<Card hop={h} now={now} zoom={1} unfolded={false} width={CARD.width} height={CARD.height} />);
+    expect(main()).not.toHaveClass('nowheel');
+    expect(main()).not.toHaveAttribute('tabindex');
+  });
+
   const io = (role: Role, inputs: number, outputs: number) => {
     const detail = {
       status: 's', runs: [], numbers: [], links: [],
@@ -182,7 +229,6 @@ describe('Card', () => {
     const full = container.querySelector('.sv-full')!;
     const main = full.querySelector('.sv-full-main')!;
     expect(main.parentElement).toBe(full);
-    expect(main).toHaveClass('nowheel');
     expect(main).toContainElement(full.querySelector<HTMLElement>('.sv-io'));
     const links = full.querySelector<HTMLElement>('.sv-links')!;
     expect(links.parentElement).toBe(full);
