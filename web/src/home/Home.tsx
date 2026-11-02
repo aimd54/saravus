@@ -1,6 +1,7 @@
 // Copyright The saravus Authors
 // SPDX-License-Identifier: Apache-2.0
 
+import { ArrowLeft } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { decodeSummaries } from '../api/decode';
 import { fetchJSON } from '../api/fetchJSON';
@@ -38,7 +39,11 @@ export function Home({ fetcher = fetch, focusSearch = false }: { fetcher?: typeo
               <li key={s.id} className={`sv-st-${s.state}`}>
                 <a href={href} onClick={(e) => { e.preventDefault(); navigate(href); }}>
                   <Glyph state={s.state} /><b className="sv-word">{STATE_WORD[s.state]}</b>
-                  <span className="sv-home-name">{s.name}</span>
+                  <span className="sv-home-title">
+                    <span className="sv-home-name">{s.name}</span>
+                    {/* Ranked after the late ones by its upstream; dashes mean at risk. */}
+                    {s.atRisk && <span className="sv-home-risk"><ArrowLeft size={9} aria-hidden="true" />at risk</span>}
+                  </span>
                   <span className="sv-home-kind"><KindIcon kind={s.kind} />{s.kindLabel.toLowerCase()}</span>
                   <span className="sv-home-team">{s.team}</span>
                   <span className="sv-num">{figureText(s.figure, list.observedAt)}</span>

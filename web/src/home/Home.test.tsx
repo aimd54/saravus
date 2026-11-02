@@ -28,6 +28,23 @@ it('lists journeys worst first and links each', async () => {
   expect(link).toHaveAttribute('href', '/journey/daily-revenue-dashboard?direction=upstream&depth=3');
 });
 
+it('marks each journey at risk, so the ranking reads', async () => {
+  render(<Home fetcher={ok} />);
+  const items = await screen.findAllByRole('listitem');
+  const atRisk = (JSON.parse(body) as { journeys: { atRisk?: object }[] }).journeys.map((j) => !!j.atRisk);
+  expect(atRisk).toContain(true);
+  expect(atRisk).toContain(false);
+  items.forEach((li, i) => {
+    const cue = li.querySelector('.sv-home-risk');
+    if (atRisk[i]) {
+      expect(cue, `row ${i}`).toHaveTextContent(/^at risk$/);
+      expect(within(li).getByRole('link')).toHaveAccessibleName(/at risk/);
+    } else {
+      expect(cue, `row ${i}`).toBeNull();
+    }
+  });
+});
+
 it('searches by name or team', async () => {
   render(<Home fetcher={ok} />);
   await screen.findAllByRole('listitem');
