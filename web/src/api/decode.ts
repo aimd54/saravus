@@ -15,26 +15,50 @@ import {
 
 export class DecodeError extends Error {}
 
-interface Fields { required: readonly string[]; optional: readonly string[] }
+/** A field's JSON kind, as internal/journey's wire test names it. */
+type FieldKind = string;
+interface Fields { required: Readonly<Record<string, FieldKind>>; optional: Readonly<Record<string, FieldKind>> }
 
 /** Each document type's fields, by its Go name: required ones are always
- *  sent, optional ones only when set (omitempty). */
+ *  sent, optional ones only when set (omitempty), each with the JSON kind
+ *  its decoder below reads. */
 export const FIELDS = {
-  Journey: { required: ['root', 'direction', 'depth', 'observedAt', 'hops', 'edges'], optional: [] },
-  Hop: { required: ['id', 'role', 'kind', 'kindLabel', 'name', 'team'], optional: ['state', 'figure', 'evidence', 'atRisk', 'beyond', 'detail'] },
-  Edge: { required: ['id', 'from', 'to', 'flow'], optional: [] },
-  Figure: { required: ['text'], optional: ['since'] },
-  Evidence: { required: ['source', 'observedAt', 'summary'], optional: [] },
-  AtRisk: { required: ['cause'], optional: [] },
-  Beyond: { required: ['upstream', 'downstream'], optional: [] },
-  Detail: { required: ['status'], optional: ['reason', 'runs', 'cadence', 'numbers', 'inputs', 'outputs', 'links'] },
-  Run: { required: ['state', 'durationSeconds'], optional: [] },
-  Number: { required: ['label', 'value'], optional: ['machine'] },
-  Link: { required: ['label', 'url'], optional: [] },
-  Summaries: { required: ['observedAt', 'journeys'], optional: [] },
-  Summary: { required: ['id', 'role', 'kind', 'kindLabel', 'name', 'team', 'state'], optional: ['figure', 'atRisk'] },
-  History: { required: ['hop', 'observedAt', 'runs'], optional: [] },
-  HistoryRun: { required: ['id', 'start', 'end', 'state'], optional: ['rows', 'reason'] },
+  Journey: {
+    required: { root: 'string', direction: 'string', depth: 'int', observedAt: 'time', hops: 'list:object:Hop', edges: 'list:object:Edge' },
+    optional: {},
+  },
+  Hop: {
+    required: { id: 'string', role: 'string', kind: 'string', kindLabel: 'string', name: 'string', team: 'string' },
+    optional: {
+      state: 'string', figure: 'object:Figure', evidence: 'list:object:Evidence', atRisk: 'object:AtRisk',
+      beyond: 'object:Beyond', detail: 'object:Detail',
+    },
+  },
+  Edge: { required: { id: 'string', from: 'string', to: 'string', flow: 'string' }, optional: {} },
+  Figure: { required: { text: 'string' }, optional: { since: 'time' } },
+  Evidence: { required: { source: 'string', observedAt: 'time', summary: 'string' }, optional: {} },
+  AtRisk: { required: { cause: 'string' }, optional: {} },
+  Beyond: { required: { upstream: 'int', downstream: 'int' }, optional: {} },
+  Detail: {
+    required: { status: 'string' },
+    optional: {
+      reason: 'string', runs: 'list:object:Run', cadence: 'string', numbers: 'list:object:Number',
+      inputs: 'list:string', outputs: 'list:string', links: 'list:object:Link',
+    },
+  },
+  Run: { required: { state: 'string', durationSeconds: 'int' }, optional: {} },
+  Number: { required: { label: 'string', value: 'string' }, optional: { machine: 'bool' } },
+  Link: { required: { label: 'string', url: 'string' }, optional: {} },
+  Summaries: { required: { observedAt: 'time', journeys: 'list:object:Summary' }, optional: {} },
+  Summary: {
+    required: { id: 'string', role: 'string', kind: 'string', kindLabel: 'string', name: 'string', team: 'string', state: 'string' },
+    optional: { figure: 'object:Figure', atRisk: 'object:AtRisk' },
+  },
+  History: { required: { hop: 'object:Hop', observedAt: 'time', runs: 'list:object:HistoryRun' }, optional: {} },
+  HistoryRun: {
+    required: { id: 'string', start: 'time', end: 'time', state: 'string' },
+    optional: { rows: 'int', reason: 'string' },
+  },
 } as const satisfies Record<string, Fields>;
 
 type Obj = Record<string, unknown>;
@@ -42,9 +66,9 @@ type Obj = Record<string, unknown>;
 function obj(v: unknown, at: string, f: Fields): Obj {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new DecodeError(`${at}: expected an object`);
   const o = v as Obj;
-  for (const k of f.required) if (!(k in o)) throw new DecodeError(`${at}: missing ${k}`);
+  for (const k of Object.keys(f.required)) if (!(k in o)) throw new DecodeError(`${at}: missing ${k}`);
   for (const k of Object.keys(o)) {
-    if (!f.required.includes(k) && !f.optional.includes(k)) throw new DecodeError(`${at}: unexpected field ${k}`);
+    if (!(k in f.required) && !(k in f.optional)) throw new DecodeError(`${at}: unexpected field ${k}`);
   }
   return o;
 }
@@ -64,6 +88,12 @@ function int(v: unknown, at: string): number {
   const n = num(v, at);
   if (!Number.isInteger(n)) throw new DecodeError(`${at}: expected a whole number`);
   return n;
+}
+
+function depth(v: unknown): number {
+  const d = int(v, 'depth');
+  if (d < 1) throw new DecodeError(`depth: ${d} is below 1`);
+  return d;
 }
 
 function oneOf<T extends string>(v: unknown, at: string, allowed: readonly T[]): T {
@@ -128,13 +158,21 @@ function atRisk(v: unknown, at: string): { cause: string } {
   return { cause: str(obj(v, at, FIELDS.AtRisk).cause, `${at}.cause`) };
 }
 
-// The rules internal/journey's validateHop applies to a hop or a summary.
+// The rules internal/journey's validateHop applies to a hop or a summary,
+// with the ones of Validate and ValidateSummaries that need no other hop:
+// an id, and an at-risk cause other than the hop itself. Rules across a
+// document (unique ids, the root among the hops, edges and causes naming
+// hops of the journey) are the server's, which refuses such a document.
 function hopRules(o: Obj, at: string, role: Role, kind: Kind, name: string, team: string) {
+  if (o.id === '') throw new DecodeError(`${at}: no id`);
+  if (typeof o.atRisk === 'object' && o.atRisk !== null && (o.atRisk as Obj).cause === o.id) {
+    throw new DecodeError(`${at}: at risk from itself`);
+  }
   if (!KINDS_BY_ROLE[role].includes(kind)) throw new DecodeError(`${at}: kind ${kind} does not fit role ${role}`);
   if (team === '') throw new DecodeError(`${at}: no team`);
   if (role === 'collapsed') {
     if (name !== team) throw new DecodeError(`${at}: a collapsed box names only its team`);
-    const extra = FIELDS.Hop.optional.find((k) => k in o);
+    const extra = Object.keys(FIELDS.Hop.optional).find((k) => k in o);
     if (extra) throw new DecodeError(`${at}: a collapsed box carries only its team, not ${extra}`);
     return;
   }
@@ -171,7 +209,7 @@ function edge(v: unknown, at: string): Edge {
 export function decodeJourney(v: unknown): Journey {
   const o = obj(v, 'journey', FIELDS.Journey);
   return {
-    root: str(o.root, 'root'), direction: oneOf(o.direction, 'direction', DIRECTIONS), depth: int(o.depth, 'depth'),
+    root: str(o.root, 'root'), direction: oneOf(o.direction, 'direction', DIRECTIONS), depth: depth(o.depth),
     observedAt: date(o.observedAt, 'observedAt'), hops: list(o.hops, 'hops', decodeHop), edges: list(o.edges, 'edges', edge),
   };
 }

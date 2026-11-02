@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Hop, Role, State } from '../api/types';
 import { isGlyph } from '../test/shapes';
 import { Card } from './Card';
-import { CARD, silhouette } from './geometry';
+import { CARD, foldCorner, silhouette } from './geometry';
 
 const now = new Date('2026-10-16T02:40:00Z');
 
@@ -43,7 +43,8 @@ describe('Card', () => {
   ] as const)('draws a %s in its silhouette', (role: Role, kind) => {
     const { container } = card(hop({ role, kind, ...(role === 'collapsed' ? { name: 't', team: 't', state: undefined } : {}) }));
     expect(container.querySelector('.sv-body')).toHaveAttribute('d', silhouette(role, 0, 0, CARD.width, CARD.height));
-    expect(container.querySelector('.sv-deco') !== null).toBe(role === 'dashboard');
+    if (role === 'dashboard') expect(container.querySelector('.sv-deco')).toHaveAttribute('d', foldCorner(CARD.width));
+    else expect(container.querySelector('.sv-deco')).toBeNull();
   });
 
   it('shows another team’s box as its team only', () => {

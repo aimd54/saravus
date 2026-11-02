@@ -34,6 +34,9 @@ describe('decodeJourney refuses', () => {
     ['machine false, which Go omits', (j: J) => withNumber(j, false), 'numbers[0].machine: expected true or nothing'],
     ['a fractional depth', (j: J) => Object.assign(j, { depth: 2.5 }), 'depth: expected a whole number'],
     ['null edges', (j: J) => Object.assign(j, { edges: null }), 'edges: expected a list'],
+    ['a depth of 0', (j: J) => Object.assign(j, { depth: 0 }), 'depth: 0 is below 1'],
+    ['a hop without an id', (j: J) => Object.assign(j.hops[0]!, { id: '' }), 'hops[0]: no id'],
+    ['a hop at risk from itself', (j: J) => Object.assign(j.hops[0]!, { atRisk: { cause: 'a' } }), 'hops[0]: at risk from itself'],
   ])('%s', (_, edit, message) => {
     const j = base();
     edit(j);
@@ -61,6 +64,8 @@ describe('decodeSummaries refuses', () => {
     ['a collapsed box', { role: 'collapsed', kind: 'team', name: 't' }, 'journeys[0].role'],
     ['a job', { role: 'job', kind: 'batch' }, 'journeys[0].role'],
     ['a kind its role does not allow', { kind: 'table' }, 'journeys[0]: kind table does not fit role dashboard'],
+    ['a summary without an id', { id: '' }, 'journeys[0]: no id'],
+    ['a summary at risk from itself', { atRisk: { cause: 'a' } }, 'journeys[0]: at risk from itself'],
   ])('%s', (_, over, message) => {
     expect(() => decodeSummaries(summaries(over))).toThrow(message);
   });

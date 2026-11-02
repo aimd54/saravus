@@ -21,10 +21,11 @@ var update = flag.Bool("update", false, "rewrite the golden file")
 
 // wire is what the interface's decoder must agree with: every value of each
 // enumeration, the kinds each role allows, the roles the home view lists, and
-// for each document type which fields are always sent and which only when
-// set. It is read from the validation tables and the JSON tags, so a change
-// to either changes testdata/wire.json, which web/src/api/contract.test.ts
-// checks the decoder against.
+// for each document type the fields always sent and those sent only when
+// set, each with its JSON kind. It is read from the validation tables, the
+// Go types and the JSON tags, so a change to any of them changes
+// testdata/wire.json, which web/src/api/contract.test.ts checks the decoder
+// against.
 type wire struct {
 	Enums        map[string][]string   `json:"enums"`
 	KindsByRole  map[string][]string   `json:"kindsByRole"`
@@ -32,9 +33,11 @@ type wire struct {
 	Fields       map[string]wireFields `json:"fields"`
 }
 
+// wireFields maps each JSON name to its kind: string, int, float, bool,
+// time, object:<Type> or list:<kind>.
 type wireFields struct {
-	Required []string `json:"required"`
-	Optional []string `json:"optional"`
+	Required map[string]string `json:"required"`
+	Optional map[string]string `json:"optional"`
 }
 
 func strs[T ~string](vs []T) []string {
@@ -45,18 +48,39 @@ func strs[T ~string](vs []T) []string {
 	return out
 }
 
-// fields records t and every struct type reachable from it, by Go name.
+// kind names a field's JSON kind and records every struct type it reaches.
+// Maps, arrays and interfaces have no kind here: the interface decodes none,
+// so a field of that shape fails the test until both sides learn it.
+func kind(t *testing.T, ty reflect.Type, out map[string]wireFields) string {
+	switch {
+	case ty == reflect.TypeFor[time.Time]():
+		return "time"
+	case ty.Kind() == reflect.Pointer:
+		return kind(t, ty.Elem(), out)
+	case ty.Kind() == reflect.Slice:
+		return "list:" + kind(t, ty.Elem(), out)
+	case ty.Kind() == reflect.Struct:
+		fields(t, ty, out)
+		return "object:" + ty.Name()
+	case ty.Kind() == reflect.String:
+		return "string"
+	case ty.Kind() == reflect.Bool:
+		return "bool"
+	case ty.Kind() >= reflect.Int && ty.Kind() <= reflect.Uint64:
+		return "int"
+	case ty.Kind() == reflect.Float32 || ty.Kind() == reflect.Float64:
+		return "float"
+	}
+	t.Fatalf("%s: %s fields have no kind on the wire", ty, ty.Kind())
+	return ""
+}
+
+// fields records a struct type's fields by its Go name.
 func fields(t *testing.T, ty reflect.Type, out map[string]wireFields) {
-	for ty.Kind() == reflect.Pointer || ty.Kind() == reflect.Slice {
-		ty = ty.Elem()
-	}
-	if ty.Kind() != reflect.Struct || ty == reflect.TypeFor[time.Time]() {
-		return
-	}
 	if _, seen := out[ty.Name()]; seen {
 		return
 	}
-	f := wireFields{Required: []string{}, Optional: []string{}}
+	f := wireFields{Required: map[string]string{}, Optional: map[string]string{}}
 	out[ty.Name()] = f
 	for i := range ty.NumField() {
 		sf := ty.Field(i)
@@ -64,16 +88,15 @@ func fields(t *testing.T, ty reflect.Type, out map[string]wireFields) {
 		if name == "" || name == "-" {
 			t.Fatalf("%s.%s has no JSON name", ty.Name(), sf.Name)
 		}
-		if slices.Contains(strings.Split(opts, ","), "omitempty") {
-			f.Optional = append(f.Optional, name)
+		k := kind(t, sf.Type, out)
+		// Either option leaves the field out when it holds its zero value.
+		o := strings.Split(opts, ",")
+		if slices.Contains(o, "omitempty") || slices.Contains(o, "omitzero") {
+			f.Optional[name] = k
 		} else {
-			f.Required = append(f.Required, name)
+			f.Required[name] = k
 		}
-		fields(t, sf.Type, out)
 	}
-	slices.Sort(f.Required)
-	slices.Sort(f.Optional)
-	out[ty.Name()] = f
 }
 
 func TestWireGolden(t *testing.T) {
@@ -97,7 +120,7 @@ func TestWireGolden(t *testing.T) {
 		Fields:       map[string]wireFields{},
 	}
 	for _, v := range []any{Journey{}, Summaries{}, History{}} {
-		fields(t, reflect.TypeOf(v), w.Fields)
+		kind(t, reflect.TypeOf(v), w.Fields)
 	}
 	got, err := json.MarshalIndent(w, "", "  ")
 	if err != nil {

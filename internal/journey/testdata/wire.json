@@ -53,150 +53,150 @@
   ],
   "fields": {
     "AtRisk": {
-      "required": [
-        "cause"
-      ],
-      "optional": []
+      "required": {
+        "cause": "string"
+      },
+      "optional": {}
     },
     "Beyond": {
-      "required": [
-        "downstream",
-        "upstream"
-      ],
-      "optional": []
+      "required": {
+        "downstream": "int",
+        "upstream": "int"
+      },
+      "optional": {}
     },
     "Detail": {
-      "required": [
-        "status"
-      ],
-      "optional": [
-        "cadence",
-        "inputs",
-        "links",
-        "numbers",
-        "outputs",
-        "reason",
-        "runs"
-      ]
+      "required": {
+        "status": "string"
+      },
+      "optional": {
+        "cadence": "string",
+        "inputs": "list:string",
+        "links": "list:object:Link",
+        "numbers": "list:object:Number",
+        "outputs": "list:string",
+        "reason": "string",
+        "runs": "list:object:Run"
+      }
     },
     "Edge": {
-      "required": [
-        "flow",
-        "from",
-        "id",
-        "to"
-      ],
-      "optional": []
+      "required": {
+        "flow": "string",
+        "from": "string",
+        "id": "string",
+        "to": "string"
+      },
+      "optional": {}
     },
     "Evidence": {
-      "required": [
-        "observedAt",
-        "source",
-        "summary"
-      ],
-      "optional": []
+      "required": {
+        "observedAt": "time",
+        "source": "string",
+        "summary": "string"
+      },
+      "optional": {}
     },
     "Figure": {
-      "required": [
-        "text"
-      ],
-      "optional": [
-        "since"
-      ]
+      "required": {
+        "text": "string"
+      },
+      "optional": {
+        "since": "time"
+      }
     },
     "History": {
-      "required": [
-        "hop",
-        "observedAt",
-        "runs"
-      ],
-      "optional": []
+      "required": {
+        "hop": "object:Hop",
+        "observedAt": "time",
+        "runs": "list:object:HistoryRun"
+      },
+      "optional": {}
     },
     "HistoryRun": {
-      "required": [
-        "end",
-        "id",
-        "start",
-        "state"
-      ],
-      "optional": [
-        "reason",
-        "rows"
-      ]
+      "required": {
+        "end": "time",
+        "id": "string",
+        "start": "time",
+        "state": "string"
+      },
+      "optional": {
+        "reason": "string",
+        "rows": "int"
+      }
     },
     "Hop": {
-      "required": [
-        "id",
-        "kind",
-        "kindLabel",
-        "name",
-        "role",
-        "team"
-      ],
-      "optional": [
-        "atRisk",
-        "beyond",
-        "detail",
-        "evidence",
-        "figure",
-        "state"
-      ]
+      "required": {
+        "id": "string",
+        "kind": "string",
+        "kindLabel": "string",
+        "name": "string",
+        "role": "string",
+        "team": "string"
+      },
+      "optional": {
+        "atRisk": "object:AtRisk",
+        "beyond": "object:Beyond",
+        "detail": "object:Detail",
+        "evidence": "list:object:Evidence",
+        "figure": "object:Figure",
+        "state": "string"
+      }
     },
     "Journey": {
-      "required": [
-        "depth",
-        "direction",
-        "edges",
-        "hops",
-        "observedAt",
-        "root"
-      ],
-      "optional": []
+      "required": {
+        "depth": "int",
+        "direction": "string",
+        "edges": "list:object:Edge",
+        "hops": "list:object:Hop",
+        "observedAt": "time",
+        "root": "string"
+      },
+      "optional": {}
     },
     "Link": {
-      "required": [
-        "label",
-        "url"
-      ],
-      "optional": []
+      "required": {
+        "label": "string",
+        "url": "string"
+      },
+      "optional": {}
     },
     "Number": {
-      "required": [
-        "label",
-        "value"
-      ],
-      "optional": [
-        "machine"
-      ]
+      "required": {
+        "label": "string",
+        "value": "string"
+      },
+      "optional": {
+        "machine": "bool"
+      }
     },
     "Run": {
-      "required": [
-        "durationSeconds",
-        "state"
-      ],
-      "optional": []
+      "required": {
+        "durationSeconds": "int",
+        "state": "string"
+      },
+      "optional": {}
     },
     "Summaries": {
-      "required": [
-        "journeys",
-        "observedAt"
-      ],
-      "optional": []
+      "required": {
+        "journeys": "list:object:Summary",
+        "observedAt": "time"
+      },
+      "optional": {}
     },
     "Summary": {
-      "required": [
-        "id",
-        "kind",
-        "kindLabel",
-        "name",
-        "role",
-        "state",
-        "team"
-      ],
-      "optional": [
-        "atRisk",
-        "figure"
-      ]
+      "required": {
+        "id": "string",
+        "kind": "string",
+        "kindLabel": "string",
+        "name": "string",
+        "role": "string",
+        "state": "string",
+        "team": "string"
+      },
+      "optional": {
+        "atRisk": "object:AtRisk",
+        "figure": "object:Figure"
+      }
     }
   }
 }

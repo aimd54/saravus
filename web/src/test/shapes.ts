@@ -3,22 +3,21 @@
 
 import type { State } from '../api/types';
 
-/** What a state's glyph is drawn with, element by element: "circle.sv-g-fill"
- *  and so on. Glyph.test.tsx pins one per state; the card's tests use it to
- *  check that a glyph is the right one, not only labelled so. */
-export const GLYPH_SHAPES: Record<State, string> = {
-  ok: 'circle.sv-g-fill',
-  late: 'path.sv-g-fill rect.sv-g-cut rect.sv-g-cut',
-  failed: 'path.sv-g-fill',
-  unknown: 'circle.sv-g-ring',
+/** Each state's glyph as drawn, element by element and attribute by
+ *  attribute. Glyph.test.tsx pins it; the card's
+ *  tests use it to check that a glyph is the right one, not only labelled
+ *  so, and visible (a circle of radius 0 differs). */
+export const GLYPH_DRAWINGS: Record<State, string> = {
+  ok: '<circle cx="6" cy="6" r="4.3" class="sv-g-fill"></circle>',
+  late:
+    '<path d="M6 0.9 L11.3 10.6 H0.7 Z" class="sv-g-fill" stroke-linejoin="round"></path>' +
+    '<rect x="5.35" y="4" width="1.3" height="3.6" rx=".5" class="sv-g-cut"></rect>' +
+    '<rect x="5.35" y="8.3" width="1.3" height="1.3" rx=".5" class="sv-g-cut"></rect>',
+  failed: '<path d="M6 0.3 L11.7 6 L6 11.7 L0.3 6 Z" class="sv-g-fill"></path>',
+  unknown: '<circle cx="6" cy="6" r="4" class="sv-g-ring" stroke-width="1.6"></circle>',
 };
-
-export function shapeOf(svg: Element | null): string {
-  if (!svg) return '';
-  return [...svg.children].map((c) => `${c.tagName.toLowerCase()}.${c.getAttribute('class') ?? ''}`).join(' ');
-}
 
 /** True when el is the glyph of state: labelled so and drawn so. */
 export function isGlyph(el: Element | null, state: State): boolean {
-  return el?.getAttribute('data-glyph') === state && shapeOf(el) === GLYPH_SHAPES[state];
+  return el?.getAttribute('data-glyph') === state && el.innerHTML === GLYPH_DRAWINGS[state];
 }

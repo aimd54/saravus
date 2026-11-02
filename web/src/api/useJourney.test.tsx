@@ -152,6 +152,14 @@ describe('useJourney, when every connect is refused', () => {
     expect(calls.n).toBe(3);
     await flush(1);
     expect(calls.n).toBe(4);
+    // Doubling on to 24 s, then held at 30 s.
+    for (const [wait, n] of [[12000, 5], [24000, 6], [30000, 7], [30000, 8]] as const) {
+      await refuse();
+      await flush(wait - 1);
+      expect(calls.n, `before ${wait} ms`).toBe(n - 1);
+      await flush(1);
+      expect(calls.n, `after ${wait} ms`).toBe(n);
+    }
   });
 
   it('counts again from the first event', async () => {

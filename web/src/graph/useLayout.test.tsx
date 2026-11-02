@@ -82,3 +82,49 @@ describe('useLayout', () => {
     expect(leftMiddle(result.current.frame.a!)).toEqual(leftMiddle(shown.a!));
   });
 });
+
+describe('useLayout, when a live update meets a toggle', () => {
+  it('keeps the card just unfolded where it was, though the update cancels its layout', async () => {
+    // An engine whose layouts land only when released, so the update
+    // arrives while the unfold's layout is still running.
+    const held: (() => void)[] = [];
+    let hold = false;
+    const slow: LayoutEngine = (nodes, edges) => {
+      const f = engine(nodes, edges);
+      return hold ? new Promise((done) => held.push(() => done(f))) : f;
+    };
+    const j = journey(['r', 'a', 'b']);
+    const { result, rerender } = renderHook((p: Props) => useLayout(p.j, p.open, p.toggled, true, slow), { initialProps: { j, open: ['a'] } as Props });
+    await waitFor(() => expect(result.current.phase).toBe('idle'));
+    const before = leftMiddle(result.current.frame.b!);
+    hold = true;
+    rerender({ j, open: ['a', 'b'], toggled: 'b' });
+    rerender({ j: journey(['r', 'a', 'b', 'z']), open: ['a', 'b'], toggled: 'b' });
+    await act(async () => { while (held.length) held.shift()!(); });
+    await waitFor(() => expect(result.current.frame.z).toBeDefined());
+    expect(result.current.frame.b!.height).toBe(UNFOLDED.height);
+    expect(leftMiddle(result.current.frame.b!)).toEqual(before);
+  });
+
+  it('moves the cards at the fold’s pace, not the unfold’s, once the unfold is done', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((cb) => frames.push(cb));
+    vi.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(() => {});
+    vi.spyOn(performance, 'now').mockImplementation(() => 1000);
+    const j = journey(['r', 'a', 'b']);
+    const { result, rerender } = layout({ j, open: [], paused: false });
+    await waitFor(() => expect(result.current.phase).toBe('idle'));
+    rerender({ j, open: ['a'], toggled: 'a', paused: false });
+    await waitFor(() => expect(result.current.phase).toBe('tweening'));
+    while (frames.length) act(() => frames.shift()!(1000 + UNFOLD_MS));
+    expect(result.current.phase).toBe('idle');
+    // toggled still names a, which the update did not open.
+    rerender({ j: journey(['r', 'n', 'a', 'b']), open: ['a'], toggled: 'a', paused: false });
+    await waitFor(() => expect(result.current.phase).toBe('tweening'));
+    act(() => frames.shift()!(1000));
+    act(() => frames.shift()!(1000 + FOLD_MS - 1));
+    expect(result.current.phase).toBe('tweening');
+    act(() => frames.shift()!(1000 + FOLD_MS));
+    expect(result.current.phase).toBe('idle');
+  });
+});

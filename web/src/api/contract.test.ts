@@ -16,7 +16,7 @@ interface Wire {
   enums: Record<'direction' | 'role' | 'kind' | 'state' | 'flow', string[]>;
   kindsByRole: Record<string, string[]>;
   summaryRoles: string[];
-  fields: Record<string, { required: string[]; optional: string[] }>;
+  fields: Record<string, { required: Record<string, string>; optional: Record<string, string> }>;
 }
 const wire = JSON.parse(readFileSync(join(__dirname, '../../../internal/journey/testdata/wire.json'), 'utf8')) as Wire;
 const sorted = (xs: readonly string[]) => [...xs].sort();
@@ -24,7 +24,11 @@ const sorted = (xs: readonly string[]) => [...xs].sort();
 // The decoded value holds every field of the raw document unchanged: a date
 // as the same instant, nothing dropped. A field the raw document lacks may
 // only hold the decoder's stand-in for an omitted one.
+const RFC3339 = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/;
+
 function kept(raw: unknown, got: unknown, at: string) {
+  // A time on the wire is a Date once decoded, never a string.
+  if (typeof raw === 'string' && RFC3339.test(raw)) expect(got, `${at} is a Date`).toBeInstanceOf(Date);
   if (got instanceof Date) {
     expect(typeof raw, at).toBe('string');
     expect(got.getTime(), at).toBe(Date.parse(raw as string));
@@ -63,11 +67,11 @@ describe('the decoder agrees with the Go side', () => {
     expect(sorted(SUMMARY_ROLES)).toEqual(sorted(wire.summaryRoles));
   });
 
-  it('the fields of each document', () => {
+  it('the fields of each document and their kinds', () => {
     expect(sorted(Object.keys(FIELDS))).toEqual(sorted(Object.keys(wire.fields)));
     for (const [type, f] of Object.entries(FIELDS)) {
-      expect(sorted(f.required), `${type} required`).toEqual(wire.fields[type]!.required);
-      expect(sorted(f.optional), `${type} optional`).toEqual(wire.fields[type]!.optional);
+      expect(f.required, `${type} required`).toEqual(wire.fields[type]!.required);
+      expect(f.optional, `${type} optional`).toEqual(wire.fields[type]!.optional);
     }
   });
 });
