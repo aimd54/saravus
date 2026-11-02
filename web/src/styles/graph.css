@@ -63,13 +63,14 @@
 /* Unfolded content: compact text fades out over the first third, the full
    text in over the last 40%. */
 .sv-full { position: absolute; inset: 0; box-sizing: border-box; padding: 12px 18px 12px 20px; display: flex;
-  flex-direction: column; gap: 7px; overflow: auto; opacity: 0; pointer-events: none;
+  flex-direction: column; gap: 7px; overflow: hidden; opacity: 0; pointer-events: none;
   transition: opacity calc(var(--sv-dur-fold) / 3) var(--sv-ease-in); }
 .sv-unfolded .sv-full { opacity: 1; pointer-events: auto;
   transition: opacity calc(var(--sv-dur-unfold) * 0.4) var(--sv-ease-out) calc(var(--sv-dur-unfold) * 0.6); }
 .sv-compact { transition: opacity calc(var(--sv-dur-fold) * 0.4) var(--sv-ease-out) calc(var(--sv-dur-fold) * 0.6); }
 .sv-unfolded .sv-compact { opacity: 0; transition: opacity calc(var(--sv-dur-unfold) / 3) var(--sv-ease-in); }
 .sv-unfolded .sv-chip, .sv-unfolded .sv-badge { display: none; }
+.sv-full-main { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 7px; }
 .sv-full-head { display: flex; justify-content: space-between; align-items: center; }
 .sv-team { font-size: 11px; color: var(--sv-muted); border: 1px solid var(--sv-border); border-radius: 999px; padding: 1px 8px; }
 .sv-full-name { font-size: 17px; font-weight: 650; line-height: 20px; overflow-wrap: anywhere; }
@@ -95,7 +96,7 @@
 .sv-source { color: var(--sv-text); font-weight: 600; }
 .sv-io { font-size: 12px; border-top: 1px solid var(--sv-border); padding-top: 6px; }
 .sv-io-label { color: var(--sv-muted); }
-.sv-links { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; margin-top: auto; }
+.sv-links { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; flex: none; }
 .sv-links a, .sv-links button { color: var(--sv-accent); background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
 
 /* A state arriving: one ripple, 12 pixels out over 600 milliseconds. */

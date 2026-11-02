@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Hop, Role, State } from '../api/types';
 import { isGlyph } from '../test/shapes';
 import { Card } from './Card';
-import { CARD, foldCorner, silhouette } from './geometry';
+import { CARD, foldCorner, silhouette, UNFOLDED } from './geometry';
 
 const now = new Date('2026-10-16T02:40:00Z');
 
@@ -15,6 +15,8 @@ const hop = (over: Partial<Hop> = {}): Hop => ({
   id: 'gold-revenue', role: 'dataset', kind: 'table', kindLabel: 'ICEBERG TABLE', name: 'gold.revenue', team: 'team-sales',
   state: 'ok', figure: { text: 'written', since: new Date(now.getTime() - 9000) }, evidence: [], ...over,
 });
+
+const unfolded = { unfolded: true, width: UNFOLDED.width, height: UNFOLDED.height } as const;
 
 const card = (h: Hop, extra: Partial<Parameters<typeof Card>[0]> = {}) =>
   render(<Card hop={h} now={now} zoom={1} unfolded={false} width={CARD.width} height={CARD.height} {...extra} />);
@@ -104,14 +106,14 @@ describe('Card', () => {
     const h = hop({ detail: { status: 'Written 8 min ago', runs: [], numbers: [], inputs: ['daily-revenue'], outputs: [], links: [] } });
     const { container, rerender } = card(h);
     expect(container.querySelector('.sv-full')).toHaveAttribute('inert');
-    rerender(<Card hop={h} now={now} zoom={1} unfolded width={420} height={352} />);
+    rerender(<Card hop={h} now={now} zoom={1} unfolded width={UNFOLDED.width} height={UNFOLDED.height} />);
     expect(container.querySelector('.sv-full')).not.toHaveAttribute('inert');
     expect(screen.getByText('Written 8 min ago')).toBeInTheDocument();
     expect(container.firstElementChild).toHaveAttribute('aria-expanded', 'true');
   });
 
   it.each(['ok', 'late', 'failed', 'unknown'] as State[])('shows %s unfolded by glyph and word', (state) => {
-    const { container } = card(hop({ state }), { unfolded: true, width: 420, height: 352 });
+    const { container } = card(hop({ state }), unfolded);
     const status = container.querySelector<HTMLElement>('.sv-full-status')!;
     expect(isGlyph(status.querySelector('[data-glyph]'), state)).toBe(true);
     expect(within(status).getByText(state, { selector: 'b' })).toBeInTheDocument();
@@ -119,7 +121,7 @@ describe('Card', () => {
 
   it('marks each run that was not ok with its glyph, not its colour alone', () => {
     const runs = (['ok', 'late', 'failed', 'unknown'] as State[]).map((state) => ({ state, durationSeconds: 240 }));
-    const { container } = card(hop({ detail: { status: 's', runs, numbers: [], inputs: [], outputs: [], links: [] } }), { unfolded: true, width: 420, height: 352 });
+    const { container } = card(hop({ detail: { status: 's', runs, numbers: [], inputs: [], outputs: [], links: [] } }), unfolded);
     const shown = [...container.querySelectorAll('.sv-run')];
     expect(shown).toHaveLength(4);
     shown.forEach((run, i) => {
@@ -129,5 +131,28 @@ describe('Card', () => {
       if (state === 'ok') expect(glyph).toBeNull();
       else expect(isGlyph(glyph, state), state).toBe(true);
     });
+  });
+
+  it('counts the names past the third on the reads and writes line', () => {
+    const inputs = Array.from({ length: 12 }, (_, i) => `in-${i}`);
+    const detail = { status: 's', runs: [], numbers: [], inputs, outputs: ['out-0'], links: [] };
+    const { container } = card(hop({ role: 'job', kind: 'batch', detail }), unfolded);
+    expect(container.querySelector('.sv-io')).toHaveTextContent('reads in-0, in-1, in-2 +9 more writes out-0');
+  });
+
+  it('keeps the links in sight below the part that scrolls', () => {
+    const inputs = Array.from({ length: 12 }, (_, i) => `in-${i}`);
+    const detail = { status: 's', runs: [], numbers: [], inputs, outputs: [], links: [{ label: 'Logs', url: 'https://logs.internal/x' }] };
+    const { container } = card(hop({ detail }), unfolded);
+    const full = container.querySelector('.sv-full')!;
+    const main = full.querySelector('.sv-full-main')!;
+    expect(main.parentElement).toBe(full);
+    expect(main).toHaveClass('nowheel');
+    expect(main).toContainElement(full.querySelector<HTMLElement>('.sv-io'));
+    const links = full.querySelector<HTMLElement>('.sv-links')!;
+    expect(links.parentElement).toBe(full);
+    expect(full.lastElementChild).toBe(links);
+    expect(within(links).getByRole('link', { name: 'Logs' })).toHaveAttribute('href', 'https://logs.internal/x');
+    expect(within(links).getByRole('button', { name: 'Full history' })).toBeInTheDocument();
   });
 });

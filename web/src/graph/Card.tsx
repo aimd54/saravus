@@ -29,6 +29,13 @@ export interface CardProps {
 
 const BADGE_BELOW = 0.6;
 
+/** Names shown on each side of the reads and writes line; the rest are
+ *  counted, and the full lists belong to the detail page. */
+const IO_SHOWN = 3;
+
+const names = (list: string[]) =>
+  list.length > IO_SHOWN ? `${list.slice(0, IO_SHOWN).join(', ')} +${list.length - IO_SHOWN} more` : list.join(', ');
+
 export function Card(p: CardProps) {
   const { hop, width: w, height: h } = p;
   const collapsed = hop.role === 'collapsed';
@@ -109,53 +116,58 @@ function Full({ hop, now, onHistory }: CardProps) {
   const isJob = hop.role === 'job';
   return (
     <>
-      <div className="sv-full-head">
-        <span className="sv-kind"><KindIcon kind={hop.kind} size={12} />{hop.kindLabel}</span>
-        <span className="sv-team">{hop.team}</span>
-      </div>
-      <div className="sv-full-name">{hop.name}</div>
-      <div className="sv-full-status">
-        <Glyph state={hop.state!} size={12} /><b className="sv-word">{STATE_WORD[hop.state!]}</b>
-        {d && <span>{d.status}</span>}
-      </div>
-      {d?.reason && <div className="sv-reason sv-mono">{d.reason}</div>}
-      {d && d.runs.length > 0 && (
-        <>
-          <div className="sv-label">Last {d.runs.length} runs</div>
-          <div className="sv-bars" role="img" aria-label={`last ${d.runs.length} runs: ${d.runs.map((r) => r.state).join(', ')}`}>
-            {/* A bar's height is the run's duration; a run that was not ok
-                also carries its state's glyph, so the state never rests on
-                the bar's colour alone. */}
-            {d.runs.map((r, i) => (
-              <span key={i} className="sv-run">
-                {r.state !== 'ok' && <Glyph state={r.state} size={8} />}
-                <i className={`sv-bar sv-bar-${r.state}`} style={{ height: Math.min(20, Math.max(6, r.durationSeconds / 24)) }} />
-              </span>
-            ))}
-          </div>
-        </>
-      )}
-      {d?.cadence && <div className="sv-cadence">{d.cadence}</div>}
-      {d && d.numbers.length > 0 && (
-        <dl className="sv-numbers">
-          {d.numbers.map((n) => (
-            <div key={n.label}><dt>{n.label}</dt><dd className={n.machine ? 'sv-mono' : 'sv-num'}>{n.value}</dd></div>
-          ))}
-        </dl>
-      )}
-      {hop.evidence.length > 0 && (
-        <ul className="sv-evidence">
-          {hop.evidence.map((e, i) => (
-            <li key={i}><span className="sv-source">{e.source}</span> {ago(e.observedAt, now)}: {e.summary}</li>
-          ))}
-        </ul>
-      )}
-      {d && (d.inputs.length > 0 || d.outputs.length > 0) && (
-        <div className="sv-io">
-          {d.inputs.length > 0 && <><span className="sv-io-label">{isJob ? 'reads' : 'written by'}</span> {d.inputs.join(', ')} </>}
-          {d.outputs.length > 0 && <><span className="sv-io-label">{isJob ? 'writes' : 'read by'}</span> {d.outputs.join(', ')}</>}
+      {/* Everything above the links scrolls, if it must, inside the card:
+          nowheel keeps the wheel from zooming the canvas there, and the
+          links stay in sight below. */}
+      <div className="sv-full-main nowheel">
+        <div className="sv-full-head">
+          <span className="sv-kind"><KindIcon kind={hop.kind} size={12} />{hop.kindLabel}</span>
+          <span className="sv-team">{hop.team}</span>
         </div>
-      )}
+        <div className="sv-full-name">{hop.name}</div>
+        <div className="sv-full-status">
+          <Glyph state={hop.state!} size={12} /><b className="sv-word">{STATE_WORD[hop.state!]}</b>
+          {d && <span>{d.status}</span>}
+        </div>
+        {d?.reason && <div className="sv-reason sv-mono">{d.reason}</div>}
+        {d && d.runs.length > 0 && (
+          <>
+            <div className="sv-label">Last {d.runs.length} runs</div>
+            <div className="sv-bars" role="img" aria-label={`last ${d.runs.length} runs: ${d.runs.map((r) => r.state).join(', ')}`}>
+              {/* A bar's height is the run's duration; a run that was not ok
+                  also carries its state's glyph, so the state never rests on
+                  the bar's colour alone. */}
+              {d.runs.map((r, i) => (
+                <span key={i} className="sv-run">
+                  {r.state !== 'ok' && <Glyph state={r.state} size={8} />}
+                  <i className={`sv-bar sv-bar-${r.state}`} style={{ height: Math.min(20, Math.max(6, r.durationSeconds / 24)) }} />
+                </span>
+              ))}
+            </div>
+          </>
+        )}
+        {d?.cadence && <div className="sv-cadence">{d.cadence}</div>}
+        {d && d.numbers.length > 0 && (
+          <dl className="sv-numbers">
+            {d.numbers.map((n) => (
+              <div key={n.label}><dt>{n.label}</dt><dd className={n.machine ? 'sv-mono' : 'sv-num'}>{n.value}</dd></div>
+            ))}
+          </dl>
+        )}
+        {hop.evidence.length > 0 && (
+          <ul className="sv-evidence">
+            {hop.evidence.map((e, i) => (
+              <li key={i}><span className="sv-source">{e.source}</span> {ago(e.observedAt, now)}: {e.summary}</li>
+            ))}
+          </ul>
+        )}
+        {d && (d.inputs.length > 0 || d.outputs.length > 0) && (
+          <div className="sv-io">
+            {d.inputs.length > 0 && <><span className="sv-io-label">{isJob ? 'reads' : 'written by'}</span> {names(d.inputs)} </>}
+            {d.outputs.length > 0 && <><span className="sv-io-label">{isJob ? 'writes' : 'read by'}</span> {names(d.outputs)}</>}
+          </div>
+        )}
+      </div>
       <div className="sv-links">
         {d?.links.map((l) => <a key={l.url} href={l.url} target="_blank" rel="noreferrer">{l.label}</a>)}
         <button type="button" onClick={(e) => { e.stopPropagation(); onHistory?.(hop.id); }}>Full history</button>

@@ -9,7 +9,7 @@ describe('silhouettes', () => {
     expect(chevron(0, 0, CARD.width, CARD.height)).toBe('M0,0 H136 V0 L148,32 L136,64 V64 H0 V64 L9,32 L0,0 Z');
   });
   it('an unfolded job keeps its notch and point on the middle 64 pixels', () => {
-    expect(chevron(0, 0, UNFOLDED.width, UNFOLDED.height)).toBe('M0,0 H408 V144 L420,176 L408,208 V352 H0 V208 L9,176 L0,144 Z');
+    expect(chevron(0, 0, UNFOLDED.width, UNFOLDED.height)).toBe('M0,0 H408 V184 L420,216 L408,248 V432 H0 V248 L9,216 L0,184 Z');
   });
   it('each role has its own shape', () => {
     const shapes = (['dataset', 'job', 'dashboard', 'collapsed'] as const).map((r) => silhouette(r, 0, 0, 148, 64));
