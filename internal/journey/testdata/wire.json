@@ -1,0 +1,202 @@
+{
+  "enums": {
+    "direction": [
+      "upstream",
+      "downstream",
+      "both"
+    ],
+    "flow": [
+      "idle",
+      "flowing",
+      "missing"
+    ],
+    "kind": [
+      "batch",
+      "dashboard",
+      "stream",
+      "table",
+      "team",
+      "topic"
+    ],
+    "role": [
+      "collapsed",
+      "dashboard",
+      "dataset",
+      "job"
+    ],
+    "state": [
+      "ok",
+      "late",
+      "failed",
+      "unknown"
+    ]
+  },
+  "kindsByRole": {
+    "collapsed": [
+      "team"
+    ],
+    "dashboard": [
+      "dashboard"
+    ],
+    "dataset": [
+      "table",
+      "topic"
+    ],
+    "job": [
+      "batch",
+      "stream"
+    ]
+  },
+  "summaryRoles": [
+    "dataset",
+    "dashboard"
+  ],
+  "fields": {
+    "AtRisk": {
+      "required": [
+        "cause"
+      ],
+      "optional": []
+    },
+    "Beyond": {
+      "required": [
+        "downstream",
+        "upstream"
+      ],
+      "optional": []
+    },
+    "Detail": {
+      "required": [
+        "status"
+      ],
+      "optional": [
+        "cadence",
+        "inputs",
+        "links",
+        "numbers",
+        "outputs",
+        "reason",
+        "runs"
+      ]
+    },
+    "Edge": {
+      "required": [
+        "flow",
+        "from",
+        "id",
+        "to"
+      ],
+      "optional": []
+    },
+    "Evidence": {
+      "required": [
+        "observedAt",
+        "source",
+        "summary"
+      ],
+      "optional": []
+    },
+    "Figure": {
+      "required": [
+        "text"
+      ],
+      "optional": [
+        "since"
+      ]
+    },
+    "History": {
+      "required": [
+        "hop",
+        "observedAt",
+        "runs"
+      ],
+      "optional": []
+    },
+    "HistoryRun": {
+      "required": [
+        "end",
+        "id",
+        "start",
+        "state"
+      ],
+      "optional": [
+        "reason",
+        "rows"
+      ]
+    },
+    "Hop": {
+      "required": [
+        "id",
+        "kind",
+        "kindLabel",
+        "name",
+        "role",
+        "team"
+      ],
+      "optional": [
+        "atRisk",
+        "beyond",
+        "detail",
+        "evidence",
+        "figure",
+        "state"
+      ]
+    },
+    "Journey": {
+      "required": [
+        "depth",
+        "direction",
+        "edges",
+        "hops",
+        "observedAt",
+        "root"
+      ],
+      "optional": []
+    },
+    "Link": {
+      "required": [
+        "label",
+        "url"
+      ],
+      "optional": []
+    },
+    "Number": {
+      "required": [
+        "label",
+        "value"
+      ],
+      "optional": [
+        "machine"
+      ]
+    },
+    "Run": {
+      "required": [
+        "durationSeconds",
+        "state"
+      ],
+      "optional": []
+    },
+    "Summaries": {
+      "required": [
+        "journeys",
+        "observedAt"
+      ],
+      "optional": []
+    },
+    "Summary": {
+      "required": [
+        "id",
+        "kind",
+        "kindLabel",
+        "name",
+        "role",
+        "state",
+        "team"
+      ],
+      "optional": [
+        "atRisk",
+        "figure"
+      ]
+    }
+  }
+}

@@ -62,6 +62,8 @@ func TestDefectsRefused(t *testing.T) {
 		{"collapsed with evidence", "only its team", func(j *Journey) { j.Hops[0].Evidence = []Evidence{{Source: "metrics", Summary: "late"}} }},
 		{"collapsed at risk", "only its team", func(j *Journey) { j.Hops[0].AtRisk = &AtRisk{Cause: "job"} }},
 		{"collapsed with a detail", "only its team", func(j *Journey) { j.Hops[0].Detail = &Detail{Status: "failed"} }},
+		{"null edges", "not null", func(j *Journey) { j.Edges = nil }},
+		{"null hops", "not null", func(j *Journey) { j.Hops = nil }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			j := valid()
@@ -91,7 +93,7 @@ func TestValidSummariesAccepted(t *testing.T) {
 	if err := ValidateSummaries(validSummaries()); err != nil {
 		t.Fatalf("valid summaries were refused: %v", err)
 	}
-	if err := ValidateSummaries(Summaries{}); err != nil {
+	if err := ValidateSummaries(Summaries{Journeys: []Summary{}}); err != nil {
 		t.Fatalf("an empty list was refused: %v", err)
 	}
 }
@@ -110,6 +112,11 @@ func TestSummaryDefectsRefused(t *testing.T) {
 		{"no state", "state", func(s *Summaries) { s.Journeys[1].State = "" }},
 		{"unknown state", "state", func(s *Summaries) { s.Journeys[1].State = "green" }},
 		{"cause is itself", "at-risk cause", func(s *Summaries) { s.Journeys[0].AtRisk.Cause = "dash" }},
+		{"null journeys", "not null", func(s *Summaries) { s.Journeys = nil }},
+		{"a job", "not listed", func(s *Summaries) { s.Journeys[1].Role, s.Journeys[1].Kind = RoleJob, KindBatch }},
+		{"a collapsed box", "not listed", func(s *Summaries) {
+			s.Journeys[1] = Summary{ID: "box", Role: RoleCollapsed, Kind: KindTeam, KindLabel: "OTHER TEAM", Name: "team-ingest", Team: "team-ingest"}
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := validSummaries()
@@ -149,6 +156,7 @@ func TestHistoryDefectsRefused(t *testing.T) {
 		{"no team", "has no team", func(h *History) { h.Hop.Team = "" }},
 		{"no state", "state", func(h *History) { h.Hop.State = "" }},
 		{"no name", "has no name", func(h *History) { h.Hop.Name = "" }},
+		{"null runs", "not null", func(h *History) { h.Runs = nil }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := validHistory()

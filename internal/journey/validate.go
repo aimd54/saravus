@@ -16,6 +16,9 @@ var kindsByRole = map[Role][]Kind{
 	RoleCollapsed: {KindTeam},
 }
 
+// summaryRoles are the roles the home view lists: dashboards and end tables.
+var summaryRoles = []Role{RoleDataset, RoleDashboard}
+
 // Validate checks that a journey is fit to serve. The server runs it on
 // every journey before serializing it, so a source that builds a bad one
 // fails loudly instead of drawing something misleading.
@@ -26,6 +29,10 @@ func Validate(j Journey) error {
 	}
 	if j.Depth < 1 {
 		errs = append(errs, fmt.Errorf("depth %d is below 1", j.Depth))
+	}
+	// A nil list is sent as null, which the interface refuses.
+	if j.Hops == nil || j.Edges == nil {
+		errs = append(errs, errors.New("hops and edges must be lists, not null"))
 	}
 	ids := make(map[string]bool, len(j.Hops))
 	for _, h := range j.Hops {
@@ -64,11 +71,14 @@ func Validate(j Journey) error {
 }
 
 // ValidateSummaries checks that a home view is fit to serve. Each summary
-// needs an id of its own and must pass the rules of a hop with the same
-// fields. Its at-risk cause need not be another summary, since the cause is
+// needs an id of its own, a role the home view lists, and must pass the
+// rules of a hop with the same fields. Its at-risk cause need not be another summary, since the cause is
 // usually a job the view does not list.
 func ValidateSummaries(s Summaries) error {
 	var errs []error
+	if s.Journeys == nil {
+		errs = append(errs, errors.New("journeys must be a list, not null"))
+	}
 	ids := make(map[string]bool, len(s.Journeys))
 	for _, sm := range s.Journeys {
 		if sm.ID == "" {
@@ -79,6 +89,9 @@ func ValidateSummaries(s Summaries) error {
 			errs = append(errs, fmt.Errorf("summary %s appears twice", sm.ID))
 		}
 		ids[sm.ID] = true
+		if !slices.Contains(summaryRoles, sm.Role) {
+			errs = append(errs, fmt.Errorf("summary %s: role %q is not listed on the home view", sm.ID, sm.Role))
+		}
 		errs = append(errs, validateHop(Hop{ID: sm.ID, Role: sm.Role, Kind: sm.Kind, KindLabel: sm.KindLabel,
 			Name: sm.Name, Team: sm.Team, State: sm.State, Figure: sm.Figure, AtRisk: sm.AtRisk})...)
 		if sm.AtRisk != nil && sm.AtRisk.Cause == sm.ID {
@@ -94,6 +107,9 @@ func ValidateHistory(h History) error {
 	var errs []error
 	if h.Hop.ID == "" {
 		errs = append(errs, errors.New("a history without a hop id"))
+	}
+	if h.Runs == nil {
+		errs = append(errs, errors.New("runs must be a list, not null"))
 	}
 	errs = append(errs, validateHop(h.Hop)...)
 	return errors.Join(errs...)

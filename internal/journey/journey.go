@@ -10,6 +10,7 @@ package journey
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -25,7 +26,11 @@ const (
 	Both       Direction = "both"
 )
 
-func (d Direction) valid() bool { return d == Upstream || d == Downstream || d == Both }
+// directions, states and flows list every value of their type: validation
+// reads them, and so does the interface's contract, through wire.json.
+var directions = []Direction{Upstream, Downstream, Both}
+
+func (d Direction) valid() bool { return slices.Contains(directions, d) }
 
 // ParseDirection reads a direction from a query parameter. Empty means
 // upstream: the default view, from a dashboard back to its sources.
@@ -73,9 +78,9 @@ const (
 	StateUnknown State = "unknown"
 )
 
-func (s State) valid() bool {
-	return s == StateOK || s == StateLate || s == StateFailed || s == StateUnknown
-}
+var states = []State{StateOK, StateLate, StateFailed, StateUnknown}
+
+func (s State) valid() bool { return slices.Contains(states, s) }
 
 // Severity orders states from the worst: failed, late, unknown, ok.
 func Severity(s State) int {
@@ -102,7 +107,9 @@ const (
 	FlowMissing Flow = "missing"
 )
 
-func (f Flow) valid() bool { return f == FlowIdle || f == FlowFlowing || f == FlowMissing }
+var flows = []Flow{FlowIdle, FlowFlowing, FlowMissing}
+
+func (f Flow) valid() bool { return slices.Contains(flows, f) }
 
 // Figure is the one number a card shows. With Since set, the interface
 // appends the time elapsed since then, measured at the journey's
