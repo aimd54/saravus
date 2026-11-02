@@ -33,12 +33,20 @@ const canvas = (p: Props) => (
 );
 const draw = (p: Props = {}) => render(canvas(p));
 
-const settled = () =>
+// jsdom runs ELK and the tween in real time, which on a busy machine
+// outlasts waitFor's default second.
+const SLOW = { timeout: 8000 };
+
+// Laid out, the tween over, and React Flow drawing the nodes named: it
+// takes its nodes into its store in an effect, so they can trail the
+// layout by a render.
+const settled = (...ids: string[]) =>
   waitFor(() => {
     const c = screen.getByTestId('canvas');
     expect(c).toHaveAttribute('data-layout', 'done');
     expect(c).toHaveAttribute('data-tween', 'idle');
-  });
+    for (const id of ids) expect(c.querySelector(`.react-flow__node[data-id="${id}"]`), `node ${id}`).not.toBeNull();
+  }, SLOW);
 
 // A card's left middle point in the flow's coordinates, read from the node
 // React Flow placed and the card's own size.
@@ -67,12 +75,12 @@ const withNewSource = (j: Journey): Journey => {
   };
 };
 
-describe('Canvas', () => {
+describe('Canvas', { timeout: 30_000 }, () => {
   it.each(GOLDENS)('draws every hop of %s once laid out', async (name) => {
     const j = golden(name);
     const { container } = draw({ j });
     await settled();
-    await waitFor(() => expect(container.querySelectorAll('[data-hop]')).toHaveLength(j.hops.length));
+    await waitFor(() => expect(container.querySelectorAll('[data-hop]')).toHaveLength(j.hops.length), SLOW);
     const drawn = [...container.querySelectorAll('[data-hop]')].map((el) => el.getAttribute('data-hop')).sort();
     expect(drawn).toEqual(j.hops.map((h) => h.id).sort());
   });
@@ -80,8 +88,8 @@ describe('Canvas', () => {
   it('draws every hop once laid out, and toggles cards', async () => {
     const onToggle = vi.fn();
     const { container } = draw({ onToggle });
-    await waitFor(() => expect(screen.getByTestId('canvas')).toHaveAttribute('data-layout', 'done'));
-    await waitFor(() => expect(container.querySelectorAll('[data-hop]')).toHaveLength(9));
+    await waitFor(() => expect(screen.getByTestId('canvas')).toHaveAttribute('data-layout', 'done'), SLOW);
+    await waitFor(() => expect(container.querySelectorAll('[data-hop]')).toHaveLength(9), SLOW);
     fireEvent.click(container.querySelector('[data-hop="daily-revenue"] .sv-name')!);
     expect(onToggle).toHaveBeenCalledWith('daily-revenue');
     fireEvent.click(container.querySelector('[data-hop="team-ingest"] .sv-name')!);
@@ -93,24 +101,24 @@ describe('Canvas', () => {
   it('ignores clicks on links inside an unfolded card', async () => {
     const onToggle = vi.fn();
     const { container } = draw({ onToggle, open: ['daily-revenue'] });
-    await waitFor(() => expect(container.querySelector('[data-hop="daily-revenue"] .sv-links a')).not.toBeNull());
+    await waitFor(() => expect(container.querySelector('[data-hop="daily-revenue"] .sv-links a')).not.toBeNull(), SLOW);
     fireEvent.click(container.querySelector('[data-hop="daily-revenue"] .sv-links a')!);
     expect(onToggle).not.toHaveBeenCalled();
   });
 });
 
-describe('Canvas, when a live update meets a toggle', () => {
+describe('Canvas, when a live update meets a toggle', { timeout: 30_000 }, () => {
   it('keeps the open card still when a live update adds a hop after another card was folded', async () => {
     const { container, rerender } = draw({ open: [A, B], toggled: B });
-    await settled();
+    await settled(A, B);
     rerender(canvas({ open: [A], toggled: B }));
-    await waitFor(() => expect(leftMiddle(container, B).height).toBe(CARD.height));
-    await settled();
+    await waitFor(() => expect(leftMiddle(container, B).height).toBe(CARD.height), SLOW);
+    await settled(A);
     const before = leftMiddle(container, A);
     // toggled still names B, which a person folded before the update.
     rerender(canvas({ j: withNewSource(journey), open: [A], toggled: B }));
-    await waitFor(() => expect(container.querySelector('[data-hop="refunds"]')).not.toBeNull());
-    await settled();
+    await waitFor(() => expect(container.querySelector('[data-hop="refunds"]')).not.toBeNull(), SLOW);
+    await settled(A);
     expect(leftMiddle(container, A)).toEqual(before);
   });
 
@@ -124,14 +132,14 @@ describe('Canvas, when a live update meets a toggle', () => {
       return hold ? new Promise((done) => held.push(() => done(f))) : f;
     };
     const { container, rerender } = draw({ open: [A], engine: slow });
-    await settled();
+    await settled(B);
     const before = leftMiddle(container, B);
     hold = true;
     rerender(canvas({ open: [A, B], toggled: B, engine: slow }));
     rerender(canvas({ j: withNewSource(journey), open: [A, B], toggled: B, engine: slow }));
     await act(async () => { while (held.length) held.shift()!(); });
-    await waitFor(() => expect(container.querySelector('[data-hop="refunds"]')).not.toBeNull());
-    await settled();
+    await waitFor(() => expect(container.querySelector('[data-hop="refunds"]')).not.toBeNull(), SLOW);
+    await settled(B);
     const after = leftMiddle(container, B);
     expect(after.height).toBe(UNFOLDED.height);
     expect({ x: after.x, y: after.y }).toEqual({ x: before.x, y: before.y });
