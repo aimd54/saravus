@@ -1,0 +1,83 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { expect, test, type Page } from '@playwright/test';
+
+const INCIDENT = '/journey/daily-revenue-dashboard?direction=upstream&depth=5';
+
+async function settled(page: Page) {
+  const canvas = page.getByTestId('canvas');
+  await expect(canvas).toHaveAttribute('data-layout', 'done');
+  await expect(canvas).toHaveAttribute('data-tween', 'idle');
+  await expect(page.locator('[data-hop]')).toHaveCount(9);
+  await page.evaluate(() => document.fonts.ready);
+}
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`the incident in the ${theme} theme`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript((t) => localStorage.setItem('saravus.theme', t), theme);
+    await page.goto(INCIDENT);
+    await settled(page);
+    const mask = [page.locator('.sv-live')];
+    await expect(page).toHaveScreenshot(`incident-${theme}.png`, { mask });
+    await page.locator('[data-hop="daily-revenue"] .sv-name').click();
+    await expect(page.locator('[data-hop="daily-revenue"]')).toHaveAttribute('aria-expanded', 'true');
+    await settled(page);
+    // The unfolded job fits its card: its middle does not scroll, so it
+    // leaves the wheel to the canvas and stays out of the Tab order, and
+    // its links lie inside the card. jsdom lays nothing out, so this is
+    // the layout's only check.
+    const fit = await page.locator('[data-hop="daily-revenue"]').evaluate((card) => {
+      const main = card.querySelector<HTMLElement>('.sv-full-main')!;
+      const box = card.getBoundingClientRect();
+      const links = card.querySelector<HTMLElement>('.sv-links')!.getBoundingClientRect();
+      return {
+        scroll: main.scrollHeight, client: main.clientHeight, top: box.top, bottom: box.bottom,
+        linksTop: links.top, linksBottom: links.bottom, wheel: main.classList.contains('nowheel'), tab: main.getAttribute('tabindex'),
+      };
+    });
+    expect(fit.scroll).toBeLessThanOrEqual(fit.client);
+    expect(fit.linksTop).toBeGreaterThanOrEqual(fit.top);
+    expect(fit.linksBottom).toBeLessThanOrEqual(fit.bottom);
+    expect(fit).toMatchObject({ wheel: false, tab: null });
+    await expect(page).toHaveScreenshot(`incident-unfolded-${theme}.png`, { mask });
+  });
+}
+
+test('unfold and fold with the keyboard', async ({ page }) => {
+  await page.goto(INCIDENT);
+  await settled(page);
+  await page.locator('.react-flow__node[data-id="gold-revenue"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-hop="gold-revenue"]')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page).toHaveURL(/open=gold-revenue/);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-hop="gold-revenue"]')).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('the at-risk tab moves to the cause', async ({ page }) => {
+  await page.goto(INCIDENT);
+  await settled(page);
+  await page.locator('[data-hop="daily-revenue-dashboard"]').getByRole('button', { name: /at risk/ }).click();
+  await expect(page.locator('.react-flow__node[data-id="daily-revenue"]')).toBeFocused();
+});
+
+test('full history returns to the journey as it was', async ({ page }) => {
+  await page.goto(`${INCIDENT}&open=daily-revenue`);
+  await settled(page);
+  await page.locator('[data-hop="daily-revenue"]').getByRole('button', { name: 'Full history' }).click();
+  await expect(page.getByRole('heading', { name: 'daily-revenue' })).toBeVisible();
+  await expect(page.getByRole('row')).toHaveCount(91);
+  // Each run's glyph sits on its word's line. Tailwind's preflight makes
+  // every svg a block, which puts the glyph above the word.
+  const state = page.getByRole('row').nth(1).getByRole('cell').nth(1);
+  const glyph = (await state.locator('[data-glyph]').boundingBox())!;
+  const word = (await state.locator('.sv-word').boundingBox())!;
+  expect(glyph.x + glyph.width).toBeLessThanOrEqual(word.x);
+  expect(glyph.y).toBeLessThan(word.y + word.height);
+  expect(glyph.y + glyph.height).toBeGreaterThan(word.y);
+  await page.getByRole('link', { name: 'Back to the journey' }).click();
+  await expect(page).toHaveURL(/open=daily-revenue/);
+  await expect(page.locator('[data-hop="daily-revenue"]')).toHaveAttribute('aria-expanded', 'true');
+});

@@ -1,0 +1,77 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { spawn, type ChildProcess } from 'node:child_process';
+import { expect, test } from '@playwright/test';
+
+// A demo of the lost-connection test's own, which it stops and starts
+// again. Chromium's offline mode refuses new requests but leaves an open
+// EventSource streaming, so only a server that goes away drops the stream.
+const LOST = 'http://127.0.0.1:8097';
+
+async function startDemo(): Promise<ChildProcess> {
+  const p = spawn('../bin/saravus', ['demo', '--addr', '127.0.0.1:8097', '--step', '1', '--advance=false', '--refresh', '1s'], { stdio: 'ignore' });
+  await expect.poll(() => fetch(`${LOST}/healthz`).then((r) => r.status, () => 0), { timeout: 20_000 }).toBe(200);
+  return p;
+}
+
+async function stopDemo(p: ChildProcess) {
+  if (p.exitCode !== null || p.signalCode !== null) return;
+  const gone = new Promise((resolve) => p.once('exit', resolve));
+  p.kill('SIGTERM');
+  await gone;
+}
+
+test('missing evidence is grey with its reason, a known failure keeps its date', async ({ page }) => {
+  await page.goto('/journey/weekly-churn?depth=5');
+  await expect(page.locator('[data-hop]')).toHaveCount(4);
+  const topic = page.locator('[data-hop="support-ticket-events"]');
+  await expect(topic).toHaveClass(/sv-st-unknown/);
+  // The folded card's face: the unfolded face is drawn too, hidden.
+  const face = topic.locator('.sv-compact');
+  await expect(face.locator('[data-glyph="unknown"]')).toBeVisible();
+  await expect(face).toContainText('no metrics');
+  await expect(page.locator('[data-hop="churn-weekly"] .sv-compact')).toContainText('failed Mon 03:12');
+});
+
+test('a table with no lineage says so', async ({ page }) => {
+  await page.goto('/journey/finance-margin-adjustments');
+  await expect(page.getByRole('status').filter({ hasText: 'No lineage has been reported' })).toBeVisible();
+  await expect(page.locator('[data-hop]')).toHaveCount(1);
+});
+
+test('an unknown hop says so', async ({ page }) => {
+  await page.goto('/journey/nowhere');
+  await expect(page.getByText('No hop is named “nowhere”.')).toBeVisible();
+});
+
+test('a lost connection keeps the journey and says when it was observed', async ({ page }) => {
+  let demo = await startDemo();
+  try {
+    await page.goto(`${LOST}/journey/daily-revenue-dashboard?depth=5`);
+    await expect(page.locator('[data-hop]')).toHaveCount(9);
+    await expect(page.locator('.sv-live')).toContainText('live');
+    await stopDemo(demo);
+    const banner = page.getByText(/Connection lost\. Showing the journey as observed at 02:40:00; reconnecting\./);
+    await expect(banner).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('[data-hop]')).toHaveCount(9);
+    demo = await startDemo();
+    await expect(page.locator('.sv-live')).toContainText('live', { timeout: 15_000 });
+    await expect(banner).toBeHidden();
+  } finally {
+    await stopDemo(demo);
+  }
+});
+
+test('the large journey is laid out whole, with badges zoomed out', async ({ page }) => {
+  await page.goto('/journey/lg-dash-1?depth=10');
+  await expect(page.getByTestId('canvas')).toHaveAttribute('data-layout', 'done');
+  // All 26 hops fit the view: the canvas draws only the nodes in view.
+  await expect(page.locator('[data-hop]')).toHaveCount(26);
+  const zoom = () => page.locator('.react-flow__viewport').evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a);
+  await expect(page.locator('.sv-badge')).toHaveCount(0);
+  await page.mouse.move(720, 450);
+  for (let i = 0; i < 10 && (await zoom()) >= 0.6; i++) await page.mouse.wheel(0, 300);
+  expect(await zoom()).toBeLessThan(0.6);
+  await expect(page.locator('.sv-badge').first()).toBeVisible();
+});
