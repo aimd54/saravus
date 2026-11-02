@@ -111,6 +111,14 @@ func ValidateHistory(h History) error {
 	if h.Runs == nil {
 		errs = append(errs, errors.New("runs must be a list, not null"))
 	}
+	for i, r := range h.Runs {
+		if r.ID == "" {
+			errs = append(errs, fmt.Errorf("run %d has no id", i))
+		}
+		if !r.State.valid() {
+			errs = append(errs, fmt.Errorf("run %s: state %q is not one of ok, late, failed, unknown", r.ID, r.State))
+		}
+	}
 	errs = append(errs, validateHop(h.Hop)...)
 	return errors.Join(errs...)
 }
@@ -139,6 +147,13 @@ func validateHop(h Hop) []error {
 	}
 	if h.Name == "" {
 		errs = append(errs, fmt.Errorf("hop %s has no name", h.ID))
+	}
+	if h.Detail != nil {
+		for i, r := range h.Detail.Runs {
+			if !r.State.valid() {
+				errs = append(errs, fmt.Errorf("hop %s: run %d: state %q is not one of ok, late, failed, unknown", h.ID, i, r.State))
+			}
+		}
 	}
 	return errs
 }

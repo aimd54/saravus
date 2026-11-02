@@ -89,7 +89,7 @@ func (f *fake) History(id string) (journey.History, error) {
 	return journey.History{
 		Hop: journey.Hop{ID: "job", Role: journey.RoleJob, Kind: journey.KindBatch, KindLabel: "SPARK",
 			Name: "daily-revenue", Team: "team-sales", State: journey.StateFailed},
-		Runs: []journey.HistoryRun{{ID: "r1"}},
+		Runs: []journey.HistoryRun{{ID: "r1", State: journey.StateOK}},
 	}, nil
 }
 

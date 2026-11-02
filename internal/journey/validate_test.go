@@ -64,6 +64,9 @@ func TestDefectsRefused(t *testing.T) {
 		{"collapsed with a detail", "only its team", func(j *Journey) { j.Hops[0].Detail = &Detail{Status: "failed"} }},
 		{"null edges", "not null", func(j *Journey) { j.Edges = nil }},
 		{"null hops", "not null", func(j *Journey) { j.Hops = nil }},
+		{"a run without a state", "run 1: state", func(j *Journey) {
+			j.Hops[1].Detail = &Detail{Status: "failed", Runs: []Run{{State: StateOK}, {}}}
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			j := valid()
@@ -157,6 +160,9 @@ func TestHistoryDefectsRefused(t *testing.T) {
 		{"no state", "state", func(h *History) { h.Hop.State = "" }},
 		{"no name", "has no name", func(h *History) { h.Hop.Name = "" }},
 		{"null runs", "not null", func(h *History) { h.Runs = nil }},
+		{"a run without an id", "run 0 has no id", func(h *History) { h.Runs[0].ID = "" }},
+		{"a run without a state", "run r1: state", func(h *History) { h.Runs[0].State = "" }},
+		{"a detail run without a state", "run 0: state", func(h *History) { h.Hop.Detail = &Detail{Status: "failed", Runs: []Run{{}}} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := validHistory()
