@@ -18,7 +18,9 @@ export function Rail({ route }: { route: Route }) {
     applyTheme(t);
     setTheme(t);
   };
-  const last = lastJourney();
+  // On a journey, the current journey is the page itself: the view stores
+  // its URL only after this has rendered.
+  const last = route.name === 'journey' ? location.pathname + location.search : lastJourney();
   return (
     <nav className="sv-rail" aria-label="saravus">
       <a href="/" className="sv-rail-mark" onClick={(e) => { e.preventDefault(); navigate('/'); }}><Mark size={26} /></a>
