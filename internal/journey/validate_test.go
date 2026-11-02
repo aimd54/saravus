@@ -51,7 +51,7 @@ func TestDefectsRefused(t *testing.T) {
 		{"collapsed with a count", "only its team", func(j *Journey) { j.Hops[0].Beyond = &Beyond{Upstream: 4} }},
 		{"collapsed with a figure", "only its team", func(j *Journey) { j.Hops[0].Figure = &Figure{Text: "3 jobs"} }},
 		{"collapsed naming a hop", "names only", func(j *Journey) { j.Hops[0].Name = "ingest-orders-job" }},
-		{"cause is itself", "at-risk cause", func(j *Journey) { j.Hops[2].AtRisk.Cause = "tbl" }},
+		{"cause is itself", "at-risk cause is the hop itself", func(j *Journey) { j.Hops[2].AtRisk.Cause = "tbl" }},
 		{"cause absent", "at-risk cause", func(j *Journey) { j.Hops[2].AtRisk.Cause = "gone" }},
 		{"edge to nowhere", "edge", func(j *Journey) { j.Edges[0].To = "gone" }},
 		{"duplicate edge", "edge", func(j *Journey) { j.Edges = append(j.Edges, j.Edges[0]) }},
@@ -114,7 +114,7 @@ func TestSummaryDefectsRefused(t *testing.T) {
 		{"no team", "has no team", func(s *Summaries) { s.Journeys[1].Team = "" }},
 		{"no state", "state", func(s *Summaries) { s.Journeys[1].State = "" }},
 		{"unknown state", "state", func(s *Summaries) { s.Journeys[1].State = "green" }},
-		{"cause is itself", "at-risk cause", func(s *Summaries) { s.Journeys[0].AtRisk.Cause = "dash" }},
+		{"cause is itself", "at-risk cause is the hop itself", func(s *Summaries) { s.Journeys[0].AtRisk.Cause = "dash" }},
 		{"null journeys", "not null", func(s *Summaries) { s.Journeys = nil }},
 		{"a job", "not listed", func(s *Summaries) { s.Journeys[1].Role, s.Journeys[1].Kind = RoleJob, KindBatch }},
 		{"a collapsed box", "not listed", func(s *Summaries) {
@@ -163,6 +163,7 @@ func TestHistoryDefectsRefused(t *testing.T) {
 		{"a run without an id", "run 0 has no id", func(h *History) { h.Runs[0].ID = "" }},
 		{"a run without a state", "run r1: state", func(h *History) { h.Runs[0].State = "" }},
 		{"a detail run without a state", "run 0: state", func(h *History) { h.Hop.Detail = &Detail{Status: "failed", Runs: []Run{{}}} }},
+		{"cause is itself", "at-risk cause is the hop itself", func(h *History) { h.Hop.AtRisk = &AtRisk{Cause: "job"} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := validHistory()

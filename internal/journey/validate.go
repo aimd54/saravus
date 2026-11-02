@@ -50,8 +50,8 @@ func Validate(j Journey) error {
 		errs = append(errs, fmt.Errorf("root %q is not among the hops", j.Root))
 	}
 	for _, h := range j.Hops {
-		if h.AtRisk != nil && h.AtRisk.Cause != "" && (h.AtRisk.Cause == h.ID || !ids[h.AtRisk.Cause]) {
-			errs = append(errs, fmt.Errorf("hop %s: at-risk cause %q is not another hop of the journey", h.ID, h.AtRisk.Cause))
+		if h.AtRisk != nil && h.AtRisk.Cause != "" && !ids[h.AtRisk.Cause] {
+			errs = append(errs, fmt.Errorf("hop %s: at-risk cause %q is not a hop of the journey", h.ID, h.AtRisk.Cause))
 		}
 	}
 	edges := make(map[string]bool, len(j.Edges))
@@ -72,8 +72,8 @@ func Validate(j Journey) error {
 
 // ValidateSummaries checks that a home view is fit to serve. Each summary
 // needs an id of its own, a role the home view lists, and must pass the
-// rules of a hop with the same fields. Its at-risk cause need not be another summary, since the cause is
-// usually a job the view does not list.
+// rules of a hop with the same fields. Its at-risk cause need not be
+// another summary, since the cause is usually a job the view does not list.
 func ValidateSummaries(s Summaries) error {
 	var errs []error
 	if s.Journeys == nil {
@@ -94,9 +94,6 @@ func ValidateSummaries(s Summaries) error {
 		}
 		errs = append(errs, validateHop(Hop{ID: sm.ID, Role: sm.Role, Kind: sm.Kind, KindLabel: sm.KindLabel,
 			Name: sm.Name, Team: sm.Team, State: sm.State, Figure: sm.Figure, AtRisk: sm.AtRisk})...)
-		if sm.AtRisk != nil && sm.AtRisk.Cause == sm.ID {
-			errs = append(errs, fmt.Errorf("summary %s: at-risk cause is the summary itself", sm.ID))
-		}
 	}
 	return errors.Join(errs...)
 }
@@ -123,8 +120,13 @@ func ValidateHistory(h History) error {
 	return errors.Join(errs...)
 }
 
+// validateHop holds the rules a hop must pass wherever it is served: in a
+// journey, as a summary on the home view, and on its history page.
 func validateHop(h Hop) []error {
 	var errs []error
+	if h.AtRisk != nil && h.AtRisk.Cause != "" && h.AtRisk.Cause == h.ID {
+		errs = append(errs, fmt.Errorf("hop %s: at-risk cause is the hop itself", h.ID))
+	}
 	if !slices.Contains(kindsByRole[h.Role], h.Kind) {
 		errs = append(errs, fmt.Errorf("hop %s: kind %q does not fit role %q", h.ID, h.Kind, h.Role))
 	}
