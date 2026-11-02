@@ -7,7 +7,7 @@
 import type { Role } from '../api/types';
 
 export const CARD = { width: 148, height: 64 } as const;
-export const UNFOLDED = { width: 420, height: 432 } as const;
+export const UNFOLDED = { width: 420, height: 448 } as const;
 
 export const rrect = (x: number, y: number, w: number, h: number, r: number) =>
   `M${x + r},${y} H${x + w - r} A${r},${r} 0 0 1 ${x + w},${y + r} V${y + h - r} ` +

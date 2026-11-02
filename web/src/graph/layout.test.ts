@@ -25,7 +25,7 @@ describe('elkEngine', () => {
 
   it('gives an unfolded card its size', async () => {
     const f = await engine([node('a', UNFOLDED)], []);
-    expect(f.a).toMatchObject({ width: 420, height: 432 });
+    expect(f.a).toMatchObject({ width: 420, height: 448 });
   });
 });
 
