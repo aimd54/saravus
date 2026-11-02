@@ -41,3 +41,27 @@ body {
 @keyframes sv-fade-in { from { opacity: 0; } to { opacity: 1; } }
 .sv-fade { animation: sv-fade-in var(--sv-dur-fast) var(--sv-ease-out); }
 :root[data-motion='paused'] .sv-fade { animation: none; }
+
+.sv-journey { display: flex; flex-direction: column; height: 100%; min-width: 0; }
+.sv-toolbar { display: flex; align-items: center; gap: 14px; padding: 8px 12px; border-bottom: 1px solid var(--sv-border);
+  background: var(--sv-rail); font-size: 12px; color: var(--sv-muted); }
+.sv-toolbar b { color: var(--sv-text); font-weight: 600; }
+.sv-chip-static { font-size: 10.5px; border: 1px solid var(--sv-border); border-radius: 999px; padding: 0 7px; }
+.sv-seg, .sv-depth { display: inline-flex; align-items: center; border: 1px solid var(--sv-border); border-radius: 6px; overflow: hidden; }
+.sv-seg button, .sv-depth button { font: inherit; color: var(--sv-muted); background: transparent; border: 0; padding: 2px 8px; cursor: pointer; }
+.sv-seg button[aria-pressed='true'] { background: var(--sv-surface); color: var(--sv-accent); font-weight: 600; }
+.sv-depth span { padding: 0 6px; }
+.sv-depth button:disabled { opacity: 0.4; cursor: default; }
+.sv-motion { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 11.5px;
+  color: var(--sv-muted); background: transparent; border: 1px solid var(--sv-border); border-radius: 6px; padding: 2px 8px; cursor: pointer; }
+.sv-live { display: inline-flex; align-items: center; gap: 6px; }
+.sv-pulse { position: relative; width: 7px; height: 7px; border-radius: 50%; background: var(--sv-accent); display: inline-block; }
+.sv-live-reconnecting .sv-pulse, .sv-live-failed .sv-pulse { background: var(--sv-unknown); }
+.sv-beat { position: absolute; inset: -1px; border-radius: 50%; border: 1.5px solid var(--sv-accent); opacity: 0;
+  animation: sv-beat 500ms var(--sv-ease-out); }
+@keyframes sv-beat { from { opacity: 0.7; transform: scale(1); } to { opacity: 0; transform: scale(2.8); } }
+:root[data-motion='paused'] .sv-beat { animation: none; }
+.sv-status { padding: 24px; color: var(--sv-muted); }
+.sv-status-failed { color: var(--sv-failed); }
+.sv-banner { margin: 0; padding: 6px 12px; font-size: 12px; background: var(--sv-unknown-tint); color: var(--sv-text);
+  border-bottom: 1px solid var(--sv-border); }

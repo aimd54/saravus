@@ -1,0 +1,37 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { Handle, Position, useStore, type Node, type NodeProps } from '@xyflow/react';
+import type { Hop } from '../api/types';
+import { Card, type Ripple } from './Card';
+
+export interface HopData extends Record<string, unknown> {
+  hop: Hop;
+  now: Date;
+  unfolded: boolean;
+  /** The size the layout gives the card on this frame. React Flow's own
+   *  width and height are measured from the DOM, a resize behind it. */
+  width: number;
+  height: number;
+  ripple?: Ripple;
+  onSelectCause(id: string): void;
+  onExpand(side: 'upstream' | 'downstream'): void;
+  onHistory(id: string): void;
+}
+
+export type HopNodeType = Node<HopData, 'hop'>;
+
+/** A card on the canvas. React Flow gives the node its zoom level, so the
+ *  badge rule is a level of detail inside the node, not a second view. */
+export function HopNode({ data }: NodeProps<HopNodeType>) {
+  const zoom = useStore((s) => s.transform[2]);
+  return (
+    <>
+      <Handle type="target" position={Position.Left} className="sv-handle" isConnectable={false}
+        style={data.hop.role === 'job' ? { left: 9 } : undefined} />
+      <Card hop={data.hop} now={data.now} zoom={zoom} unfolded={data.unfolded} width={data.width} height={data.height}
+        ripple={data.ripple} onSelectCause={data.onSelectCause} onExpand={data.onExpand} onHistory={data.onHistory} />
+      <Handle type="source" position={Position.Right} className="sv-handle" isConnectable={false} />
+    </>
+  );
+}

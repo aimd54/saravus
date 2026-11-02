@@ -1,0 +1,139 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ReactFlowProvider } from '@xyflow/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import ELK from 'elkjs/lib/elk.bundled.js';
+import { describe, expect, it, vi } from 'vitest';
+import { decodeJourney } from '../api/decode';
+import type { Hop, Journey } from '../api/types';
+import { Canvas } from './Canvas';
+import { CARD, UNFOLDED } from './geometry';
+import { elkEngine, type LayoutEngine } from './layout';
+
+const TESTDATA = join(__dirname, '../../../internal/demo/testdata');
+
+// Each journey the demo serves, through the decoder the interface uses, so
+// a decoder rule that refuses valid data fails here as well as in the
+// contract test.
+const golden = (name: string): Journey => decodeJourney(JSON.parse(readFileSync(join(TESTDATA, `${name}.json`), 'utf8')));
+const GOLDENS = ['journey', 'journey-both', 'journey-depth1', 'journey-downstream'];
+
+const journey = golden('journey');
+const elk = elkEngine(new ELK());
+
+interface Props { j?: Journey; open?: string[]; toggled?: string; onToggle?: () => void; engine?: LayoutEngine }
+const canvas = (p: Props) => (
+  <ReactFlowProvider>
+    <Canvas journey={p.j ?? journey} open={p.open ?? []} toggled={p.toggled} engine={p.engine ?? elk}
+      onToggle={p.onToggle ?? vi.fn()} onExpand={vi.fn()} onHistory={vi.fn()} />
+  </ReactFlowProvider>
+);
+const draw = (p: Props = {}) => render(canvas(p));
+
+const settled = () =>
+  waitFor(() => {
+    const c = screen.getByTestId('canvas');
+    expect(c).toHaveAttribute('data-layout', 'done');
+    expect(c).toHaveAttribute('data-tween', 'idle');
+  });
+
+// A card's left middle point in the flow's coordinates, read from the node
+// React Flow placed and the card's own size.
+function leftMiddle(container: HTMLElement, id: string) {
+  const node = container.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`);
+  expect(node, `node ${id}`).not.toBeNull();
+  const m = node!.style.transform.match(/translate\((-?[0-9.]+)px, ?(-?[0-9.]+)px\)/);
+  expect(m, `${id}'s transform`).not.toBeNull();
+  const height = parseFloat(node!.querySelector<HTMLElement>('[data-hop]')!.style.height);
+  return { x: Number(m![1]), y: Number(m![2]) + height / 2, height };
+}
+
+// The failed job's inputs share a layer, sales-events-raw above
+// ingest-orders. A live update adds a source to the job, which ELK's model
+// order puts between the two, so the update changes their offset and only
+// the right anchor keeps the right card still.
+const A = 'ingest-orders';
+const B = 'sales-events-raw';
+const withNewSource = (j: Journey): Journey => {
+  const extra: Hop = { id: 'refunds', role: 'dataset', kind: 'table', kindLabel: 'ICEBERG TABLE', name: 'silver.refunds',
+    team: 'team-sales', state: 'ok', evidence: [] };
+  const at = j.hops.findIndex((h) => h.id === B) + 1;
+  return {
+    ...j, hops: [...j.hops.slice(0, at), extra, ...j.hops.slice(at)],
+    edges: [...j.edges, { id: 'refunds>daily-revenue', from: 'refunds', to: 'daily-revenue', flow: 'idle' }],
+  };
+};
+
+describe('Canvas', () => {
+  it.each(GOLDENS)('draws every hop of %s once laid out', async (name) => {
+    const j = golden(name);
+    const { container } = draw({ j });
+    await settled();
+    await waitFor(() => expect(container.querySelectorAll('[data-hop]')).toHaveLength(j.hops.length));
+    const drawn = [...container.querySelectorAll('[data-hop]')].map((el) => el.getAttribute('data-hop')).sort();
+    expect(drawn).toEqual(j.hops.map((h) => h.id).sort());
+  });
+
+  it('draws every hop once laid out, and toggles cards', async () => {
+    const onToggle = vi.fn();
+    const { container } = draw({ onToggle });
+    await waitFor(() => expect(screen.getByTestId('canvas')).toHaveAttribute('data-layout', 'done'));
+    await waitFor(() => expect(container.querySelectorAll('[data-hop]')).toHaveLength(9));
+    fireEvent.click(container.querySelector('[data-hop="daily-revenue"] .sv-name')!);
+    expect(onToggle).toHaveBeenCalledWith('daily-revenue');
+    fireEvent.click(container.querySelector('[data-hop="team-ingest"] .sv-name')!);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(container.querySelector('[data-hop="gold-revenue"]')!, { key: 'Enter' });
+    expect(onToggle).toHaveBeenLastCalledWith('gold-revenue');
+  });
+
+  it('ignores clicks on links inside an unfolded card', async () => {
+    const onToggle = vi.fn();
+    const { container } = draw({ onToggle, open: ['daily-revenue'] });
+    await waitFor(() => expect(container.querySelector('[data-hop="daily-revenue"] .sv-links a')).not.toBeNull());
+    fireEvent.click(container.querySelector('[data-hop="daily-revenue"] .sv-links a')!);
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+});
+
+describe('Canvas, when a live update meets a toggle', () => {
+  it('keeps the open card still when a live update adds a hop after another card was folded', async () => {
+    const { container, rerender } = draw({ open: [A, B], toggled: B });
+    await settled();
+    rerender(canvas({ open: [A], toggled: B }));
+    await waitFor(() => expect(leftMiddle(container, B).height).toBe(CARD.height));
+    await settled();
+    const before = leftMiddle(container, A);
+    // toggled still names B, which a person folded before the update.
+    rerender(canvas({ j: withNewSource(journey), open: [A], toggled: B }));
+    await waitFor(() => expect(container.querySelector('[data-hop="refunds"]')).not.toBeNull());
+    await settled();
+    expect(leftMiddle(container, A)).toEqual(before);
+  });
+
+  it('keeps the card just unfolded where it was, though the update cancels its layout', async () => {
+    // ELK, holding each layout until released, so the update arrives while
+    // the unfold's layout is still running.
+    const held: (() => void)[] = [];
+    let hold = false;
+    const slow: LayoutEngine = (nodes, edges) => {
+      const f = elk(nodes, edges);
+      return hold ? new Promise((done) => held.push(() => done(f))) : f;
+    };
+    const { container, rerender } = draw({ open: [A], engine: slow });
+    await settled();
+    const before = leftMiddle(container, B);
+    hold = true;
+    rerender(canvas({ open: [A, B], toggled: B, engine: slow }));
+    rerender(canvas({ j: withNewSource(journey), open: [A, B], toggled: B, engine: slow }));
+    await act(async () => { while (held.length) held.shift()!(); });
+    await waitFor(() => expect(container.querySelector('[data-hop="refunds"]')).not.toBeNull());
+    await settled();
+    const after = leftMiddle(container, B);
+    expect(after.height).toBe(UNFOLDED.height);
+    expect({ x: after.x, y: after.y }).toEqual({ x: before.x, y: before.y });
+  });
+});

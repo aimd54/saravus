@@ -133,3 +133,10 @@
 .sv-arrow-missing { fill: var(--sv-failed); }
 .sv-hatch-bg { fill: var(--sv-surface); }
 .sv-hatch-line { fill: var(--sv-border); }
+
+.sv-canvas { position: relative; flex: 1; min-height: 0; background: var(--sv-canvas); }
+.sv-canvas .react-flow { background: transparent; }
+.sv-canvas .react-flow__node { outline: none; }
+.sv-handle { opacity: 0; width: 1px; height: 1px; min-width: 0; min-height: 0; border: 0; }
+.react-flow__attribution { background: transparent; color: var(--sv-muted); font-size: 10px; }
+.react-flow__attribution a { color: var(--sv-muted); }
