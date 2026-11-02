@@ -11,6 +11,8 @@ describe('routes', () => {
     ['/journey/a%2Fb', { name: 'journey', id: 'a/b' }],
     ['/hop/daily-revenue/history', { name: 'history', id: 'daily-revenue' }],
     ['/elsewhere', { name: 'notFound' }],
+    ['/journey/%E0', { name: 'notFound' }],
+    ['/hop/%E0/history', { name: 'notFound' }],
   ])('%s', (path, want) => expect(match(path)).toEqual(want));
 });
 

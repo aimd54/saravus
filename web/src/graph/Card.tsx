@@ -123,8 +123,14 @@ function Full({ hop, now, onHistory }: CardProps) {
         <>
           <div className="sv-label">Last {d.runs.length} runs</div>
           <div className="sv-bars" role="img" aria-label={`last ${d.runs.length} runs: ${d.runs.map((r) => r.state).join(', ')}`}>
+            {/* A bar's height is the run's duration; a run that was not ok
+                also carries its state's glyph, so the state never rests on
+                the bar's colour alone. */}
             {d.runs.map((r, i) => (
-              <i key={i} className={`sv-bar sv-bar-${r.state}`} style={{ height: Math.min(20, Math.max(6, r.durationSeconds / 24)) }} />
+              <span key={i} className="sv-run">
+                {r.state !== 'ok' && <Glyph state={r.state} size={8} />}
+                <i className={`sv-bar sv-bar-${r.state}`} style={{ height: Math.min(20, Math.max(6, r.durationSeconds / 24)) }} />
+              </span>
             ))}
           </div>
         </>

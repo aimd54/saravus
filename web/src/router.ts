@@ -11,10 +11,19 @@ export type Route = { name: 'home' } | { name: 'journey'; id: string } | { name:
 export function match(pathname: string): Route {
   if (pathname === '/') return { name: 'home' };
   let m = /^\/journey\/([^/]+)$/.exec(pathname);
-  if (m) return { name: 'journey', id: decodeURIComponent(m[1]!) };
+  if (m) return idRoute('journey', m[1]!);
   m = /^\/hop\/([^/]+)\/history$/.exec(pathname);
-  if (m) return { name: 'history', id: decodeURIComponent(m[1]!) };
+  if (m) return idRoute('history', m[1]!);
   return { name: 'notFound' };
+}
+
+// A malformed escape, such as /journey/%E0, names no hop.
+function idRoute(name: 'journey' | 'history', escaped: string): Route {
+  try {
+    return { name, id: decodeURIComponent(escaped) };
+  } catch {
+    return { name: 'notFound' };
+  }
 }
 
 export interface JourneyParams { direction: Direction; depth: number; open: string[] }

@@ -4,9 +4,10 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { Hop, State } from '../api/types';
+import type { Hop, Role, State } from '../api/types';
+import { isGlyph } from '../test/shapes';
 import { Card } from './Card';
-import { CARD } from './geometry';
+import { CARD, silhouette } from './geometry';
 
 const now = new Date('2026-10-16T02:40:00Z');
 
@@ -21,8 +22,9 @@ const card = (h: Hop, extra: Partial<Parameters<typeof Card>[0]> = {}) =>
 describe('Card', () => {
   it.each(['ok', 'late', 'failed', 'unknown'] as State[])('shows %s by glyph, word and class', (state) => {
     const { container } = card(hop({ state }));
-    expect(container.querySelector(`[data-glyph="${state}"]`)).not.toBeNull();
-    expect(within(container.querySelector<HTMLElement>('.sv-compact')!).getByText(state, { selector: 'b' })).toBeInTheDocument();
+    const compact = container.querySelector<HTMLElement>('.sv-compact')!;
+    expect(isGlyph(compact.querySelector('[data-glyph]'), state)).toBe(true);
+    expect(within(compact).getByText(state, { selector: 'b' })).toBeInTheDocument();
     expect(container.firstElementChild).toHaveClass(`sv-st-${state}`);
   });
 
@@ -36,9 +38,19 @@ describe('Card', () => {
     expect(screen.getByText('no metrics')).toBeInTheDocument();
   });
 
+  it.each([
+    ['dataset', 'table'], ['job', 'batch'], ['dashboard', 'dashboard'], ['collapsed', 'team'],
+  ] as const)('draws a %s in its silhouette', (role: Role, kind) => {
+    const { container } = card(hop({ role, kind, ...(role === 'collapsed' ? { name: 't', team: 't', state: undefined } : {}) }));
+    expect(container.querySelector('.sv-body')).toHaveAttribute('d', silhouette(role, 0, 0, CARD.width, CARD.height));
+    expect(container.querySelector('.sv-deco') !== null).toBe(role === 'dashboard');
+  });
+
   it('shows another team’s box as its team only', () => {
     const { container } = card({ id: 'team-ingest', role: 'collapsed', kind: 'team', kindLabel: 'OTHER TEAM', name: 'team-ingest', team: 'team-ingest', evidence: [], state: 'failed' });
     expect(screen.getByText('team-ingest')).toBeInTheDocument();
+    expect(screen.getByText('owns this part')).toBeInTheDocument();
+    expect(container.querySelector('.sv-kind svg')).toHaveClass('lucide-lock');
     expect(container.querySelector('[data-glyph]')).toBeNull();
     expect(container.querySelector('.sv-chip')).toBeNull();
     expect(container.firstElementChild).not.toHaveClass('sv-st-failed');
@@ -50,6 +62,7 @@ describe('Card', () => {
     const badge = container.querySelector<HTMLElement>('.sv-badge');
     expect(badge).not.toBeNull();
     expect(badge!.style.transform).toBe('scale(2)');
+    expect(isGlyph(badge!.querySelector('[data-glyph]'), 'failed')).toBe(true);
   });
 
   it.each([
@@ -65,6 +78,7 @@ describe('Card', () => {
     const onSelectCause = vi.fn();
     const { container } = card(hop({ atRisk: { cause: 'daily-revenue' } }), { onSelectCause });
     expect(container.querySelector('.sv-ring')).not.toBeNull();
+    expect(screen.getByRole('button', { name: /at risk/ })).toHaveTextContent('at risk');
     await userEvent.click(screen.getByRole('button', { name: /at risk/ }));
     expect(onSelectCause).toHaveBeenCalledWith('daily-revenue');
   });
@@ -93,5 +107,26 @@ describe('Card', () => {
     expect(container.querySelector('.sv-full')).not.toHaveAttribute('inert');
     expect(screen.getByText('Written 8 min ago')).toBeInTheDocument();
     expect(container.firstElementChild).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it.each(['ok', 'late', 'failed', 'unknown'] as State[])('shows %s unfolded by glyph and word', (state) => {
+    const { container } = card(hop({ state }), { unfolded: true, width: 420, height: 352 });
+    const status = container.querySelector<HTMLElement>('.sv-full-status')!;
+    expect(isGlyph(status.querySelector('[data-glyph]'), state)).toBe(true);
+    expect(within(status).getByText(state, { selector: 'b' })).toBeInTheDocument();
+  });
+
+  it('marks each run that was not ok with its glyph, not its colour alone', () => {
+    const runs = (['ok', 'late', 'failed', 'unknown'] as State[]).map((state) => ({ state, durationSeconds: 240 }));
+    const { container } = card(hop({ detail: { status: 's', runs, numbers: [], inputs: [], outputs: [], links: [] } }), { unfolded: true, width: 420, height: 352 });
+    const shown = [...container.querySelectorAll('.sv-run')];
+    expect(shown).toHaveLength(4);
+    shown.forEach((run, i) => {
+      const state = runs[i]!.state;
+      expect(run.querySelector('.sv-bar')).toHaveClass(`sv-bar-${state}`);
+      const glyph = run.querySelector('[data-glyph]');
+      if (state === 'ok') expect(glyph).toBeNull();
+      else expect(isGlyph(glyph, state), state).toBe(true);
+    });
   });
 });

@@ -15,6 +15,14 @@ export type Kind = (typeof KINDS)[number];
 export type State = (typeof STATES)[number];
 export type Flow = (typeof FLOWS)[number];
 
+/** The kinds each role allows, as internal/journey's validation has them. */
+export const KINDS_BY_ROLE: Record<Role, readonly Kind[]> = {
+  dataset: ['table', 'topic'], job: ['batch', 'stream'], dashboard: ['dashboard'], collapsed: ['team'],
+};
+
+/** The roles the home view lists: dashboards and end tables. */
+export const SUMMARY_ROLES = ['dataset', 'dashboard'] as const satisfies readonly Role[];
+
 export interface Figure { text: string; since?: Date }
 export interface Evidence { source: string; observedAt: Date; summary: string }
 export interface Run { state: State; durationSeconds: number }

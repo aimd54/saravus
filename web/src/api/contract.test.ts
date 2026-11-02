@@ -4,11 +4,73 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { decodeHistory, decodeJourney, decodeSummaries } from './decode';
+import { decodeHistory, decodeJourney, decodeSummaries, FIELDS } from './decode';
+import { DIRECTIONS, FLOWS, KINDS, KINDS_BY_ROLE, ROLES, STATES, SUMMARY_ROLES } from './types';
 
 // The Go side's golden files: the contract between the two halves.
 const dir = join(__dirname, '../../../internal/demo/testdata');
 const golden = (name: string): unknown => JSON.parse(readFileSync(join(dir, name), 'utf8'));
+
+// What the Go side's types and validation say, written by internal/journey.
+interface Wire {
+  enums: Record<'direction' | 'role' | 'kind' | 'state' | 'flow', string[]>;
+  kindsByRole: Record<string, string[]>;
+  summaryRoles: string[];
+  fields: Record<string, { required: string[]; optional: string[] }>;
+}
+const wire = JSON.parse(readFileSync(join(__dirname, '../../../internal/journey/testdata/wire.json'), 'utf8')) as Wire;
+const sorted = (xs: readonly string[]) => [...xs].sort();
+
+// The decoded value holds every field of the raw document unchanged: a date
+// as the same instant, nothing dropped. A field the raw document lacks may
+// only hold the decoder's stand-in for an omitted one.
+function kept(raw: unknown, got: unknown, at: string) {
+  if (got instanceof Date) {
+    expect(typeof raw, at).toBe('string');
+    expect(got.getTime(), at).toBe(Date.parse(raw as string));
+    return;
+  }
+  if (Array.isArray(raw)) {
+    expect(Array.isArray(got), at).toBe(true);
+    expect((got as unknown[]).length, at).toBe(raw.length);
+    raw.forEach((r, i) => kept(r, (got as unknown[])[i], `${at}[${i}]`));
+    return;
+  }
+  if (typeof raw === 'object' && raw !== null) {
+    expect(typeof got, at).toBe('object');
+    const g = got as Record<string, unknown>;
+    for (const [k, v] of Object.entries(raw)) kept(v, g[k], `${at}.${k}`);
+    for (const [k, v] of Object.entries(g)) {
+      if (k in raw) continue;
+      const omitted = v === undefined || v === false || (Array.isArray(v) && v.length === 0);
+      expect(omitted, `${at}.${k}: ${JSON.stringify(v)} is not in the document`).toBe(true);
+    }
+    return;
+  }
+  expect(got, at).toBe(raw);
+}
+
+describe('the decoder agrees with the Go side', () => {
+  it.each([
+    ['direction', DIRECTIONS], ['role', ROLES], ['kind', KINDS], ['state', STATES], ['flow', FLOWS],
+  ] as const)('every %s', (name, values) => {
+    expect(sorted(values)).toEqual(sorted(wire.enums[name]));
+  });
+
+  it('the kinds of each role and the roles of the home view', () => {
+    expect(sorted(Object.keys(KINDS_BY_ROLE))).toEqual(sorted(Object.keys(wire.kindsByRole)));
+    for (const [role, kinds] of Object.entries(wire.kindsByRole)) expect(sorted(KINDS_BY_ROLE[role as keyof typeof KINDS_BY_ROLE]), role).toEqual(sorted(kinds));
+    expect(sorted(SUMMARY_ROLES)).toEqual(sorted(wire.summaryRoles));
+  });
+
+  it('the fields of each document', () => {
+    expect(sorted(Object.keys(FIELDS))).toEqual(sorted(Object.keys(wire.fields)));
+    for (const [type, f] of Object.entries(FIELDS)) {
+      expect(sorted(f.required), `${type} required`).toEqual(wire.fields[type]!.required);
+      expect(sorted(f.optional), `${type} optional`).toEqual(wire.fields[type]!.optional);
+    }
+  });
+});
 
 describe('the golden files decode', () => {
   it('journey', () => {
@@ -38,9 +100,10 @@ describe('the golden files decode', () => {
     const files = readdirSync(dir);
     let decoded = 0;
     for (const name of files) {
-      if (name === 'journey.json' || /^journey-.+\.json$/.test(name)) decodeJourney(golden(name));
-      else if (name === 'summaries.json') decodeSummaries(golden(name));
-      else if (name === 'history.json') decodeHistory(golden(name));
+      const raw = golden(name);
+      if (name === 'journey.json' || /^journey-.+\.json$/.test(name)) kept(raw, decodeJourney(raw), name);
+      else if (name === 'summaries.json') kept(raw, decodeSummaries(raw), name);
+      else if (name === 'history.json') kept(raw, decodeHistory(raw), name);
       else expect.fail(`${name}: no decoder is chosen for this golden file`);
       decoded++;
     }

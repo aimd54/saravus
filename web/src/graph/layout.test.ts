@@ -38,6 +38,7 @@ describe('anchor', () => {
     expect(out.a!.x).toBe(100);
     expect(out.a!.y + out.a!.height / 2).toBe(232);
     expect(out.b!.x - out.a!.x).toBe(450);
+    expect(out.b!.y - out.a!.y).toBe(144);
   });
 
   it('changes nothing for an anchor that was not on screen', () => {

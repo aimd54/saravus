@@ -2,13 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { DecodeError, decodeJourney } from './decode';
+import { DecodeError, decodeJourney, decodeSummaries } from './decode';
 
 const base = () => ({
   root: 'a', direction: 'upstream', depth: 3, observedAt: '2026-10-16T02:40:00Z',
   hops: [{ id: 'a', role: 'dataset', kind: 'table', kindLabel: 'ICEBERG TABLE', name: 'x', team: 't', state: 'ok' }],
   edges: [] as unknown[],
 });
+
+type J = ReturnType<typeof base>;
+const team = { id: 'b', role: 'collapsed', kind: 'team', kindLabel: 'OTHER TEAM', name: 't', team: 't' };
+const withTeam = (j: J, extra: object) => j.hops.push({ ...team, ...extra } as J['hops'][0]);
+const withNumber = (j: J, machine: unknown) =>
+  Object.assign(j.hops[0]!, { detail: { status: 's', numbers: [{ label: 'l', value: 'v', machine }] } });
 
 describe('decodeJourney refuses', () => {
   it.each([
@@ -17,6 +23,17 @@ describe('decodeJourney refuses', () => {
     ['a hop without a state', (j: ReturnType<typeof base>) => delete (j.hops[0] as { state?: string }).state, 'hops[0]: only a collapsed box has no state'],
     ['a bad date', (j: ReturnType<typeof base>) => Object.assign(j, { observedAt: 'yesterday' }), 'observedAt'],
     ['a missing field', (j: ReturnType<typeof base>) => delete (j as { depth?: number }).depth, 'journey: missing depth'],
+    ['a collapsed box with a state', (j: J) => withTeam(j, { state: 'failed' }), 'hops[1]: a collapsed box carries only its team, not state'],
+    ['a collapsed box with evidence', (j: J) => withTeam(j, { evidence: [] }), 'hops[1]: a collapsed box carries only its team, not evidence'],
+    ['a collapsed box with a count', (j: J) => withTeam(j, { beyond: { upstream: 3, downstream: 0 } }), 'hops[1]: a collapsed box carries only its team, not beyond'],
+    ['a collapsed box naming a hop', (j: J) => withTeam(j, { name: 'ingest-job' }), 'hops[1]: a collapsed box names only its team'],
+    ['a kind its role does not allow', (j: J) => Object.assign(j.hops[0]!, { kind: 'batch' }), 'hops[0]: kind batch does not fit role dataset'],
+    ['a hop without a team', (j: J) => Object.assign(j.hops[0]!, { team: '' }), 'hops[0]: no team'],
+    ['a hop without a name', (j: J) => Object.assign(j.hops[0]!, { name: '' }), 'hops[0]: no name'],
+    ['machine as a string', (j: J) => withNumber(j, 'yes'), 'numbers[0].machine: expected true or nothing'],
+    ['machine false, which Go omits', (j: J) => withNumber(j, false), 'numbers[0].machine: expected true or nothing'],
+    ['a fractional depth', (j: J) => Object.assign(j, { depth: 2.5 }), 'depth: expected a whole number'],
+    ['null edges', (j: J) => Object.assign(j, { edges: null }), 'edges: expected a list'],
   ])('%s', (_, edit, message) => {
     const j = base();
     edit(j);
@@ -26,5 +43,29 @@ describe('decodeJourney refuses', () => {
 
   it('and accepts the base', () => {
     expect(decodeJourney(base()).hops[0]!.evidence).toEqual([]);
+  });
+
+  it('and accepts a collapsed box naming its team', () => {
+    const j = base();
+    withTeam(j, {});
+    expect(decodeJourney(j).hops[1]!.state).toBeUndefined();
+  });
+});
+
+describe('decodeSummaries refuses', () => {
+  const summaries = (over: object) => ({
+    observedAt: '2026-10-16T02:40:00Z',
+    journeys: [{ id: 'a', role: 'dashboard', kind: 'dashboard', kindLabel: 'DASHBOARD', name: 'x', team: 't', state: 'ok', ...over }],
+  });
+  it.each([
+    ['a collapsed box', { role: 'collapsed', kind: 'team', name: 't' }, 'journeys[0].role'],
+    ['a job', { role: 'job', kind: 'batch' }, 'journeys[0].role'],
+    ['a kind its role does not allow', { kind: 'table' }, 'journeys[0]: kind table does not fit role dashboard'],
+  ])('%s', (_, over, message) => {
+    expect(() => decodeSummaries(summaries(over))).toThrow(message);
+  });
+
+  it('and accepts a dashboard', () => {
+    expect(decodeSummaries(summaries({})).journeys[0]!.role).toBe('dashboard');
   });
 });

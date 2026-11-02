@@ -27,6 +27,14 @@ const LOADING: Live = { status: 'loading', refreshes: 0 };
 // EventSource.CLOSED: the connection is over and will not be retried.
 const CLOSED = 2;
 
+// After a refused connect the plain request is made again at once, then
+// after 3 s, 6 s and so on up to 30 s, starting from the server's retry
+// interval. A server whose plain request works while its stream is refused,
+// as behind a proxy that blocks streams, is then not asked in a loop. The
+// first journey event starts the count again.
+const RETRY_MS = 3000;
+const RETRY_MAX_MS = 30000;
+
 /** The journey from id, kept current over Server-Sent Events. A drop keeps
  *  the last journey on screen as "reconnecting"; EventSource reconnects by
  *  itself, and the first event after it returns the view to "live". A
@@ -42,6 +50,8 @@ export function useJourney(id: string, direction: Direction, depth: number, tran
   useEffect(() => {
     let closed = false;
     let es: EventSource | undefined;
+    let refused = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const set = (f: (l: Live) => Live) => setState((s) => ({ key, live: f(s.key === key ? s.live : LOADING) }));
     const path = `/api/v1/journeys/${encodeURIComponent(id)}`;
     const q = `?${new URLSearchParams({ direction, depth: String(depth) })}`;
@@ -52,16 +62,27 @@ export function useJourney(id: string, direction: Direction, depth: number, tran
           set((l) => ({ status: r.status, refreshes: l.refreshes, message: r.status === 'failed' ? r.message : undefined }));
           return;
         }
-        set((l) => ({ status: 'live', journey: r.value, refreshes: l.refreshes, receivedAt: new Date() }));
+        set((l) => ({ status: refused > 0 ? 'reconnecting' : 'live', journey: r.value, refreshes: l.refreshes, receivedAt: new Date() }));
         follow();
       });
     };
     // The stream has ended for good: the server said why in a failed
     // event, or refused the connect. A plain request gives the answer.
-    const fallBack = () => {
+    const fallBack = (refusedConnect: boolean) => {
       es?.close();
       es = undefined;
-      load();
+      if (!refusedConnect) {
+        load();
+        return;
+      }
+      const wait = refused === 0 ? 0 : Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** (refused - 1));
+      refused++;
+      if (wait === 0) {
+        load();
+        return;
+      }
+      set((l) => (l.journey ? { ...l, status: 'reconnecting' } : l));
+      retry = setTimeout(load, wait);
     };
     const follow = () => {
       const s = new t.current.EventSource(`${path}/live${q}`);
@@ -69,21 +90,23 @@ export function useJourney(id: string, direction: Direction, depth: number, tran
       s.addEventListener('journey', (ev) => {
         try {
           const next = decodeJourney(JSON.parse((ev as MessageEvent<string>).data));
+          refused = 0;
           set((l) => ({ status: 'live', journey: next, refreshes: l.refreshes + 1, receivedAt: new Date() }));
         } catch (e) {
           s.close();
           set((l) => ({ ...l, status: 'failed', message: e instanceof Error ? e.message : String(e) }));
         }
       });
-      s.addEventListener('failed', fallBack);
+      s.addEventListener('failed', () => fallBack(false));
       s.onerror = () => {
-        if (s.readyState === CLOSED) fallBack();
+        if (s.readyState === CLOSED) fallBack(true);
         else set((l) => (l.status === 'live' ? { ...l, status: 'reconnecting' } : l));
       };
     };
     load();
     return () => {
       closed = true;
+      clearTimeout(retry);
       es?.close();
     };
   }, [key, id, direction, depth]);

@@ -7,8 +7,9 @@ import { easeIn, easeOut } from '../motion/easing';
 import { CARD, UNFOLDED } from './geometry';
 import { anchor, chooseAnchor, interpolate, type Frame, type LayoutEngine } from './layout';
 
-const UNFOLD_MS = 220;
-const FOLD_MS = 180;
+/** --sv-dur-unfold and --sv-dur-fold, which palette.test.ts holds equal. */
+export const UNFOLD_MS = 220;
+export const FOLD_MS = 180;
 
 export type Phase = 'pending' | 'tweening' | 'idle';
 
@@ -19,6 +20,11 @@ export function useLayout(journey: Journey | undefined, open: readonly string[],
   const [frame, setFrame] = useState<Frame>({});
   const [phase, setPhase] = useState<Phase>('pending');
   const shown = useRef<Frame>({});
+  // The open cards of the layout on screen. toggled names the card a
+  // person last opened or folded, and stays set afterwards, so it counts
+  // only on the run that change causes; any other run, such as a live
+  // update adding a hop, keeps the first open card still instead.
+  const shownOpen = useRef<string | undefined>(undefined);
   const structure = journey ? journey.hops.map((h) => h.id).join('|') + '#' + journey.edges.map((e) => e.id).join('|') : '';
   const openKey = open.join(',');
 
@@ -27,12 +33,14 @@ export function useLayout(journey: Journey | undefined, open: readonly string[],
     let cancelled = false;
     let raf = 0;
     const isOpen = new Set(open);
+    const toggledNow = shownOpen.current !== undefined && shownOpen.current !== openKey ? toggled : undefined;
     void engine(journey.hops.map((h) => ({ id: h.id, ...(isOpen.has(h.id) ? UNFOLDED : CARD) })), journey.edges).then((placed) => {
       if (cancelled) return;
       const prev = shown.current;
-      const a = chooseAnchor(toggled, open, journey.root, prev);
+      shownOpen.current = openKey;
+      const a = chooseAnchor(toggledNow, open, journey.root, prev);
       const target = a ? anchor(prev, placed, a) : placed;
-      const opening = toggled !== undefined && isOpen.has(toggled);
+      const opening = toggledNow !== undefined && isOpen.has(toggledNow);
       const ms = paused || Object.keys(prev).length === 0 ? 0 : opening ? UNFOLD_MS : FOLD_MS;
       if (ms === 0) {
         shown.current = target;

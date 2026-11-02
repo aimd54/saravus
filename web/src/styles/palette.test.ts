@@ -4,6 +4,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { FOLD_MS, UNFOLD_MS } from '../graph/useLayout';
 
 // The palette.
 const VALUES: Record<string, [dark: string, light: string]> = {
@@ -32,6 +33,27 @@ function files(dir: string): string[] {
     return statSync(p).isDirectory() ? files(p) : [p];
   });
 }
+
+// The motion durations, and the two
+// easing curves every transition uses.
+const MOTION: Record<string, string> = {
+  'dur-fast': '150ms', 'dur-unfold': '220ms', 'dur-fold': '180ms', 'dur-ring': '300ms', 'dur-ripple': '600ms',
+  'ease-out': 'cubic-bezier(0.2, 0, 0, 1)', 'ease-in': 'cubic-bezier(0.4, 0, 1, 1)',
+};
+
+describe('motion', () => {
+  const root = tokens.slice(tokens.indexOf(':root {'), tokens.indexOf('}', tokens.indexOf(':root {')));
+  const got = Object.fromEntries([...root.matchAll(/--sv-((?:dur|ease)-[a-z-]+):\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!.trim()]));
+
+  it('the tokens hold their values', () => {
+    expect(got).toEqual(MOTION);
+  });
+
+  it('the layout tween lasts as long as the unfold and fold tokens', () => {
+    expect(`${UNFOLD_MS}ms`).toBe(got['dur-unfold']);
+    expect(`${FOLD_MS}ms`).toBe(got['dur-fold']);
+  });
+});
 
 describe('palette', () => {
   it.each([['dark', 0], ['light', 1]] as const)('the %s theme holds its values', (theme, i) => {

@@ -15,3 +15,7 @@ const j = (states: Record<string, State | undefined>): Journey => ({
 it('names the hops whose state changed', () => {
   expect(arrivals(j({ a: 'ok', b: 'ok', c: undefined }), j({ a: 'failed', b: 'ok', c: undefined, d: 'late' }))).toEqual(['a']);
 });
+
+it('never names a hop that became another team’s box', () => {
+  expect(arrivals(j({ a: 'ok', c: 'failed' }), j({ a: 'ok', c: undefined }))).toEqual([]);
+});

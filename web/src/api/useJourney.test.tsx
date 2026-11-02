@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useJourney, type Transport } from './useJourney';
 
 const body = readFileSync(join(__dirname, '../../../internal/demo/testdata/journey.json'), 'utf8');
@@ -117,5 +117,65 @@ describe('useJourney', () => {
     expect(first.closed).toBe(true);
     expect(FakeSource.all[1]!.closed).toBe(false);
     expect(result.current.status).toBe('live');
+  });
+});
+
+describe('useJourney, when every connect is refused', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const flush = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const refuse = async () => {
+    const es = FakeSource.last!;
+    es.readyState = 2;
+    act(() => es.onerror?.());
+    await flush();
+  };
+
+  it('asks again at once, then backs off', async () => {
+    const { t, calls } = transport(200);
+    const { result } = renderHook(() => useJourney('daily-revenue-dashboard', 'upstream', 5, t));
+    await flush();
+    expect([calls.n, FakeSource.all.length]).toEqual([1, 1]);
+    await refuse();
+    expect([calls.n, FakeSource.all.length]).toEqual([2, 2]);
+    await refuse();
+    expect(calls.n).toBe(2);
+    expect(result.current.status).toBe('reconnecting');
+    expect(result.current.journey?.hops).toHaveLength(9);
+    await flush(2999);
+    expect(calls.n).toBe(2);
+    await flush(1);
+    expect([calls.n, FakeSource.all.length]).toEqual([3, 3]);
+    expect(result.current.status).toBe('reconnecting');
+    await refuse();
+    await flush(5999);
+    expect(calls.n).toBe(3);
+    await flush(1);
+    expect(calls.n).toBe(4);
+  });
+
+  it('counts again from the first event', async () => {
+    const { t, calls } = transport(200);
+    const { result } = renderHook(() => useJourney('daily-revenue-dashboard', 'upstream', 5, t));
+    await flush();
+    await refuse();
+    await refuse();
+    await flush(3000);
+    expect(calls.n).toBe(3);
+    act(() => FakeSource.last!.emit('journey', body));
+    expect(result.current.status).toBe('live');
+    await refuse();
+    expect(calls.n).toBe(4);
+  });
+
+  it('stops waiting when the view goes', async () => {
+    const { t, calls } = transport(200);
+    const { unmount } = renderHook(() => useJourney('daily-revenue-dashboard', 'upstream', 5, t));
+    await flush();
+    await refuse();
+    await refuse();
+    unmount();
+    await flush(30000);
+    expect(calls.n).toBe(2);
   });
 });
