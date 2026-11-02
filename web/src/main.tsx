@@ -3,13 +3,16 @@
 
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { App } from './App';
+import { browserEngine } from './graph/elk';
+import { applyTheme, initialTheme } from './shell/theme';
 import './styles/app.css';
-import { Mark } from './shell/Mark';
+
+applyTheme(initialTheme());
+const engine = browserEngine();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <main className="flex h-full items-center justify-center text-accent">
-      <Mark size={64} />
-    </main>
+    <App engine={engine} />
   </StrictMode>,
 );

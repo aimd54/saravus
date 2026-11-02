@@ -65,3 +65,30 @@ body {
 .sv-status-failed { color: var(--sv-failed); }
 .sv-banner { margin: 0; padding: 6px 12px; font-size: 12px; background: var(--sv-unknown-tint); color: var(--sv-text);
   border-bottom: 1px solid var(--sv-border); }
+.sv-app { display: flex; height: 100%; }
+.sv-rail { width: 52px; flex: none; background: var(--sv-rail); border-right: 1px solid var(--sv-border); display: flex;
+  flex-direction: column; align-items: center; gap: 14px; padding: 12px 0; }
+.sv-rail-mark { color: var(--sv-accent); display: flex; margin-bottom: 6px; }
+.sv-rail button { color: var(--sv-muted); display: flex; padding: 6px; border-radius: 7px; background: transparent; border: 0; cursor: pointer; }
+.sv-rail button[aria-current='page'] { color: var(--sv-accent); background: var(--sv-surface); }
+.sv-rail button:disabled { opacity: 0.35; cursor: default; }
+.sv-rail-theme { margin-top: auto; }
+.sv-main { flex: 1; min-width: 0; overflow: auto; }
+.sv-home, .sv-history { max-width: 960px; padding: 24px 32px; }
+.sv-home h1, .sv-history h1 { font-size: 20px; font-weight: 650; margin: 0 0 12px; }
+.sv-home input { width: 100%; max-width: 420px; font: inherit; color: var(--sv-text); background: var(--sv-surface);
+  border: 1px solid var(--sv-border); border-radius: 6px; padding: 6px 10px; margin-bottom: 16px; }
+.sv-home ul { list-style: none; margin: 0; padding: 0; }
+.sv-home li a { display: grid; grid-template-columns: 12px 64px 1fr 150px 130px 150px; align-items: center; gap: 8px;
+  padding: 8px 6px; border-bottom: 1px solid var(--sv-border); color: var(--sv-text); text-decoration: none; }
+.sv-home li a:hover { background: var(--sv-surface); }
+.sv-home-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-home-kind, .sv-home-team { display: inline-flex; gap: 5px; align-items: center; color: var(--sv-muted); }
+.sv-home .sv-num { color: var(--sv-muted); }
+.sv-history > a { color: var(--sv-accent); display: inline-block; margin-bottom: 16px; }
+.sv-muted-line { color: var(--sv-muted); margin: -8px 0 16px; }
+.sv-history table { border-collapse: collapse; width: 100%; }
+.sv-history th { text-align: left; font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--sv-muted); padding: 6px 8px; border-bottom: 1px solid var(--sv-border); }
+.sv-history td { padding: 6px 8px; border-bottom: 1px solid var(--sv-border); }
+.sv-history td .sv-glyph { display: inline-block; vertical-align: -1px; }

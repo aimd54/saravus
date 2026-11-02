@@ -1,0 +1,36 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { render, screen, within } from '@testing-library/react';
+import { expect, it } from 'vitest';
+import { isGlyph } from '../test/shapes';
+import { HistoryView } from './HistoryView';
+
+const body = readFileSync(join(__dirname, '../../../internal/demo/testdata/history.json'), 'utf8');
+
+it('lists every run and returns to its journey', async () => {
+  const from = '/journey/daily-revenue-dashboard?direction=upstream&depth=5&open=daily-revenue';
+  render(<HistoryView id="daily-revenue" from={from} fetcher={(async () => new Response(body)) as typeof fetch} />);
+  expect(await screen.findByRole('heading', { name: 'daily-revenue' })).toBeInTheDocument();
+  const rows = screen.getAllByRole('row');
+  expect(rows).toHaveLength(91);
+  expect(screen.getByRole('link', { name: 'Back to the journey' })).toHaveAttribute('href', from);
+
+  // The first run failed after six minutes, its reason in machine text.
+  const run = rows[1]!;
+  const cells = within(run).getAllByRole('cell');
+  expect(isGlyph(cells[1]!.querySelector('[data-glyph]'), 'failed', 11)).toBe(true);
+  expect(within(cells[1]!).getByText('failed')).toHaveClass('sv-word');
+  expect(cells[2]).toHaveTextContent(/^6 min 0 s$/);
+  expect(cells[4]).toHaveClass('sv-mono');
+  expect(cells[4]).toHaveTextContent('ExecutorLostFailure: executor 4 exited, OOMKilled (exit code 137)');
+});
+
+it('says when a hop has no runs', async () => {
+  const empty = JSON.stringify({ ...JSON.parse(body), runs: [] });
+  render(<HistoryView id="gold-revenue" from={null} fetcher={(async () => new Response(empty)) as typeof fetch} />);
+  expect(await screen.findByText(/No runs are recorded/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Back to the journey' })).toHaveAttribute('href', '/journey/gold-revenue');
+});
