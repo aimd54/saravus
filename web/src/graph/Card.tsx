@@ -147,8 +147,8 @@ function Full({ hop, now, unfolded, onHistory }: CardProps) {
         </div>
         <div className="sv-full-name">{hop.name}</div>
         <div className="sv-full-status">
-          <Glyph state={hop.state!} size={12} /><b className="sv-word">{STATE_WORD[hop.state!]}</b>
-          {d && <span>{d.status}</span>}
+          <Glyph state={hop.state!} size={12} />
+          <StatusLine state={hop.state!} status={d?.status} />
         </div>
         {d?.reason && <div className="sv-reason sv-mono">{d.reason}</div>}
         {d && d.runs.length > 0 && (
@@ -199,6 +199,22 @@ function Full({ hop, now, unfolded, onHistory }: CardProps) {
         {d?.links.map((l) => <a key={l.url} href={l.url} target="_blank" rel="noreferrer">{l.label}</a>)}
         <button type="button" onClick={(e) => { e.stopPropagation(); onHistory?.(hop.id); }}>Full history</button>
       </div>
+    </>
+  );
+}
+
+// The state said once: a status that opens with the state's word, as in
+// "Failed at 02:14", lends it that word; any other follows the word.
+function StatusLine({ state, status }: { state: State; status?: string }) {
+  const word = STATE_WORD[state];
+  const lead = status?.slice(0, word.length);
+  if (status && lead!.toLowerCase() === word && !/^\p{L}/u.test(status.slice(word.length))) {
+    return <span><b className="sv-word">{lead}</b>{status.slice(word.length)}</span>;
+  }
+  return (
+    <>
+      <b className="sv-word">{word}</b>
+      {status && <span>{status}</span>}
     </>
   );
 }

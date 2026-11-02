@@ -123,6 +123,31 @@ describe('Card', () => {
     expect(within(status).getByText(state, { selector: 'b' })).toBeInTheDocument();
   });
 
+  // The status line says the state once: a status that opens with the
+  // state's word lends it that word; any other keeps the word before it.
+  const statusLine = (state: State, status: string) => {
+    const { container } = card(hop({ state, detail: { status, runs: [], numbers: [], inputs: [], outputs: [], links: [] } }), unfolded);
+    const line = container.querySelector<HTMLElement>('.sv-full-status')!;
+    expect(isGlyph(line.querySelector('[data-glyph]'), state, 12)).toBe(true);
+    return { text: line.textContent, words: [...line.querySelectorAll('.sv-word')].map((w) => w.textContent) };
+  };
+
+  it.each([
+    ['failed', 'Failed at 02:14 · attempt 3 of 3', 'Failed'],
+    ['late', 'Late: expected by 02:30, last written yesterday at 02:10', 'Late'],
+    ['unknown', 'Unknown: the catalog did not answer', 'Unknown'],
+  ] as [State, string, string][])('lends %s its word from a status that opens with it', (state, status, word) => {
+    expect(statusLine(state, status)).toEqual({ text: status, words: [word] });
+  });
+
+  it.each([
+    ['ok', 'Succeeded at 02:09'],
+    ['failed', 'A chart query failed 12 min ago'],
+    ['late', 'Lately written by the stream'],
+  ] as [State, string][])('keeps the word %s before a status that does not open with it', (state, status) => {
+    expect(statusLine(state, status)).toEqual({ text: `${state}${status}`, words: [state] });
+  });
+
   it('marks each run that was not ok with its glyph, not its colour alone', () => {
     const runs = (['ok', 'late', 'failed', 'unknown'] as State[]).map((state) => ({ state, durationSeconds: 240 }));
     const { container } = card(hop({ detail: { status: 's', runs, numbers: [], inputs: [], outputs: [], links: [] } }), unfolded);
