@@ -1,0 +1,77 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      go-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    groups:
+      react:
+        patterns:
+          - "react"
+          - "react-dom"
+          - "@types/react"
+          - "@types/react-dom"
+      xyflow:
+        patterns:
+          - "@xyflow/*"
+      vite:
+        patterns:
+          - "vite"
+          - "@vitejs/*"
+      # The compiler and its Vite plugin are released together and have to
+      # agree.
+      tailwind:
+        patterns:
+          - "tailwindcss"
+          - "@tailwindcss/*"
+      vitest:
+        patterns:
+          - "vitest"
+          - "@vitest/*"
+      eslint:
+        patterns:
+          - "eslint"
+          - "@eslint/*"
+          - "eslint-plugin-*"
+          - "typescript-eslint"
+      fontsource:
+        patterns:
+          - "@fontsource*"
+      playwright:
+        patterns:
+          - "@playwright/*"
+    # The end-to-end suite runs in the Playwright image of the same version
+    # (ci.yml and the Makefile), so a minor or major bump has to move the
+    # image and re-approve the screenshots by hand.
+    ignore:
+      - dependency-name: "@playwright/test"
+        update-types:
+          - "version-update:semver-minor"
+          - "version-update:semver-major"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      # init, autobuild and analyze share one pinned commit and have to agree
+      # on it: a change that moves one of them alone leaves the job failing
+      # with a configuration error, so the update is only mergeable as a set.
+      # upload-sarif belongs here too, though it runs in its own workflow and
+      # would pass on its own.
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"
