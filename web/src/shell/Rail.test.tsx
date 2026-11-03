@@ -8,6 +8,8 @@ import { Rail } from './Rail';
 
 afterEach(() => {
   sessionStorage.clear();
+  localStorage.clear();
+  delete document.documentElement.dataset.theme;
   history.replaceState(null, '', '/');
 });
 
@@ -34,4 +36,15 @@ it('returns to the last journey from another page', async () => {
 it('has no journey to return to before one is opened', () => {
   render(<Rail route={{ name: 'home' }} />);
   expect(current()).toBeDisabled();
+});
+
+it('switches the theme and keeps the choice', async () => {
+  render(<Rail route={{ name: 'home' }} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Light theme' }));
+  expect(document.documentElement.dataset.theme).toBe('light');
+  expect(localStorage.getItem('saravus.theme')).toBe('light');
+  await userEvent.click(screen.getByRole('button', { name: 'Dark theme' }));
+  expect(document.documentElement.dataset.theme).toBe('dark');
+  expect(localStorage.getItem('saravus.theme')).toBe('dark');
+  expect(screen.getByRole('button', { name: 'Light theme' })).toBeInTheDocument();
 });
