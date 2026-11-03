@@ -41,10 +41,10 @@ const RETRY_MAX_MS = 30000;
  *  stream that ends for good, by a failed event or a refused connection,
  *  falls back to a plain request for the same journey: that either starts
  *  the stream again or reports why it cannot. After a refused connection
- *  a request that gets no answer or a server error counts as another
- *  refusal, so a server that answers neither, such as one behind a proxy
- *  while it restarts, keeps its journey on screen and is asked again
- *  later. State is keyed by the request, so a new request reads "loading"
+ *  a request that gets no answer, a cut-off answer or a server error
+ *  counts as another refusal, so a server that answers neither, such as
+ *  one behind a proxy while it restarts, keeps its journey on screen and
+ *  is asked again later. State is keyed by the request, so a new request reads "loading"
  *  without a reset inside the effect. */
 export function useJourney(id: string, direction: Direction, depth: number, transport: Transport = browser): Live {
   const key = `${id}|${direction}|${depth}`;
@@ -61,9 +61,10 @@ export function useJourney(id: string, direction: Direction, depth: number, tran
     const load = () => {
       void fetchJSON(path + q, decodeJourney, t.current.fetch).then((r) => {
         if (closed) return;
-        // While the stream is refused, a request that gets no answer or a
-        // server error is one more refusal: the journey stays on screen and
-        // the backoff goes on. An answer the decoder refuses is reported.
+        // While the stream is refused, a request that gets no answer, a
+        // cut-off answer or a server error is one more refusal: the journey
+        // stays on screen and the backoff goes on. An answer the decoder
+        // refuses is reported.
         if (r.status === 'failed' && r.cause !== 'decode' && refused > 0) {
           backOff();
           return;
