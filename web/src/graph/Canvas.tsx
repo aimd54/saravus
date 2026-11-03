@@ -3,7 +3,7 @@
 
 import { Background, BackgroundVariant, ReactFlow, useReactFlow } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { Journey } from '../api/types';
 import { useMotion } from '../motion/Motion';
 import { useArrivals } from './arrivals';
@@ -12,11 +12,10 @@ import { FlowEdge, type FlowEdgeType } from './Edge';
 import { UNFOLDED } from './geometry';
 import { HopNode, type HopNodeType } from './HopNode';
 import type { LayoutEngine } from './layout';
-import { inView, panToShow } from './pan';
 import { useLayout } from './useLayout';
+import { useRootInView } from './useRootInView';
 
 const nodeTypes = { hop: HopNode };
-const sizeOf = (el: HTMLElement | null) => ({ width: el?.clientWidth ?? 0, height: el?.clientHeight ?? 0 });
 const edgeTypes = { flow: FlowEdge };
 
 export interface CanvasProps {
@@ -49,24 +48,8 @@ export function Canvas(p: CanvasProps) {
     document.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(id)}"]`)?.focus();
   };
 
-  // A card a person has just opened, and whether the journey's root was in
-  // view when they did. Unfolding moves the cards past the open one, and
-  // can push the root, the thing the journey was opened for, off the
-  // canvas; once the new layout is on screen the view pans back to it.
   const wrap = useRef<HTMLDivElement>(null);
-  const opened = useRef<{ id: string; rootInView: boolean } | undefined>(undefined);
-  useEffect(() => {
-    const o = opened.current;
-    const card = o && frame[o.id];
-    // Wait for the frame that has the card unfolded, after any tween.
-    if (!o || phase !== 'idle' || !card || card.width !== UNFOLDED.width) return;
-    opened.current = undefined;
-    const root = frame[journey.root];
-    if (!o.rootInView || !root) return;
-    const view = flow.getViewport();
-    if (inView(root, view, sizeOf(wrap.current))) return;
-    void flow.setViewport(panToShow(root, card, view, sizeOf(wrap.current)), { duration: paused ? 0 : 300 });
-  }, [frame, phase, journey.root, flow, paused]);
+  const opening = useRootInView(frame, phase, journey.root, flow, paused, wrap);
 
   const open = useMemo(() => new Set(p.open), [p.open]);
   // The cards unfolded in the frame on screen, for a test to wait on: the
@@ -91,8 +74,7 @@ export function Canvas(p: CanvasProps) {
     const id = el.closest('.react-flow__node')?.getAttribute('data-id');
     const hop = journey.hops.find((h) => h.id === id);
     if (!hop || hop.role === 'collapsed') return;
-    const root = frame[journey.root];
-    opened.current = open.has(hop.id) ? undefined : { id: hop.id, rootInView: !!root && inView(root, flow.getViewport(), sizeOf(wrap.current)) };
+    opening(open.has(hop.id) ? undefined : hop.id);
     p.onToggle(hop.id);
   };
 

@@ -17,6 +17,16 @@ async function settled(page: Page, open = '') {
   await page.evaluate(() => document.fonts.ready);
 }
 
+async function whollyInView(page: Page, ...ids: string[]) {
+  const view = (await page.getByTestId('canvas').boundingBox())!;
+  for (const id of ids) {
+    await expect.poll(async () => {
+      const b = (await page.locator(`[data-hop="${id}"]`).boundingBox())!;
+      return b.x >= view.x && b.x + b.width <= view.x + view.width && b.y >= view.y && b.y + b.height <= view.y + view.height;
+    }, { message: `${id} wholly in view` }).toBe(true);
+  }
+}
+
 for (const theme of ['dark', 'light'] as const) {
   test(`the incident in the ${theme} theme`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -30,13 +40,7 @@ for (const theme of ['dark', 'light'] as const) {
     await settled(page, 'daily-revenue');
     // Unfolding moves the cards past the job right; the view pans so that
     // the journey's root, the dashboard, stays wholly in view with the job.
-    const view = (await page.getByTestId('canvas').boundingBox())!;
-    for (const id of ['daily-revenue', 'daily-revenue-dashboard']) {
-      await expect.poll(async () => {
-        const b = (await page.locator(`[data-hop="${id}"]`).boundingBox())!;
-        return b.x >= view.x && b.x + b.width <= view.x + view.width && b.y >= view.y && b.y + b.height <= view.y + view.height;
-      }, { message: `${id} wholly in view` }).toBe(true);
-    }
+    await whollyInView(page, 'daily-revenue', 'daily-revenue-dashboard');
     // The unfolded job fits its card: its middle does not scroll, so it
     // leaves the wheel to the canvas and stays out of the Tab order, and
     // its links lie inside the card. jsdom lays nothing out, so this is
@@ -57,6 +61,15 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(page).toHaveScreenshot(`incident-unfolded-${theme}.png`, { mask });
   });
 }
+
+test('a click unfold keeps the root in view with motion on', async ({ page }) => {
+  await page.goto(INCIDENT);
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'on');
+  await settled(page);
+  await page.locator('[data-hop="daily-revenue"] .sv-name').click();
+  await settled(page, 'daily-revenue');
+  await whollyInView(page, 'daily-revenue', 'daily-revenue-dashboard');
+});
 
 test('unfold and fold with the keyboard', async ({ page }) => {
   await page.goto(INCIDENT);
