@@ -20,7 +20,14 @@ Prometheus-compatible query API.
 
 ## Status
 
-Under construction. There is no release yet.
+Under construction. There is no release yet. The interface runs over
+scripted journeys without a cluster:
+
+    make build
+    ./bin/saravus demo
+
+then open <http://127.0.0.1:8080>. See
+[docs/architecture.md](docs/architecture.md) for how it fits together.
 
 ## About
 

@@ -9,11 +9,31 @@
 - Linear history: rebase, never merge.
 - `make check` passes on every commit.
 
+## Layout
+
+- `cmd/saravus`: the binary.
+- `internal/`: the Go packages, one concern each.
+- `web/`: the interface (React, TypeScript, Vite), embedded into the
+  binary by `web/embed.go`.
+- `docs/adr/`: decision records; `docs/architecture.md`: how the parts
+  fit together.
+
+## Building and testing
+
+- `make check` runs every gate: formatting, vet, lint, tidiness, the
+  attribution file, Go tests, the interface's lint, type check, tests
+  and build, and the Markdown lint.
+- `make build` builds the interface, then the binary into `bin/`.
+- `make e2e-web` runs the Playwright suite in its pinned container
+  image, which is also what CI runs, so screenshots match.
+
 ## Tests
 
 - Assert the state that must be present, never only the absence of an
   error.
 - See every new test fail once before trusting it.
+- Screenshots are approved images: update them with
+  `make e2e-web E2E_ARGS=--update-snapshots` and review the diff.
 
 ## Source headers
 
