@@ -59,6 +59,22 @@ function leftMiddle(container: HTMLElement, id: string) {
   return { x: Number(m![1]), y: Number(m![2]) + height / 2, height };
 }
 
+const entry = (container: HTMLElement, id: string) =>
+  container.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"] .react-flow__handle.target`)!;
+
+describe('where an edge enters a job', () => {
+  it('in the notch of a compact job', async () => {
+    const { container } = draw();
+    await settled('daily-revenue');
+    expect(entry(container, 'daily-revenue').style.left).toBe('9px');
+  });
+  it('on the straight side of an unfolded job', async () => {
+    const { container } = draw({ open: ['daily-revenue'] });
+    await settled('daily-revenue');
+    expect(entry(container, 'daily-revenue').style.left).toBe('0px');
+  });
+});
+
 // The failed job's inputs share a layer, sales-events-raw above
 // ingest-orders. A live update adds a source to the job, which ELK's model
 // order puts between the two, so the update changes their offset and only

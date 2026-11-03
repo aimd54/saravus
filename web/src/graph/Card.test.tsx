@@ -53,6 +53,13 @@ describe('Card', () => {
     else expect(container.querySelector('.sv-deco')).toBeNull();
   });
 
+  it('draws an unfolded job with straight sides, its at-risk ring too', () => {
+    const { container } = card(hop({ role: 'job', kind: 'batch', atRisk: { cause: 'x' } }), unfolded);
+    const { width: w, height: h } = UNFOLDED;
+    expect(container.querySelector('.sv-body')).toHaveAttribute('d', `M0,0 H${w} V192 L${w},224 L${w},256 V${h} H0 V256 L0,224 L0,192 Z`);
+    expect(container.querySelector('.sv-ring')).toHaveAttribute('d', `M-4,-4 H${w + 4} V192 L${w + 4},224 L${w + 4},256 V${h + 4} H-4 V256 L-4,224 L-4,192 Z`);
+  });
+
   it('shows another team’s box as its team only', () => {
     const { container } = card({ id: 'team-ingest', role: 'collapsed', kind: 'team', kindLabel: 'OTHER TEAM', name: 'team-ingest', team: 'team-ingest', evidence: [], state: 'failed' });
     expect(screen.getByText('team-ingest')).toBeInTheDocument();

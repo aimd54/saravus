@@ -4,6 +4,7 @@
 import { Handle, Position, useStore, type Node, type NodeProps } from '@xyflow/react';
 import type { Hop } from '../api/types';
 import { Card, type Ripple } from './Card';
+import { entryInset, flatness } from './geometry';
 
 export interface HopData extends Record<string, unknown> {
   hop: Hop;
@@ -28,7 +29,7 @@ export function HopNode({ data }: NodeProps<HopNodeType>) {
   return (
     <>
       <Handle type="target" position={Position.Left} className="sv-handle" isConnectable={false}
-        style={data.hop.role === 'job' ? { left: 9 } : undefined} />
+        style={{ left: entryInset(data.hop.role, flatness(data.height)) }} />
       <Card hop={data.hop} now={data.now} zoom={zoom} unfolded={data.unfolded} width={data.width} height={data.height}
         ripple={data.ripple} onSelectCause={data.onSelectCause} onExpand={data.onExpand} onHistory={data.onHistory} />
       <Handle type="source" position={Position.Right} className="sv-handle" isConnectable={false} />

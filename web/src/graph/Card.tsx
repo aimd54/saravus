@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 
 import type { Hop, State } from '../api/types';
 import { ago, figureText } from '../time';
 import { useNameFit } from './fit';
-import { foldCorner, padding, rrect, silhouette } from './geometry';
+import { flatness, foldCorner, padding, rrect, silhouette } from './geometry';
 import { Glyph, STATE_WORD } from './Glyph';
 import { KindIcon } from './KindIcon';
 
@@ -42,6 +42,7 @@ export function Card(p: CardProps) {
   const state = collapsed ? undefined : hop.state;
   const fit = useNameFit();
   const pad = padding(hop.role);
+  const flat = flatness(h);
   const label = collapsed
     ? `${hop.team}, another team's part`
     : `${hop.kindLabel.toLowerCase()} ${hop.name}, ${state}${hop.atRisk ? ', at risk' : ''}`;
@@ -53,11 +54,11 @@ export function Card(p: CardProps) {
       aria-expanded={collapsed ? undefined : p.unfolded} data-hop={hop.id}>
       <svg className="sv-sil" width={w + 32} height={h + 32} viewBox={`-16 -16 ${w + 32} ${h + 32}`} aria-hidden="true">
         {p.ripple && state && (
-          <path key={p.ripple.key} className={`sv-ripple sv-ripple-${p.ripple.state}`} d={silhouette(hop.role, 0, 0, w, h)}
+          <path key={p.ripple.key} className={`sv-ripple sv-ripple-${p.ripple.state}`} d={silhouette(hop.role, 0, 0, w, h, flat)}
             style={{ '--sx': (w + 24) / w, '--sy': (h + 24) / h } as CSSProperties} />
         )}
-        {hop.atRisk && !collapsed && <path className="sv-ring" d={silhouette(hop.role, -4, -4, w + 8, h + 8)} />}
-        <path className="sv-body" d={silhouette(hop.role, 0, 0, w, h)} />
+        {hop.atRisk && !collapsed && <path className="sv-ring" d={silhouette(hop.role, -4, -4, w + 8, h + 8, flat)} />}
+        <path className="sv-body" d={silhouette(hop.role, 0, 0, w, h, flat)} />
         {hop.role === 'dashboard' && <path className="sv-deco" d={foldCorner(w)} />}
         {collapsed && <path className="sv-hatch" d={rrect(3, 3, w - 6, h - 6, 1)} />}
       </svg>

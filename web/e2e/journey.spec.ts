@@ -71,6 +71,26 @@ test('a click unfold keeps the root in view with motion on', async ({ page }) =>
   await whollyInView(page, 'daily-revenue', 'daily-revenue-dashboard');
 });
 
+test('an edge enters a job in its notch, on its straight side when unfolded', async ({ page }) => {
+  await page.goto(INCIDENT);
+  await settled(page);
+  // How far inside the job's left side the edge ends, in the flow's pixels.
+  // The handle is one pixel wide, centred on the entry, and React Flow ends
+  // the edge at the handle's left: half a pixel short of the entry.
+  const inset = async () => {
+    const node = await page.locator('.react-flow__node[data-id="daily-revenue"]').evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).e);
+    const d = await page.locator('.react-flow__edge[data-id="sales-events-raw>daily-revenue"] .sv-edge-line').getAttribute('d');
+    return Math.round((Number(d!.trim().split(/[\s,]+/).at(-2)) - node) * 10) / 10;
+  };
+  await expect.poll(inset).toBe(8.5);
+  await page.locator('[data-hop="daily-revenue"] .sv-name').click();
+  await settled(page, 'daily-revenue');
+  await expect.poll(inset).toBe(-0.5);
+  await page.keyboard.press('Escape');
+  await settled(page);
+  await expect.poll(inset).toBe(8.5);
+});
+
 test('unfold and fold with the keyboard', async ({ page }) => {
   await page.goto(INCIDENT);
   await settled(page);

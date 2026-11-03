@@ -14,24 +14,38 @@ export const rrect = (x: number, y: number, w: number, h: number, r: number) =>
   `A${r},${r} 0 0 1 ${x + w - r},${y + h} H${x + r} A${r},${r} 0 0 1 ${x},${y + h - r} ` +
   `V${y + r} A${r},${r} 0 0 1 ${x + r},${y} Z`;
 
+const NOTCH = 9;
+const POINT = 12;
+
+/** How far a card of this height has unfolded: 0 compact, 1 unfolded. It
+ *  flattens a job's notch and point through the tween. */
+export const flatness = (height: number) =>
+  Math.min(1, Math.max(0, (height - CARD.height) / (UNFOLDED.height - CARD.height)));
+
 /** The notch and the point span the middle 64 pixels, where edges attach,
- *  so a compact card is exactly a chevron and an unfolded one stays a
- *  straight card with a small point. */
-export function chevron(x: number, y: number, w: number, h: number) {
+ *  so a compact card is exactly a chevron. They shrink as the card unfolds
+ *  and an unfolded card has straight sides: on a tall side they would read
+ *  as a dent and a bump. */
+export function chevron(x: number, y: number, w: number, h: number, flat = 0) {
   const c = y + h / 2;
   const s = Math.min(h / 2, 32);
   const a = c - s;
   const b = c + s;
-  return `M${x},${y} H${x + w - 12} V${a} L${x + w},${c} L${x + w - 12},${b} V${y + h} H${x} V${b} L${x + 9},${c} L${x},${a} Z`;
+  const shoulder = x + w - POINT * (1 - flat);
+  return `M${x},${y} H${shoulder} V${a} L${x + w},${c} L${shoulder},${b} V${y + h} H${x} V${b} L${x + NOTCH * (1 - flat)},${c} L${x},${a} Z`;
 }
+
+/** How far inside the card's left side an edge ends: at the deepest point
+ *  of a job's notch, else on the side. */
+export const entryInset = (role: Role, flat: number) => (role === 'job' ? NOTCH * (1 - flat) : 0);
 
 /** A page with its top-right corner folded. */
 export const dogear = (x: number, y: number, w: number, h: number) =>
   `M${x + 7},${y} H${x + w - 13} L${x + w},${y + 13} V${y + h - 7} A7,7 0 0 1 ${x + w - 7},${y + h} ` +
   `H${x + 7} A7,7 0 0 1 ${x},${y + h - 7} V${y + 7} A7,7 0 0 1 ${x + 7},${y} Z`;
 
-export function silhouette(role: Role, x: number, y: number, w: number, h: number) {
-  if (role === 'job') return chevron(x, y, w, h);
+export function silhouette(role: Role, x: number, y: number, w: number, h: number, flat = 0) {
+  if (role === 'job') return chevron(x, y, w, h, flat);
   if (role === 'dashboard') return dogear(x, y, w, h);
   return rrect(x, y, w, h, role === 'collapsed' ? 2 : 9);
 }

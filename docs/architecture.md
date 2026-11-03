@@ -136,7 +136,9 @@ A card is 148 by 64 pixels and unfolds in place to 420 by 448. Its
 silhouette is an SVG path chosen by role, so outlines follow the shape: a
 rounded rectangle for a dataset, a chevron for a job, a page with a folded
 corner for a dashboard, and a hatched box naming the team for another
-team's part. A long name is shortened in the middle, since an identifier's
+team's part. A job's notch and point flatten as it unfolds, since on a tall
+side they would read as a dent and a bump, so an edge enters an unfolded job
+on its straight side. A long name is shortened in the middle, since an identifier's
 ends tell similar names apart, and the full name stays in its title.
 
 State never rests on colour alone:
