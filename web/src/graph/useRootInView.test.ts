@@ -65,6 +65,17 @@ describe('useRootInView', () => {
     expect(flow.setViewport.mock.calls).toEqual([[{ x: -284, y: 0, zoom: 1 }, { duration: 0 }]]);
   });
 
+  it('leaves the view alone when the root stays in view', () => {
+    // The root sits left of the job, which unfolds past the canvas's
+    // bottom edge; nothing pans for the card alone.
+    const { flow, result, rerender } = setup();
+    const frame = (job: Box): Frame => ({ job, root: at(100, 100, CARD) });
+    rerender({ frame: frame(at(300, 300, CARD)), phase: 'idle', paused: true });
+    result.current('job');
+    rerender({ frame: frame(at(300, 300, UNFOLDED)), phase: 'idle', paused: true });
+    expect(flow.setViewport).not.toHaveBeenCalled();
+  });
+
   it('leaves the view alone when the root was already out of view', () => {
     // The root starts at screen x 0, inside the margin's edge, and ends past
     // the canvas's right edge.
