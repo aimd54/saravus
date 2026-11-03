@@ -22,6 +22,8 @@ describe('fetchJSON', () => {
   it('says why a request failed', async () => {
     const down = (async () => { throw new TypeError('Failed to fetch'); }) as typeof fetch;
     expect(await fetchJSON('/x', decode, down)).toEqual({ status: 'failed', cause: 'network', message: 'Failed to fetch' });
+    const cut = (async () => new Response(new ReadableStream({ start: (c) => c.error(new TypeError('network error')) }), { status: 200 })) as typeof fetch;
+    expect(await fetchJSON('/x', decode, cut)).toEqual({ status: 'failed', cause: 'network', message: 'network error' });
     expect(await fetchJSON('/x', decode, answer('{}', 502))).toEqual({ status: 'failed', cause: 'server', message: 'the server answered 502' });
     expect(await fetchJSON('/x', decode, answer('{"other":1}', 200))).toEqual({ status: 'failed', cause: 'decode', message: 'no root' });
     expect(await fetchJSON('/x', decode, answer('<html>', 200))).toMatchObject({ status: 'failed', cause: 'decode' });

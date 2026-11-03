@@ -201,8 +201,9 @@ describe('useJourney, when every connect is refused', () => {
   });
 
   // The fetch answers each call with the next reply; the last one repeats.
-  // A reply is a status, a 200 with that body, a thrown error, or never.
-  type Reply = number | { body: string } | 'down' | 'never';
+  // A reply is a status, a 200 with that body, a thrown error, a 200 whose
+  // body is cut off, or never.
+  type Reply = number | { body: string } | 'down' | 'cut' | 'never';
   const replies = (...rs: Reply[]) => {
     const calls = { n: 0 };
     const t: Transport = {
@@ -211,6 +212,7 @@ describe('useJourney, when every connect is refused', () => {
         calls.n++;
         if (r === 'down') throw new TypeError('Failed to fetch');
         if (r === 'never') return new Promise<Response>(() => {});
+        if (r === 'cut') return new Response(new ReadableStream({ start: (c) => c.error(new TypeError('network error')) }), { status: 200 });
         if (typeof r === 'number') return new Response(r === 200 ? body : '{"error":"boom"}', { status: r });
         return new Response(r.body, { status: 200 });
       }) as typeof fetch,
@@ -230,8 +232,8 @@ describe('useJourney, when every connect is refused', () => {
     expect(result.current.journey?.hops).toHaveLength(9);
   });
 
-  it('backs off when the plain request gets no answer, and reports one it cannot read', async () => {
-    const { t, calls } = replies(200, 'down', { body: '{"root":"x"}' });
+  it('backs off when the plain request gets no answer or a cut one, and reports one it cannot read', async () => {
+    const { t, calls } = replies(200, 'down', 'cut', { body: '{"root":"x"}' });
     const { result } = renderHook(() => useJourney('daily-revenue-dashboard', 'upstream', 5, t));
     await flush();
     await refuse();
@@ -239,10 +241,14 @@ describe('useJourney, when every connect is refused', () => {
     expect(result.current.status).toBe('reconnecting');
     await flush(3000);
     expect(calls.n).toBe(3);
+    expect(result.current.status).toBe('reconnecting');
+    expect(result.current.journey?.hops).toHaveLength(9);
+    await flush(6000);
+    expect(calls.n).toBe(4);
     expect(result.current.status).toBe('failed');
     expect(result.current.message).toContain('missing direction');
     await flush(120000);
-    expect(calls.n).toBe(3);
+    expect(calls.n).toBe(4);
   });
 
   it('reports the answer after a failed event, even once the stream was refused', async () => {
@@ -251,6 +257,8 @@ describe('useJourney, when every connect is refused', () => {
     await flush();
     await refuse();
     expect([calls.n, FakeSource.all.length]).toEqual([2, 2]);
+    // As the server does: the journey on connect, then the failed event.
+    act(() => FakeSource.last!.emit('journey', body));
     act(() => FakeSource.last!.emit('failed', failedEvent));
     await flush();
     expect(calls.n).toBe(3);

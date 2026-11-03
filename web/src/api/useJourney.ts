@@ -77,17 +77,15 @@ export function useJourney(id: string, direction: Direction, depth: number, tran
       });
     };
     // The stream has ended for good: the server said why in a failed
-    // event, or refused the connect. A plain request gives the answer; after
-    // a failed event it is reported as it comes, whatever went before.
+    // event, or refused the connect. A plain request gives the answer. The
+    // server sends the journey on connect before any failed event, and
+    // that event starts the count again, so a failed event's request is
+    // reported as it comes.
     const fallBack = (refusedConnect: boolean) => {
       es?.close();
       es = undefined;
-      if (refusedConnect) {
-        backOff();
-        return;
-      }
-      refused = 0;
-      load();
+      if (refusedConnect) backOff();
+      else load();
     };
     const backOff = () => {
       const wait = refused === 0 ? 0 : Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** (refused - 1));
