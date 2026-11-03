@@ -95,16 +95,28 @@ describe('useJourney', () => {
     expect(calls.n).toBe(2);
   });
 
-  it('falls back when the server refuses the stream', async () => {
-    const { t } = transport(200, 500);
+  it('falls back when the server refuses the stream, keeping the journey when that fails too', async () => {
+    const { t, calls } = transport(200, 500);
     const { result } = renderHook(() => useJourney('daily-revenue-dashboard', 'upstream', 5, t));
     await waitFor(() => expect(result.current.status).toBe('live'));
     const es = FakeSource.last!;
     es.readyState = 2;
     act(() => es.onerror?.());
-    await waitFor(() => expect(result.current.status).toBe('failed'));
-    expect(result.current.message).toBe('the server answered 500');
+    await waitFor(() => expect(calls.n).toBe(2));
+    await waitFor(() => expect(result.current.status).toBe('reconnecting'));
+    expect(result.current.journey?.hops).toHaveLength(9);
+    expect(result.current.message).toBeUndefined();
     expect(es.closed).toBe(true);
+  });
+
+  it('reports a hop gone missing while the stream was refused', async () => {
+    const { t } = transport(200, 404);
+    const { result } = renderHook(() => useJourney('daily-revenue-dashboard', 'upstream', 5, t));
+    await waitFor(() => expect(result.current.status).toBe('live'));
+    const es = FakeSource.last!;
+    es.readyState = 2;
+    act(() => es.onerror?.());
+    await waitFor(() => expect(result.current.status).toBe('missing'));
   });
 
   it('starts again when the fallback finds the journey', async () => {
@@ -160,6 +172,32 @@ describe('useJourney, when every connect is refused', () => {
       await flush(1);
       expect(calls.n, `after ${wait} ms`).toBe(n);
     }
+  });
+
+  it('keeps backing off while the plain request fails as well', async () => {
+    // A proxy in front of a restarting server: the stream is refused and
+    // the plain request answers 502, then the server is back.
+    const { t, calls } = transport(200, 502, 502, 502, 200);
+    const { result } = renderHook(() => useJourney('daily-revenue-dashboard', 'upstream', 5, t));
+    await flush();
+    await refuse();
+    expect(calls.n).toBe(2);
+    expect(result.current.status).toBe('reconnecting');
+    expect(result.current.journey?.hops).toHaveLength(9);
+    for (const [wait, n] of [[3000, 3], [6000, 4]] as const) {
+      await flush(wait - 1);
+      expect(calls.n, `before ${wait} ms`).toBe(n - 1);
+      await flush(1);
+      expect(calls.n, `after ${wait} ms`).toBe(n);
+      expect(result.current.status).toBe('reconnecting');
+      expect(result.current.journey?.hops).toHaveLength(9);
+    }
+    await flush(12000);
+    expect(calls.n).toBe(5);
+    expect(FakeSource.all).toHaveLength(2);
+    expect(FakeSource.last!.closed).toBe(false);
+    act(() => FakeSource.last!.emit('journey', body));
+    expect(result.current.status).toBe('live');
   });
 
   it('counts again from the first event', async () => {
