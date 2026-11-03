@@ -5,9 +5,13 @@ import { expect, test, type Page } from '@playwright/test';
 
 const INCIDENT = '/journey/daily-revenue-dashboard?direction=upstream&depth=5';
 
-async function settled(page: Page) {
+// The layout for the open cards is on screen and still. After a toggle
+// the old frame stays drawn, idle, while the new layout runs, so the open
+// cards it shows are waited for too.
+async function settled(page: Page, open = '') {
   const canvas = page.getByTestId('canvas');
   await expect(canvas).toHaveAttribute('data-layout', 'done');
+  await expect(canvas).toHaveAttribute('data-open', open);
   await expect(canvas).toHaveAttribute('data-tween', 'idle');
   await expect(page.locator('[data-hop]')).toHaveCount(9);
   await page.evaluate(() => document.fonts.ready);
@@ -23,7 +27,16 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(page).toHaveScreenshot(`incident-${theme}.png`, { mask });
     await page.locator('[data-hop="daily-revenue"] .sv-name').click();
     await expect(page.locator('[data-hop="daily-revenue"]')).toHaveAttribute('aria-expanded', 'true');
-    await settled(page);
+    await settled(page, 'daily-revenue');
+    // Unfolding moves the cards past the job right; the view pans so that
+    // the journey's root, the dashboard, stays wholly in view with the job.
+    const view = (await page.getByTestId('canvas').boundingBox())!;
+    for (const id of ['daily-revenue', 'daily-revenue-dashboard']) {
+      await expect.poll(async () => {
+        const b = (await page.locator(`[data-hop="${id}"]`).boundingBox())!;
+        return b.x >= view.x && b.x + b.width <= view.x + view.width && b.y >= view.y && b.y + b.height <= view.y + view.height;
+      }, { message: `${id} wholly in view` }).toBe(true);
+    }
     // The unfolded job fits its card: its middle does not scroll, so it
     // leaves the wheel to the canvas and stays out of the Tab order, and
     // its links lie inside the card. jsdom lays nothing out, so this is
@@ -65,7 +78,7 @@ test('the at-risk tab moves to the cause', async ({ page }) => {
 
 test('full history returns to the journey as it was', async ({ page }) => {
   await page.goto(`${INCIDENT}&open=daily-revenue`);
-  await settled(page);
+  await settled(page, 'daily-revenue');
   await page.locator('[data-hop="daily-revenue"]').getByRole('button', { name: 'Full history' }).click();
   await expect(page.getByRole('heading', { name: 'daily-revenue' })).toBeVisible();
   await expect(page.getByRole('row')).toHaveCount(91);
