@@ -26,7 +26,9 @@ export default defineConfig({
     timezoneId: 'UTC',
     trace: 'retain-on-failure',
   },
-  expect: { toHaveScreenshot: { maxDiffPixels: 0 } },
+  // threshold 0: Playwright's default lets each pixel drift by 0.2 in YIQ,
+  // which hides a state's tint and the grid.
+  expect: { toHaveScreenshot: { maxDiffPixels: 0, threshold: 0 } },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } }],
   webServer: [
     demo(8099, '--step 1 --advance=false --refresh 1h'),

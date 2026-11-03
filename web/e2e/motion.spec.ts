@@ -8,20 +8,53 @@ test('the motion button stops and restarts movement', async ({ page }) => {
   await page.goto('/journey/daily-revenue-dashboard?direction=upstream&depth=5');
   await expect(page.getByTestId('canvas')).toHaveAttribute('data-tween', 'idle');
   const canvas = page.locator('.react-flow');
+  const html = page.locator('html');
   const motion = page.getByRole('button', { name: 'motion' });
   await expect(motion).toHaveAttribute('aria-pressed', 'true');
+  await expect(html).toHaveAttribute('data-motion', 'on');
+  // The droplets' own animation, read from the first flowing edge.
+  const drip = () => page.locator('.sv-drops').first().evaluate((el) => {
+    const a = el.getAnimations()[0];
+    return { state: a?.playState, time: Number(a?.currentTime ?? NaN) };
+  });
+  // The widest flowing edge, clipped inside its ends so that no card or
+  // arrowhead is in the shot: those redraw a little after a click.
+  await expect(page.locator('.react-flow__edge .sv-drops').first()).toBeAttached();
+  const line = await page.evaluate(() => {
+    let best: { x: number; y: number; width: number; height: number } | undefined;
+    for (const e of document.querySelectorAll('.react-flow__edge')) {
+      if (!e.querySelector('.sv-drops')) continue;
+      const b = e.querySelector('.sv-edge-line')!.getBoundingClientRect();
+      if (!best || b.width > best.width) best = { x: b.x, y: b.y, width: b.width, height: b.height };
+    }
+    return best!;
+  });
+  const drops = () => page.screenshot({ clip: { x: line.x + 12, y: line.y - 4, width: line.width - 24, height: line.height + 8 } });
 
   await motion.click();
   await expect(motion).toHaveAttribute('aria-pressed', 'false');
+  await expect(html).toHaveAttribute('data-motion', 'paused');
   const a = await canvas.screenshot();
+  const p1 = await drip();
   await page.waitForTimeout(1000);
   const b = await canvas.screenshot();
+  const p2 = await drip();
   expect(a.equals(b), 'paused, the canvas moved').toBe(true);
+  expect(p1.state).toBe('paused');
+  expect(p2.time).toBe(p1.time);
 
   await motion.click();
-  const c = await canvas.screenshot();
+  await expect(motion).toHaveAttribute('aria-pressed', 'true');
+  await expect(html).toHaveAttribute('data-motion', 'on');
+  // The droplets move 36 pixels a second, 26 apart: a second shifts them
+  // by 10.
+  const c = await drops();
+  const r1 = await drip();
   await page.waitForTimeout(1000);
-  const d = await canvas.screenshot();
+  const d = await drops();
+  const r2 = await drip();
+  expect(r1.state).toBe('running');
+  expect(r2.time, 'resumed, the droplets stood still').toBeGreaterThan(r1.time);
   expect(c.equals(d), 'resumed, the droplets did not move').toBe(false);
 });
 

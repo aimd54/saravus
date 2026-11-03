@@ -78,6 +78,15 @@ test('full history returns to the journey as it was', async ({ page }) => {
   expect(glyph.y).toBeLessThan(word.y + word.height);
   expect(glyph.y + glyph.height).toBeGreaterThan(word.y);
   await page.getByRole('link', { name: 'Back to the journey' }).click();
-  await expect(page).toHaveURL(/open=daily-revenue/);
+  // The whole address: direction and depth come back with the open card.
+  await expect.poll(() => { const u = new URL(page.url()); return u.pathname + u.search; }).toBe(`${INCIDENT}&open=daily-revenue`);
   await expect(page.locator('[data-hop="daily-revenue"]')).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('search in the rail opens the list with the box focused', async ({ page }) => {
+  await page.goto(INCIDENT);
+  await settled(page);
+  await page.getByRole('navigation', { name: 'saravus' }).getByRole('button', { name: 'Search' }).click();
+  await expect.poll(() => { const u = new URL(page.url()); return u.pathname + u.search; }).toBe('/?search=1');
+  await expect(page.getByRole('searchbox', { name: 'Search journeys' })).toBeFocused();
 });

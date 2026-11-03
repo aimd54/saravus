@@ -63,6 +63,30 @@ test('a lost connection keeps the journey and says when it was observed', async 
   }
 });
 
+test('a refused stream backs off and keeps the journey', async ({ page }) => {
+  // A proxy in front of a restarting server: it refuses the stream, which
+  // the browser does not retry, and answers the plain request with 502.
+  let down = true;
+  let plain = 0;
+  await page.route(/\/api\/v1\/journeys\/[^/?]+\/live\?/, (r) => (down ? r.fulfill({ status: 503, body: 'unavailable' }) : r.continue()));
+  await page.route(/\/api\/v1\/journeys\/[^/?]+\?/, (r) => {
+    plain++;
+    return down && plain > 1 ? r.fulfill({ status: 502, body: 'bad gateway' }) : r.continue();
+  });
+  await page.goto('/journey/daily-revenue-dashboard?depth=5');
+  const banner = page.getByText(/Connection lost\. Showing the journey as observed at 02:40:00; reconnecting\./);
+  await expect(banner).toBeVisible();
+  await expect(page.locator('[data-hop]')).toHaveCount(9);
+  // The view asks again at once after the refusal, then 3 seconds later;
+  // both answers are 502, and the journey stays.
+  await expect.poll(() => plain, { timeout: 10_000 }).toBe(3);
+  await expect(banner).toBeVisible();
+  await expect(page.locator('[data-hop]')).toHaveCount(9);
+  down = false;
+  await expect(page.locator('.sv-live')).toContainText('live', { timeout: 15_000 });
+  await expect(banner).toBeHidden();
+});
+
 test('the large journey is laid out whole, with badges zoomed out', async ({ page }) => {
   await page.goto('/journey/lg-dash-1?depth=10');
   await expect(page.getByTestId('canvas')).toHaveAttribute('data-layout', 'done');
