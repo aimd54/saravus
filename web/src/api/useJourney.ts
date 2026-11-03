@@ -41,11 +41,11 @@ const RETRY_MAX_MS = 30000;
  *  stream that ends for good, by a failed event or a refused connection,
  *  falls back to a plain request for the same journey: that either starts
  *  the stream again or reports why it cannot. After a refused connection
- *  a failed request counts as another refusal, so a server that answers
- *  neither, such as one behind a proxy while it restarts, keeps its
- *  journey on screen and is asked again later. State is keyed by the
- *  request, so a new request reads "loading" without a reset inside the
- *  effect. */
+ *  a request that gets no answer or a server error counts as another
+ *  refusal, so a server that answers neither, such as one behind a proxy
+ *  while it restarts, keeps its journey on screen and is asked again
+ *  later. State is keyed by the request, so a new request reads "loading"
+ *  without a reset inside the effect. */
 export function useJourney(id: string, direction: Direction, depth: number, transport: Transport = browser): Live {
   const key = `${id}|${direction}|${depth}`;
   const [state, setState] = useState<{ key: string; live: Live }>({ key: '', live: LOADING });
@@ -61,9 +61,10 @@ export function useJourney(id: string, direction: Direction, depth: number, tran
     const load = () => {
       void fetchJSON(path + q, decodeJourney, t.current.fetch).then((r) => {
         if (closed) return;
-        // A request that fails while the stream is refused is one more
-        // refusal: the journey stays on screen and the backoff goes on.
-        if (r.status === 'failed' && refused > 0) {
+        // While the stream is refused, a request that gets no answer or a
+        // server error is one more refusal: the journey stays on screen and
+        // the backoff goes on. An answer the decoder refuses is reported.
+        if (r.status === 'failed' && r.cause !== 'decode' && refused > 0) {
           backOff();
           return;
         }
@@ -76,22 +77,24 @@ export function useJourney(id: string, direction: Direction, depth: number, tran
       });
     };
     // The stream has ended for good: the server said why in a failed
-    // event, or refused the connect. A plain request gives the answer.
+    // event, or refused the connect. A plain request gives the answer; after
+    // a failed event it is reported as it comes, whatever went before.
     const fallBack = (refusedConnect: boolean) => {
       es?.close();
       es = undefined;
-      if (refusedConnect) backOff();
-      else load();
+      if (refusedConnect) {
+        backOff();
+        return;
+      }
+      refused = 0;
+      load();
     };
     const backOff = () => {
       const wait = refused === 0 ? 0 : Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** (refused - 1));
       refused++;
-      if (wait === 0) {
-        load();
-        return;
-      }
       set((l) => (l.journey ? { ...l, status: 'reconnecting' } : l));
-      retry = setTimeout(load, wait);
+      if (wait === 0) load();
+      else retry = setTimeout(load, wait);
     };
     const follow = () => {
       const s = new t.current.EventSource(`${path}/live${q}`);

@@ -200,6 +200,66 @@ describe('useJourney, when every connect is refused', () => {
     expect(result.current.status).toBe('live');
   });
 
+  // The fetch answers each call with the next reply; the last one repeats.
+  // A reply is a status, a 200 with that body, a thrown error, or never.
+  type Reply = number | { body: string } | 'down' | 'never';
+  const replies = (...rs: Reply[]) => {
+    const calls = { n: 0 };
+    const t: Transport = {
+      fetch: (async () => {
+        const r = rs[Math.min(calls.n, rs.length - 1)]!;
+        calls.n++;
+        if (r === 'down') throw new TypeError('Failed to fetch');
+        if (r === 'never') return new Promise<Response>(() => {});
+        if (typeof r === 'number') return new Response(r === 200 ? body : '{"error":"boom"}', { status: r });
+        return new Response(r.body, { status: 200 });
+      }) as typeof fetch,
+      EventSource: FakeSource as unknown as typeof EventSource,
+    };
+    return { t, calls };
+  };
+
+  it('reads reconnecting while the first plain request is out', async () => {
+    const { t, calls } = replies(200, 'never');
+    const { result } = renderHook(() => useJourney('daily-revenue-dashboard', 'upstream', 5, t));
+    await flush();
+    await refuse();
+    await flush(60000);
+    expect(calls.n).toBe(2);
+    expect(result.current.status).toBe('reconnecting');
+    expect(result.current.journey?.hops).toHaveLength(9);
+  });
+
+  it('backs off when the plain request gets no answer, and reports one it cannot read', async () => {
+    const { t, calls } = replies(200, 'down', { body: '{"root":"x"}' });
+    const { result } = renderHook(() => useJourney('daily-revenue-dashboard', 'upstream', 5, t));
+    await flush();
+    await refuse();
+    expect(calls.n).toBe(2);
+    expect(result.current.status).toBe('reconnecting');
+    await flush(3000);
+    expect(calls.n).toBe(3);
+    expect(result.current.status).toBe('failed');
+    expect(result.current.message).toContain('missing direction');
+    await flush(120000);
+    expect(calls.n).toBe(3);
+  });
+
+  it('reports the answer after a failed event, even once the stream was refused', async () => {
+    const { t, calls } = replies(200, 200, 500);
+    const { result } = renderHook(() => useJourney('daily-revenue-dashboard', 'upstream', 5, t));
+    await flush();
+    await refuse();
+    expect([calls.n, FakeSource.all.length]).toEqual([2, 2]);
+    act(() => FakeSource.last!.emit('failed', failedEvent));
+    await flush();
+    expect(calls.n).toBe(3);
+    expect(result.current.status).toBe('failed');
+    expect(result.current.message).toBe('the server answered 500');
+    await flush(120000);
+    expect(calls.n).toBe(3);
+  });
+
   it('counts again from the first event', async () => {
     const { t, calls } = transport(200);
     const { result } = renderHook(() => useJourney('daily-revenue-dashboard', 'upstream', 5, t));
