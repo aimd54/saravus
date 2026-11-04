@@ -20,6 +20,13 @@ test('the motion button stops and restarts movement', async ({ page }) => {
   // The widest flowing edge, clipped inside its ends so that no card or
   // arrowhead is in the shot: those redraw a little after a click.
   await expect(page.locator('.react-flow__edge .sv-drops').first()).toBeAttached();
+  // 26 pixels apart at 36 pixels a second.
+  const pace = await page.locator('.sv-drops').first().evaluate((el) => ({
+    duration: el.getAnimations()[0]?.effect?.getTiming().duration,
+    dashes: getComputedStyle(el).strokeDasharray,
+  }));
+  expect(pace.dashes).toBe('0px, 26px');
+  expect(Number(pace.duration)).toBeCloseTo((26 / 36) * 1000, 1);
   const line = await page.evaluate(() => {
     let best: { x: number; y: number; width: number; height: number } | undefined;
     for (const e of document.querySelectorAll('.react-flow__edge')) {
@@ -69,4 +76,24 @@ test('paused motion does not freeze the data', async ({ page }) => {
   const word = page.locator('[data-hop="daily-revenue"] .sv-compact .sv-word');
   const first = await word.textContent();
   await expect.poll(() => word.textContent(), { timeout: 12_000 }).not.toBe(first);
+});
+
+test('a state arriving ripples, and not while motion is paused', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('http://127.0.0.1:8098/journey/daily-revenue-dashboard?direction=upstream&depth=5');
+  await expect(page.getByTestId('canvas')).toHaveAttribute('data-layout', 'done');
+  const ripple = page.locator('.sv-ripple').first();
+  await expect(ripple).toBeAttached({ timeout: 12_000 });
+  const look = () => ripple.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { display: s.display, name: s.animationName, duration: s.animationDuration, stroke: s.stroke };
+  });
+  const moving = await look();
+  expect(moving.display).not.toBe('none');
+  expect(moving.name).toBe('sv-ripple');
+  expect(moving.duration).toBe('0.6s');
+  expect(moving.stroke).not.toBe('none');
+  await page.getByRole('button', { name: 'motion' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'paused');
+  expect((await look()).display).toBe('none');
 });

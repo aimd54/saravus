@@ -4,6 +4,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Hop, Journey } from '../api/types';
+import { easeIn, easeOut } from '../motion/easing';
 import { CARD, UNFOLDED } from './geometry';
 import type { Box, Frame, LayoutEngine } from './layout';
 import { FOLD_MS, UNFOLD_MS, useLayout } from './useLayout';
@@ -56,9 +57,9 @@ describe('useLayout', () => {
   });
 
   it.each([
-    ['unfolding', [], ['a'], UNFOLD_MS],
-    ['folding', ['a'], [], FOLD_MS],
-  ] as const)('tweens %s from the frame on screen, in its duration', async (_, from, to, ms) => {
+    ['unfolding', [], ['a'], UNFOLD_MS, easeOut],
+    ['folding', ['a'], [], FOLD_MS, easeIn],
+  ] as const)('tweens %s from the frame on screen, in its duration and easing', async (_, from, to, ms, ease) => {
     const frames: FrameRequestCallback[] = [];
     vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((cb) => frames.push(cb));
     vi.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(() => {});
@@ -74,6 +75,9 @@ describe('useLayout', () => {
     step(clock);
     expect(result.current.frame.a).toEqual(shown.a);
     expect(result.current.frame.b).toEqual(shown.b);
+    const end = to.length ? UNFOLDED.height : CARD.height;
+    step(clock + ms / 2);
+    expect(result.current.frame.a!.height).toBeCloseTo(shown.a!.height + (end - shown.a!.height) * ease(0.5), 3);
     step(clock + ms - 1);
     expect(result.current.phase).toBe('tweening');
     step(clock + ms);

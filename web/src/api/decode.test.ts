@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { DecodeError, decodeJourney, decodeSummaries } from './decode';
+import { DecodeError, decodeHistory, decodeJourney, decodeSummaries } from './decode';
 
 const base = () => ({
   root: 'a', direction: 'upstream', depth: 3, observedAt: '2026-10-16T02:40:00Z',
@@ -37,6 +37,10 @@ describe('decodeJourney refuses', () => {
     ['a depth of 0', (j: J) => Object.assign(j, { depth: 0 }), 'depth: 0 is below 1'],
     ['a hop without an id', (j: J) => Object.assign(j.hops[0]!, { id: '' }), 'hops[0]: no id'],
     ['a hop at risk from itself', (j: J) => Object.assign(j.hops[0]!, { atRisk: { cause: 'a' } }), 'hops[0]: at risk from itself'],
+    ['an unknown flow', (j: J) => j.edges.push({ id: 'e', from: 'a', to: 'a', flow: 'blocked' }), 'edges[0].flow'],
+    ['a run in an unknown state', (j: J) => Object.assign(j.hops[0]!, { detail: { status: 's', runs: [{ state: 'blocked', durationSeconds: 1 }] } }), 'runs[0].state'],
+    ['a fractional count upstream', (j: J) => Object.assign(j.hops[0]!, { beyond: { upstream: 1.5, downstream: 0 } }), 'beyond.upstream: expected a whole number'],
+    ['a fractional count downstream', (j: J) => Object.assign(j.hops[0]!, { beyond: { upstream: 0, downstream: 1.5 } }), 'beyond.downstream: expected a whole number'],
   ])('%s', (_, edit, message) => {
     const j = base();
     edit(j);
@@ -52,6 +56,16 @@ describe('decodeJourney refuses', () => {
     const j = base();
     withTeam(j, {});
     expect(decodeJourney(j).hops[1]!.state).toBeUndefined();
+  });
+});
+
+describe('decodeHistory refuses', () => {
+  it('a run in an unknown state', () => {
+    const history = {
+      hop: base().hops[0], observedAt: '2026-10-16T02:40:00Z',
+      runs: [{ id: 'r', start: '2026-10-16T02:00:00Z', end: '2026-10-16T02:10:00Z', state: 'blocked' }],
+    };
+    expect(() => decodeHistory(history)).toThrow('runs[0].state');
   });
 });
 

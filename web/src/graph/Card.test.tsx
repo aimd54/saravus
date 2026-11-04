@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Hop, Role, State } from '../api/types';
 import { isGlyph } from '../test/shapes';
 import { Card } from './Card';
-import { CARD, foldCorner, silhouette, UNFOLDED } from './geometry';
+import { CARD, flatness, foldCorner, silhouette, UNFOLDED } from './geometry';
 
 const now = new Date('2026-10-16T02:40:00Z');
 
@@ -109,6 +109,20 @@ describe('Card', () => {
     card(hop({ beyond: { upstream: 2, downstream: 1 } }));
     expect(screen.getByRole('button', { name: '2 more upstream' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '1 more downstream' })).toBeDisabled();
+  });
+
+  it.each([
+    ['folded', {}, CARD],
+    ['unfolded', unfolded, UNFOLDED],
+  ] as const)('ripples on the outline of the %s card, again for each new key', (_, extra, size) => {
+    const job = hop({ role: 'job', kind: 'batch', kindLabel: 'BATCH' });
+    const view = (key: number) => <Card hop={job} now={now} zoom={1} unfolded={false} width={CARD.width} height={CARD.height} {...extra} ripple={{ key, state: 'failed' }} />;
+    const { container, rerender } = render(view(1));
+    const first = container.querySelector('.sv-ripple')!;
+    expect(first).toHaveClass('sv-ripple-failed');
+    expect(first.getAttribute('d')).toBe(silhouette('job', 0, 0, size.width, size.height, flatness(size.height)));
+    rerender(view(2));
+    expect(container.querySelector('.sv-ripple')).not.toBe(first);
   });
 
   it('shortens a long name in the middle and keeps it whole in its title', () => {

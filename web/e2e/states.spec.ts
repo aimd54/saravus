@@ -30,6 +30,15 @@ test('missing evidence is grey with its reason, a known failure keeps its date',
   // The folded card's face: the unfolded face is drawn too, hidden.
   const face = topic.locator('.sv-compact');
   await expect(face.locator('[data-glyph="unknown"]')).toBeVisible();
+  // The glyph is a ring, so its colour is all there is of it to see.
+  const ring = await face.locator('.sv-g-ring').evaluate((el) => {
+    const probe = document.body.appendChild(document.createElement('i'));
+    probe.style.color = 'var(--sv-unknown)';
+    const unknown = getComputedStyle(probe).color;
+    probe.remove();
+    return { stroke: getComputedStyle(el).stroke, unknown };
+  });
+  expect(ring.stroke).toBe(ring.unknown);
   await expect(face).toContainText('no metrics');
   await expect(page.locator('[data-hop="churn-weekly"] .sv-compact')).toContainText('failed Mon 03:12');
 });

@@ -111,3 +111,15 @@ it.each(['direction=downstream&depth=3', 'direction=both&depth=3', 'direction=up
     expect(q.get('direction')).toBe('upstream');
     expect(q.get('depth')).toBe('10');
   });
+
+it('replaces the history entry on a change, and remembers the journey for the rail', async () => {
+  sessionStorage.removeItem('saravus.lastJourney');
+  const { container } = view();
+  await waitFor(() => expect(container.querySelectorAll('[data-hop]')).toHaveLength(9), SLOW);
+  expect(sessionStorage.getItem('saravus.lastJourney')).toBe(location.pathname + location.search);
+  const entries = history.length;
+  await userEvent.click(screen.getByRole('button', { name: 'Both' }));
+  expect(location.search).toContain('direction=both');
+  expect(history.length).toBe(entries);
+  await waitFor(() => expect(sessionStorage.getItem('saravus.lastJourney')).toContain('direction=both'));
+});

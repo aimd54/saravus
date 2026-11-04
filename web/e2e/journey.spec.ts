@@ -102,6 +102,46 @@ test('unfold and fold with the keyboard', async ({ page }) => {
   await expect(page.locator('[data-hop="gold-revenue"]')).toHaveAttribute('aria-expanded', 'false');
 });
 
+const bodyStroke = (page: Page, id: string) =>
+  page.locator(`.react-flow__node[data-id="${id}"] .sv-body`).evaluate((el) => {
+    const probe = document.body.appendChild(document.createElement('i'));
+    probe.style.color = 'var(--sv-accent)';
+    const accent = getComputedStyle(probe).color;
+    probe.remove();
+    return { stroke: getComputedStyle(el).stroke, width: getComputedStyle(el).strokeWidth, accent };
+  });
+
+test('a card reached by the keyboard is marked, and so is a cause once selected', async ({ page }) => {
+  await page.goto(INCIDENT);
+  await settled(page);
+  const before = await bodyStroke(page, 'gold-revenue');
+  expect(before.stroke).not.toBe(before.accent);
+  await page.locator('.react-flow__node[data-id="daily-revenue"]').focus();
+  await page.keyboard.press('Tab');
+  while (await page.evaluate(() => document.activeElement?.getAttribute('data-id')) !== 'gold-revenue') await page.keyboard.press('Tab');
+  // The outline fades between colours, so each check waits out the fade.
+  await expect.poll(async () => { const b = await bodyStroke(page, 'gold-revenue'); return b.stroke === b.accent && b.width === '2px'; }).toBe(true);
+  await page.locator('[data-hop="daily-revenue-dashboard"]').getByRole('button', { name: /at risk/ }).click();
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await expect.poll(async () => { const b = await bodyStroke(page, 'daily-revenue'); return b.stroke === b.accent; }).toBe(true);
+});
+
+test('Esc keeps the card last in the open list where it was', async ({ page }) => {
+  await page.goto(`${INCIDENT}&open=gold-revenue,daily-revenue`);
+  await settled(page, 'daily-revenue,gold-revenue');
+  const card = page.locator('[data-hop="daily-revenue"]');
+  const leftMiddle = async () => {
+    const b = (await card.boundingBox())!;
+    return { x: b.x, y: b.y + b.height / 2 };
+  };
+  const before = await leftMiddle();
+  await page.keyboard.press('Escape');
+  await settled(page);
+  const after = await leftMiddle();
+  expect(after.x).toBeCloseTo(before.x, 0);
+  expect(after.y).toBeCloseTo(before.y, 0);
+});
+
 for (const key of ['Enter', 'Space']) {
   test(`${key} presses a card's buttons`, async ({ page }) => {
     await page.goto(`${INCIDENT}&open=daily-revenue`);
