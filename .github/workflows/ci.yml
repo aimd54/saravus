@@ -214,6 +214,11 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
+      # The job runs as root over a workspace the runner's own user owns, and
+      # checkout removes its safe.directory setting when it finishes. Without
+      # this, go build cannot read the VCS status it stamps into the binary.
+      - name: Trust the workspace for git
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       # The image carries Node, git and the browsers but not make.
       - name: Install make
         run: apt-get update && apt-get install -y --no-install-recommends make
