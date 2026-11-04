@@ -252,7 +252,7 @@ only their local checks stand behind them.
 
 ## Measured sizes
 
-From one build on 2026-11-03, with Go 1.27.3 and Node 26.12.1 on Linux
+From one build on 2026-11-04, with Go 1.27.3 and Node 26.12.1 on Linux
 x86_64, the binary built by:
 
     CGO_ENABLED=0 go build -trimpath -ldflags '-s -w -X ...'
@@ -260,14 +260,14 @@ x86_64, the binary built by:
 | What | Bytes |
 |---|---:|
 | `bin/saravus` | 9 810 080 |
-| The built interface, `web/dist/app` | 2 197 722 |
-| Of which `assets/` | 2 162 241 |
+| The built interface, `web/dist/app` | 2 198 369 |
+| Of which `assets/` | 2 162 888 |
 | ELK worker script | 1 631 868 |
-| Application JavaScript | 445 713 |
-| Stylesheet | 32 912 |
+| Application JavaScript | 446 338 |
+| Stylesheet | 32 934 |
 | Atkinson Hyperlegible Next, latin, woff2 | 33 996 |
 | Atkinson Hyperlegible Mono, latin, woff2 | 17 752 |
-| Both JavaScript files, each `gzip -9` | 612 595 |
+| Both JavaScript files, each `gzip -9` | 612 861 |
 
 The server does not compress its answers, so a browser fetching directly
 from the binary receives the uncompressed sizes. The gzip figure shows what
@@ -279,8 +279,8 @@ worker to its answer on one machine:
 
 | Layout | Three runs, milliseconds |
 |---|---:|
-| First after loading the page, in a new worker | 134, 131, 128 |
-| After unfolding one card, in the same worker | 29, 29, 28 |
+| First after loading the page, in a new worker | 136, 128, 128 |
+| After unfolding one card, in the same worker | 28, 28, 28 |
 
 These times describe a journey of that size on that machine. They are not a
 bound, and no journey larger than 26 hops has been timed.
