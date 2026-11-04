@@ -97,7 +97,13 @@ export function Canvas(p: CanvasProps) {
   return (
     <div ref={wrap} className="sv-canvas" data-testid="canvas" data-layout={phase === 'pending' ? 'pending' : 'done'}
       data-tween={phase === 'tweening' ? 'running' : 'idle'} data-open={shownOpen}
-      onKeyDown={(e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleFrom(e.target); } }}>
+      onKeyDown={(e: KeyboardEvent) => {
+        // A button or link inside a card keeps its own Enter and Space.
+        if ((e.key === 'Enter' || e.key === ' ') && !(e.target as HTMLElement).closest('a, button')) {
+          e.preventDefault();
+          toggleFrom(e.target);
+        }
+      }}>
       <SharedDefs />
       {phase !== 'pending' && (
         <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}

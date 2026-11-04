@@ -102,6 +102,32 @@ test('unfold and fold with the keyboard', async ({ page }) => {
   await expect(page.locator('[data-hop="gold-revenue"]')).toHaveAttribute('aria-expanded', 'false');
 });
 
+for (const key of ['Enter', 'Space']) {
+  test(`${key} presses a card's buttons`, async ({ page }) => {
+    await page.goto(`${INCIDENT}&open=daily-revenue`);
+    await settled(page, 'daily-revenue');
+    await page.locator('[data-hop="gold-revenue"]').getByRole('button', { name: /at risk/ }).focus();
+    await page.keyboard.press(key);
+    await expect(page.locator('.react-flow__node[data-id="daily-revenue"]')).toBeFocused();
+    await page.locator('[data-hop="daily-revenue"]').getByRole('button', { name: 'Full history' }).focus();
+    await page.keyboard.press(key);
+    await expect(page.getByRole('heading', { name: 'daily-revenue' })).toBeVisible();
+  });
+}
+
+test("Enter on a card's link opens it, and leaves the card unfolded", async ({ page, context }) => {
+  // The demo's links name addresses that do not resolve; answer this one, so
+  // the new tab holds the link's address and not the browser's error page.
+  await context.route('https://grafana.internal/**', (r) => r.fulfill({ contentType: 'text/plain', body: 'ok' }));
+  await page.goto(`${INCIDENT}&open=daily-revenue`);
+  await settled(page, 'daily-revenue');
+  await page.locator('[data-hop="daily-revenue"]').getByRole('link', { name: 'Grafana' }).focus();
+  const opened = context.waitForEvent('page');
+  await page.keyboard.press('Enter');
+  expect((await opened).url()).toContain('grafana');
+  await expect(page.locator('[data-hop="daily-revenue"]')).toHaveAttribute('aria-expanded', 'true');
+});
+
 test('the at-risk tab moves to the cause', async ({ page }) => {
   await page.goto(INCIDENT);
   await settled(page);
