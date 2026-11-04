@@ -12,6 +12,7 @@ import type { Hop, Journey } from '../api/types';
 import { Canvas } from './Canvas';
 import { CARD, UNFOLDED } from './geometry';
 import { elkEngine, type LayoutEngine } from './layout';
+import { recallView, rememberView } from './viewMemory';
 
 const TESTDATA = join(__dirname, '../../../internal/demo/testdata');
 
@@ -72,6 +73,19 @@ describe('where an edge enters a job', () => {
     const { container } = draw({ open: ['daily-revenue'] });
     await settled('daily-revenue');
     expect(entry(container, 'daily-revenue').style.left).toBe('0px');
+  });
+});
+
+describe('the view kept for a return from full history', () => {
+  it('is used once: the canvas drops it on opening', async () => {
+    rememberView('/journey/x', { view: { x: 1, y: 2, zoom: 1 }, root: { x: 0, y: 0 } });
+    render(
+      <ReactFlowProvider>
+        <Canvas journey={journey} open={[]} engine={elk} onToggle={vi.fn()} onExpand={vi.fn()} onHistory={vi.fn()} viewKey="/journey/x" />
+      </ReactFlowProvider>,
+    );
+    await settled('daily-revenue');
+    expect(recallView('/journey/x')).toBeUndefined();
   });
 });
 

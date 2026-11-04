@@ -197,6 +197,8 @@ A journey's whole view is in its URL:
 `direction` and `depth` choose the journey, and `open` lists the unfolded
 cards. Changes replace the current history entry. A full-history page
 keeps the journey's URL in `from` and returns to it, open cards included.
+The zoom and pan are not in the URL; the page keeps them while it stays open
+and restores them once on that return, by the link or the browser's Back.
 Esc folds every open card. The rail's "current journey" button returns to
 the last journey viewed in the tab.
 

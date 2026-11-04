@@ -129,6 +129,50 @@ test('full history returns to the journey as it was', async ({ page }) => {
   await expect(page.locator('[data-hop="daily-revenue"]')).toHaveAttribute('aria-expanded', 'true');
 });
 
+test('full history returns to the same zoom and place, by the link and by Back', async ({ page }) => {
+  await page.goto('/journey/lg-dash-1?depth=10');
+  const canvas = page.getByTestId('canvas');
+  await expect(canvas).toHaveAttribute('data-layout', 'done');
+  const zoom = () => page.locator('.react-flow__viewport').evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a);
+  const card = page.locator('[data-hop="lg-batch-5"]');
+  const still = () => expect.poll(async () => {
+    const a = JSON.stringify(await card.boundingBox());
+    await page.waitForTimeout(150);
+    return a === JSON.stringify(await card.boundingBox());
+  }).toBe(true);
+  // Clicking moves the frame by the anchoring rule, which a layout from
+  // scratch on return does not repeat.
+  await card.locator('.sv-name').click();
+  await expect(canvas).toHaveAttribute('data-open', 'lg-batch-5');
+  await expect(canvas).toHaveAttribute('data-tween', 'idle');
+  await still();
+  const fitted = await zoom();
+  await page.mouse.move(720, 860);
+  await page.mouse.wheel(0, -200);
+  await page.mouse.down();
+  await page.mouse.move(690, 830, { steps: 4 });
+  await page.mouse.up();
+  await still();
+  const left = { zoom: await zoom(), box: (await card.boundingBox())! };
+  expect(left.zoom).not.toBe(fitted);
+  const same = async () => {
+    await expect(canvas).toHaveAttribute('data-layout', 'done');
+    await expect(card).toBeVisible();
+    await still();
+    expect(await zoom()).toBe(left.zoom);
+    const box = (await card.boundingBox())!;
+    expect(box.x).toBeCloseTo(left.box.x, 0);
+    expect(box.y).toBeCloseTo(left.box.y, 0);
+  };
+  await card.getByRole('button', { name: 'Full history' }).click();
+  await page.getByRole('link', { name: 'Back to the journey' }).click();
+  await same();
+  await card.getByRole('button', { name: 'Full history' }).click();
+  await expect(page.getByRole('link', { name: 'Back to the journey' })).toBeVisible();
+  await page.goBack();
+  await same();
+});
+
 test('search in the rail opens the list with the box focused', async ({ page }) => {
   await page.goto(INCIDENT);
   await settled(page);

@@ -3,7 +3,7 @@
 
 import { Background, BackgroundVariant, ReactFlow, useReactFlow } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { Journey } from '../api/types';
 import { useMotion } from '../motion/Motion';
 import { useArrivals } from './arrivals';
@@ -14,6 +14,7 @@ import { HopNode, type HopNodeType } from './HopNode';
 import type { LayoutEngine } from './layout';
 import { useLayout } from './useLayout';
 import { useRootInView } from './useRootInView';
+import { forgetView, recallView, rememberView, restoredView } from './viewMemory';
 
 const nodeTypes = { hop: HopNode };
 const edgeTypes = { flow: FlowEdge };
@@ -26,6 +27,9 @@ export interface CanvasProps {
   onToggle(id: string): void;
   onExpand(side: 'upstream' | 'downstream'): void;
   onHistory(id: string): void;
+  /** Names this view of the journey, so a return from full history finds
+   *  its zoom and pan. */
+  viewKey?: string;
 }
 
 export function Canvas(p: CanvasProps) {
@@ -35,6 +39,18 @@ export function Canvas(p: CanvasProps) {
   const ripples = useArrivals(journey);
   const [selected, setSelected] = useState<string>();
   const flow = useReactFlow();
+  // Read in the initializer, which strict mode runs twice, and dropped in an
+  // effect: a view comes back once, on the return it was kept for.
+  const [saved] = useState(() => recallView(p.viewKey));
+  useEffect(() => forgetView(), []);
+  const rootBox = frame[journey.root];
+  const startAt = saved && rootBox ? restoredView(saved, rootBox) : undefined;
+  const toHistory = (id: string) => {
+    if (p.viewKey !== undefined && rootBox) {
+      rememberView(p.viewKey, { view: flow.getViewport(), root: { x: rootBox.x, y: rootBox.y } });
+    }
+    p.onHistory(id);
+  };
 
   const selectCause = (id: string) => {
     if (id === '') {
@@ -61,7 +77,7 @@ export function Canvas(p: CanvasProps) {
       id: h.id, type: 'hop', position: { x: b.x, y: b.y }, width: b.width, height: b.height,
       draggable: false, connectable: false, selected: selected === h.id,
       data: { hop: h, now: journey.observedAt, unfolded: open.has(h.id), width: b.width, height: b.height, ripple: ripples[h.id],
-        onSelectCause: selectCause, onExpand: p.onExpand, onHistory: p.onHistory },
+        onSelectCause: selectCause, onExpand: p.onExpand, onHistory: toHistory },
     } satisfies HopNodeType;
   });
   const edges: FlowEdgeType[] = journey.edges.filter((e) => frame[e.from] && frame[e.to]).map((e) => ({
@@ -86,7 +102,7 @@ export function Canvas(p: CanvasProps) {
       {phase !== 'pending' && (
         <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
           onNodeClick={(e) => toggleFrom(e.target)} nodesDraggable={false} nodesConnectable={false} deleteKeyCode={null}
-          onlyRenderVisibleElements fitView fitViewOptions={{ padding: 0.12, maxZoom: 1 }} minZoom={0.2} maxZoom={1.5}>
+          onlyRenderVisibleElements {...(startAt ? { defaultViewport: startAt } : { fitView: true })} fitViewOptions={{ padding: 0.12, maxZoom: 1 }} minZoom={0.2} maxZoom={1.5}>
           <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="var(--sv-grid)" />
         </ReactFlow>
       )}
