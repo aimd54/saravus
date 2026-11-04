@@ -135,6 +135,27 @@ test('the at-risk tab moves to the cause', async ({ page }) => {
   await expect(page.locator('.react-flow__node[data-id="daily-revenue"]')).toBeFocused();
 });
 
+test('every chip on a walk shows more when pressed', async ({ page }) => {
+  await page.goto('/journey/lg-dash-1?direction=upstream&depth=2');
+  const canvas = page.getByTestId('canvas');
+  await expect(canvas).toHaveAttribute('data-layout', 'done');
+  await expect(page.locator('[data-hop]')).toHaveCount(5);
+  // lg-gold-1 feeds lg-dash-2 too, which no depth of this walk reaches.
+  await expect(page.locator('.sv-chip-up')).not.toHaveCount(0);
+  await expect(page.getByRole('button', { name: /more downstream/ })).toHaveCount(0);
+  await page.locator('[data-hop="lg-gold-job-1"]').getByRole('button', { name: /more upstream/ }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.get('depth')).toBe('3');
+  await expect.poll(() => page.locator('[data-hop]').count()).toBeGreaterThan(5);
+});
+
+test('an at-risk tab with its cause outside the walk leads to the cause', async ({ page }) => {
+  await page.goto('/journey/daily-revenue-dashboard?direction=downstream&depth=3');
+  await expect(page.locator('[data-hop]')).toHaveCount(1);
+  await page.getByRole('button', { name: /at risk/ }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.get('direction')).toBe('upstream');
+  await expect(page.locator('[data-hop="daily-revenue"]')).toBeVisible();
+});
+
 test('full history returns to the journey as it was', async ({ page }) => {
   await page.goto(`${INCIDENT}&open=daily-revenue`);
   await settled(page, 'daily-revenue');

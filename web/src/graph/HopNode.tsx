@@ -16,7 +16,7 @@ export interface HopData extends Record<string, unknown> {
   height: number;
   ripple?: Ripple;
   onSelectCause(id: string): void;
-  onExpand(side: 'upstream' | 'downstream'): void;
+  onExpand?: (side: 'upstream' | 'downstream') => void;
   onHistory(id: string): void;
 }
 

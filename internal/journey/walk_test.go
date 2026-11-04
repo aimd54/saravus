@@ -69,8 +69,49 @@ func TestBothDoesNotTurnRound(t *testing.T) {
 		t.Fatalf("hops %v, want %v: x is upstream of a downstream hop", got, want)
 	}
 	c := j.Hops[2]
-	if c.Beyond == nil || c.Beyond.Upstream != 1 || c.Beyond.Downstream != 1 {
-		t.Fatalf("c should count x upstream and d downstream, got %+v", c.Beyond)
+	if c.Beyond == nil || c.Beyond.Upstream != 0 || c.Beyond.Downstream != 1 {
+		t.Fatalf("c should count d downstream and not x, which no depth reaches, got %+v", c.Beyond)
+	}
+}
+
+// A count offers what a greater depth shows, so a walk that can never reach a
+// neighbour does not count it.
+func TestCountsOnlyWhatDepthReaches(t *testing.T) {
+	g := chain()
+	g.Hops = append(g.Hops, hop("y"))
+	g.Edges = append(g.Edges, Edge{ID: "b>y", From: "b", To: "y", Flow: FlowIdle})
+
+	up := walk(t, g, "c", Upstream, 1)
+	for _, h := range up.Hops {
+		switch h.ID {
+		case "b":
+			if h.Beyond == nil || h.Beyond.Upstream != 1 || h.Beyond.Downstream != 0 {
+				t.Fatalf("b should count a and not its sibling y, got %+v", h.Beyond)
+			}
+		case "c":
+			if h.Beyond != nil {
+				t.Fatalf("the root of an upstream walk should not count d, got %+v", h.Beyond)
+			}
+		}
+	}
+
+	down := walk(t, g, "b", Downstream, 1)
+	for _, h := range down.Hops {
+		switch h.ID {
+		case "c":
+			if h.Beyond == nil || h.Beyond.Upstream != 0 || h.Beyond.Downstream != 1 {
+				t.Fatalf("c should count d and not x, got %+v", h.Beyond)
+			}
+		case "b":
+			if h.Beyond != nil {
+				t.Fatalf("the root of a downstream walk should not count a, got %+v", h.Beyond)
+			}
+		}
+	}
+
+	both := walk(t, g, "b", Both, 1)
+	if r := both.Hops[slices.IndexFunc(both.Hops, func(h Hop) bool { return h.ID == "b" })]; r.Beyond != nil {
+		t.Fatalf("every neighbour of the root is in the walk, got %+v", r.Beyond)
 	}
 }
 

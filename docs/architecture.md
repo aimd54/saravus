@@ -153,9 +153,13 @@ State never rests on colour alone:
 - below 60% canvas zoom, a state other than `ok` also shows its glyph as a
   badge, a constant 14 pixels on screen;
 - a hop downstream of a late or failed one has a dashed ring and an "at
-  risk" tab that moves the view to the cause;
-- a `+n` chip counts the neighbours beyond the journey's depth and
-  expands the depth by one.
+  risk" tab that moves the view to the cause. With the cause outside the
+  walk, the tab takes an upstream walk one depth further, or else opens the
+  hop's own upstream journey at the greatest depth;
+- a `+n` chip counts the neighbours a greater depth would show and expands
+  the depth by one. A neighbour the walk could never reach, such as a table
+  fed by the same job as one on an upstream walk, is not counted. At the
+  greatest depth, 10, the chip still counts but does nothing.
 
 An unfolded card shows the team, the status and reason, the recent runs,
 the cadence, the key numbers, each piece of evidence with its source and

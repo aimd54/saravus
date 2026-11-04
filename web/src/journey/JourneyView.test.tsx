@@ -23,20 +23,27 @@ class FakeSource {
   close() {}
 }
 
-const transport: Transport = {
-  fetch: (async () => new Response(body)) as typeof fetch,
+const transportOf = (text: string): Transport => ({
+  fetch: (async () => new Response(text)) as typeof fetch,
   EventSource: FakeSource as unknown as typeof EventSource,
-};
+});
+const transport = transportOf(body);
+
+// A walk cut at depth 1: gold-revenue offers what lies upstream, and the
+// dashboard's at-risk cause is outside the walk.
+const cut = transportOf(readFileSync(join(__dirname, '../../../internal/demo/testdata/journey-depth1.json'), 'utf8'));
 
 const engine = elkEngine(new ELK());
 
 // Reads the URL as the app does, so a navigation re-renders the view.
-function Routed() {
+function Routed({ over }: { over: Transport }) {
   const url = useLocation();
-  return <JourneyView id="daily-revenue-dashboard" search={url.searchParams} engine={engine} transport={transport} />;
+  return <JourneyView id="daily-revenue-dashboard" search={url.searchParams} engine={engine} transport={over} />;
 }
 
-const view = () => render(<MotionProvider><Routed /></MotionProvider>);
+const view = (over: Transport = transport) => render(<MotionProvider><Routed over={over} /></MotionProvider>);
+const at = (search: string) => history.replaceState(null, '', `/journey/daily-revenue-dashboard?${search}`);
+const SLOW = { timeout: 8000 };
 
 beforeEach(() => history.replaceState(null, '', '/journey/daily-revenue-dashboard?direction=upstream&depth=5'));
 
@@ -66,3 +73,41 @@ it('keeps the journey on screen while reconnecting', async () => {
   expect(screen.getByText(/Connection lost\. Showing the journey as observed at/)).toBeInTheDocument();
   expect(container.querySelectorAll('[data-hop]')).toHaveLength(9);
 });
+
+it('a chip widens the walk by one', async () => {
+  at('direction=upstream&depth=1');
+  view(cut);
+  // fireEvent: the pane's d3 handlers read a window jsdom's mousedown lacks.
+  fireEvent.click(await screen.findByRole('button', { name: /more upstream/ }, SLOW));
+  expect(new URL(location.href).searchParams.get('depth')).toBe('2');
+});
+
+it('a chip at the greatest depth counts and offers nothing', async () => {
+  at('direction=upstream&depth=10');
+  view(cut);
+  expect(await screen.findByRole('button', { name: /more upstream/ }, SLOW)).toBeDisabled();
+});
+
+const riskTab = async (container: HTMLElement, hop: string) => {
+  await waitFor(() => expect(container.querySelector(`[data-hop="${hop}"] .sv-risk-tab`)).not.toBeNull(), SLOW);
+  return container.querySelector<HTMLElement>(`[data-hop="${hop}"] .sv-risk-tab`)!;
+};
+
+it('an at-risk tab widens an upstream walk to look for its cause', async () => {
+  at('direction=upstream&depth=1');
+  const { container } = view(cut);
+  fireEvent.click(await riskTab(container, 'gold-revenue'));
+  expect(location.pathname).toBe('/journey/daily-revenue-dashboard');
+  expect(new URL(location.href).searchParams.get('depth')).toBe('2');
+});
+
+it.each(['direction=downstream&depth=3', 'direction=both&depth=3', 'direction=upstream&depth=10'])(
+  'an at-risk tab that no wider walk can help opens its own upstream journey, from %s', async (search) => {
+    at(search);
+    const { container } = view(cut);
+    fireEvent.click(await riskTab(container, 'gold-revenue'));
+    expect(location.pathname).toBe('/journey/gold-revenue');
+    const q = new URL(location.href).searchParams;
+    expect(q.get('direction')).toBe('upstream');
+    expect(q.get('depth')).toBe('10');
+  });

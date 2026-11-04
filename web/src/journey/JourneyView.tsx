@@ -56,7 +56,13 @@ export function JourneyView({ id, search, engine, transport }: { id: string; sea
       {j && (
         <ReactFlowProvider>
           <Canvas journey={j} open={open} toggled={toggled} engine={engine} onToggle={toggle} viewKey={href({})}
-            onExpand={() => go({ depth: Math.min(MAX_DEPTH, depth + 1) })}
+            onExpand={depth < MAX_DEPTH ? () => go({ depth: depth + 1 }) : undefined}
+            onCauseBeyond={(hop) => {
+              // A cause lies upstream of its hop. Only an upstream walk short
+              // of the greatest depth gets there by going further.
+              if (direction === 'upstream' && depth < MAX_DEPTH) go({ depth: depth + 1 });
+              else navigate(journeyHref(hop, { direction: 'upstream', depth: MAX_DEPTH, open: [] }));
+            }}
             onHistory={(hop) => navigate(historyHref(hop, href({})))} />
         </ReactFlowProvider>
       )}

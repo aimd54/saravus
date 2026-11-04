@@ -307,6 +307,48 @@ func TestHistory(t *testing.T) {
 	}
 }
 
+// Every count a walk reports is one more depth away: at the next depth, the
+// hop that offered it has nothing left on that side.
+func TestEveryCountIsReachedByTheNextDepth(t *testing.T) {
+	d := newDemo(t, Options{Step: 1})
+	g, _ := d.graph()
+	counts := 0
+	for _, root := range g.Hops {
+		if root.Role == journey.RoleCollapsed {
+			continue
+		}
+		for _, dir := range []journey.Direction{journey.Upstream, journey.Downstream, journey.Both} {
+			for depth := 1; depth < 10; depth++ {
+				j, err := d.Journey(root.ID, dir, depth)
+				if err != nil {
+					t.Fatal(err)
+				}
+				next, err := d.Journey(root.ID, dir, depth+1)
+				if err != nil {
+					t.Fatal(err)
+				}
+				after := map[string]*journey.Beyond{}
+				for _, h := range next.Hops {
+					after[h.ID] = h.Beyond
+				}
+				for _, h := range j.Hops {
+					if h.Beyond == nil {
+						continue
+					}
+					counts++
+					a := after[h.ID]
+					if a != nil && (h.Beyond.Upstream > 0 && a.Upstream > 0 || h.Beyond.Downstream > 0 && a.Downstream > 0) {
+						t.Fatalf("%s %s depth %d: %s still counts %+v one depth further, was %+v", root.ID, dir, depth, h.ID, *a, *h.Beyond)
+					}
+				}
+			}
+		}
+	}
+	if counts == 0 {
+		t.Fatal("no walk reported a count, so this checked nothing")
+	}
+}
+
 func TestGolden(t *testing.T) {
 	d := newDemo(t, Options{Step: 1})
 	j, err := d.Journey("daily-revenue-dashboard", journey.Upstream, 5)

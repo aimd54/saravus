@@ -105,6 +105,12 @@ describe('Card', () => {
     expect(screen.queryByRole('button', { name: /more downstream/ })).toBeNull();
   });
 
+  it('still counts the hops beyond the depth when nothing can show them', async () => {
+    card(hop({ beyond: { upstream: 2, downstream: 1 } }));
+    expect(screen.getByRole('button', { name: '2 more upstream' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '1 more downstream' })).toBeDisabled();
+  });
+
   it('shortens a long name in the middle and keeps it whole in its title', () => {
     const name = 'silver.customer_profiles_with_sessions';
     card(hop({ name }));

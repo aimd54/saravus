@@ -129,12 +129,13 @@ type Evidence struct {
 }
 
 // AtRisk marks a hop downstream of a late or failed one. Cause names that
-// hop, or is empty when the cause lies beyond the journey's depth.
+// hop, or is empty when the cause lies outside the walk.
 type AtRisk struct {
 	Cause string `json:"cause"`
 }
 
-// Beyond counts the neighbours a walk left out of the journey.
+// Beyond counts the neighbours left out of the journey that a greater depth
+// would show.
 type Beyond struct {
 	Upstream   int `json:"upstream"`
 	Downstream int `json:"downstream"`

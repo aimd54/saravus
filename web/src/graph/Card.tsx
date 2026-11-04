@@ -21,7 +21,7 @@ export interface CardProps {
   width: number;
   height: number;
   ripple?: Ripple;
-  /** '' when the cause lies beyond the journey's depth. */
+  /** '' when the cause lies outside the walk. */
   onSelectCause?: (id: string) => void;
   onExpand?: (side: 'upstream' | 'downstream') => void;
   onHistory?: (id: string) => void;
@@ -77,11 +77,11 @@ export function Card(p: CardProps) {
       {hop.beyond && !collapsed && !p.unfolded && (
         <>
           {hop.beyond.upstream > 0 && (
-            <button type="button" className="sv-chip sv-chip-up" aria-label={`${hop.beyond.upstream} more upstream`}
+            <button type="button" className="sv-chip sv-chip-up" aria-label={`${hop.beyond.upstream} more upstream`} disabled={!p.onExpand}
               onClick={(e) => { e.stopPropagation(); p.onExpand?.('upstream'); }}>+{hop.beyond.upstream}</button>
           )}
           {hop.beyond.downstream > 0 && (
-            <button type="button" className="sv-chip sv-chip-down" aria-label={`${hop.beyond.downstream} more downstream`}
+            <button type="button" className="sv-chip sv-chip-down" aria-label={`${hop.beyond.downstream} more downstream`} disabled={!p.onExpand}
               onClick={(e) => { e.stopPropagation(); p.onExpand?.('downstream'); }}>+{hop.beyond.downstream}</button>
           )}
         </>

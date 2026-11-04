@@ -25,7 +25,10 @@ export interface CanvasProps {
   toggled?: string;
   engine: LayoutEngine;
   onToggle(id: string): void;
-  onExpand(side: 'upstream' | 'downstream'): void;
+  /** Absent when the journey can go no deeper. */
+  onExpand?: (side: 'upstream' | 'downstream') => void;
+  /** A hop's at-risk tab was pressed with its cause outside the walk. */
+  onCauseBeyond?: (hop: string) => void;
   onHistory(id: string): void;
   /** Names this view of the journey, so a return from full history finds
    *  its zoom and pan. */
@@ -52,10 +55,9 @@ export function Canvas(p: CanvasProps) {
     p.onHistory(id);
   };
 
-  const selectCause = (id: string) => {
+  const selectCause = (id: string, from: string) => {
     if (id === '') {
-      // The cause lies beyond the depth: go one hop further upstream.
-      p.onExpand('upstream');
+      p.onCauseBeyond?.(from);
       return;
     }
     const b = frame[id];
@@ -77,7 +79,7 @@ export function Canvas(p: CanvasProps) {
       id: h.id, type: 'hop', position: { x: b.x, y: b.y }, width: b.width, height: b.height,
       draggable: false, connectable: false, selected: selected === h.id,
       data: { hop: h, now: journey.observedAt, unfolded: open.has(h.id), width: b.width, height: b.height, ripple: ripples[h.id],
-        onSelectCause: selectCause, onExpand: p.onExpand, onHistory: toHistory },
+        onSelectCause: (cause) => selectCause(cause, h.id), onExpand: p.onExpand, onHistory: toHistory },
     } satisfies HopNodeType;
   });
   const edges: FlowEdgeType[] = journey.edges.filter((e) => frame[e.from] && frame[e.to]).map((e) => ({

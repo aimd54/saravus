@@ -25,10 +25,6 @@
       "atRisk": {
         "cause": ""
       },
-      "beyond": {
-        "upstream": 1,
-        "downstream": 0
-      },
       "detail": {
         "status": "Late: expected by 02:30, last written yesterday at 02:10",
         "numbers": [

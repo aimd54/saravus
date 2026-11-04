@@ -5,16 +5,19 @@ package journey
 
 import (
 	"fmt"
+	"maps"
 	"time"
 )
 
 // Walk returns the journey from root within depth steps in direction dir.
 // Both means upstream and downstream from the root, never turning round
 // midway. Hops and edges keep the graph's order, so a layout seeded with
-// that order stays put between refreshes. Each hop counts its neighbours
-// left out, so the interface can offer them; a collapsed box counts nothing,
-// since it must not say how many hops it hides. An at-risk cause outside the
-// walk is kept as an empty cause.
+// that order stays put between refreshes. Each hop counts the neighbours left
+// out on the side it was reached from, which is what a greater depth would
+// show, so the interface can offer them; a hop that a walk could never reach,
+// such as a sibling, is not counted. A collapsed box counts nothing, since it
+// must not say how many hops it hides. An at-risk cause outside the walk is
+// kept as an empty cause.
 func (g Graph) Walk(root string, dir Direction, depth int, observedAt time.Time) (Journey, error) {
 	if depth < 1 {
 		return Journey{}, fmt.Errorf("depth %d: must be at least 1", depth)
@@ -36,11 +39,16 @@ func (g Graph) Walk(root string, dir Direction, depth int, observedAt time.Time)
 		in[e.To] = append(in[e.To], e.From)
 	}
 	keep := map[string]bool{root: true}
+	upstream, downstream := map[string]bool{}, map[string]bool{}
 	if dir == Upstream || dir == Both {
-		reach(root, in, depth, keep)
+		upstream[root] = true
+		reach(root, in, depth, upstream)
+		maps.Copy(keep, upstream)
 	}
 	if dir == Downstream || dir == Both {
-		reach(root, out, depth, keep)
+		downstream[root] = true
+		reach(root, out, depth, downstream)
+		maps.Copy(keep, downstream)
 	}
 	j := Journey{Root: root, Direction: dir, Depth: depth, ObservedAt: observedAt, Hops: []Hop{}, Edges: []Edge{}}
 	for _, h := range g.Hops {
@@ -49,7 +57,13 @@ func (g Graph) Walk(root string, dir Direction, depth int, observedAt time.Time)
 		}
 		h.Beyond = nil
 		if h.Role != RoleCollapsed {
-			b := Beyond{Upstream: left(in[h.ID], keep), Downstream: left(out[h.ID], keep)}
+			var b Beyond
+			if upstream[h.ID] {
+				b.Upstream = left(in[h.ID], keep)
+			}
+			if downstream[h.ID] {
+				b.Downstream = left(out[h.ID], keep)
+			}
 			if b.Upstream > 0 || b.Downstream > 0 {
 				h.Beyond = &b
 			}

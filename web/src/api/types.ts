@@ -51,7 +51,7 @@ export interface Hop {
   state?: State;
   figure?: Figure;
   evidence: Evidence[];
-  /** cause is '' when the cause lies beyond the journey's depth. */
+  /** cause is '' when the cause lies outside the walk. */
   atRisk?: { cause: string };
   beyond?: { upstream: number; downstream: number };
   detail?: Detail;
