@@ -237,10 +237,11 @@ the last journey viewed in the tab.
   hook's fallbacks and backoff, and the shell.
 - **End to end.** Playwright runs the built binary as a real demo: one
   held at the failed step and one moving on the timeline. It covers
-  unfolding and folding by mouse and keyboard, the at-risk tab, the return
-  from full history, the degraded states, a stopped and a refused
-  server, the large journey, and the motion button with data still
-  updating. Screenshots of the incident, folded and unfolded in both
+  unfolding and folding by mouse and keyboard, the chips and the at-risk
+  tab, the keyboard's reach and its focus mark, selecting text in a card,
+  the return from full history, the degraded states, a stopped and a refused
+  server, a layout worker that does not load, the large journey, ripples and
+  the live dot, and the motion button with data still updating. Screenshots of the incident, folded and unfolded in both
   themes with reduced motion, must match the approved images exactly,
   with only the live indicator masked.
 
@@ -266,15 +267,15 @@ x86_64, the binary built by:
 
 | What | Bytes |
 |---|---:|
-| `bin/saravus` | 9 810 080 |
-| The built interface, `web/dist/app` | 2 198 369 |
-| Of which `assets/` | 2 162 888 |
+| `bin/saravus` | 9 818 272 |
+| The built interface, `web/dist/app` | 2 200 489 |
+| Of which `assets/` | 2 165 008 |
 | ELK worker script | 1 631 868 |
-| Application JavaScript | 446 338 |
-| Stylesheet | 32 934 |
+| Application JavaScript | 448 034 |
+| Stylesheet | 33 358 |
 | Atkinson Hyperlegible Next, latin, woff2 | 33 996 |
 | Atkinson Hyperlegible Mono, latin, woff2 | 17 752 |
-| Both JavaScript files, each `gzip -9` | 612 861 |
+| Both JavaScript files, each `gzip -9` | 613 395 |
 
 The server does not compress its answers, so a browser fetching directly
 from the binary receives the uncompressed sizes. The gzip figure shows what
@@ -286,8 +287,8 @@ worker to its answer on one machine:
 
 | Layout | Three runs, milliseconds |
 |---|---:|
-| First after loading the page, in a new worker | 136, 128, 128 |
-| After unfolding one card, in the same worker | 28, 28, 28 |
+| First after loading the page, in a new worker | 136, 134, 130 |
+| After unfolding one card, in the same worker | 30, 31, 29 |
 
 These times describe a journey of that size on that machine. They are not a
 bound, and no journey larger than 26 hops has been timed.
