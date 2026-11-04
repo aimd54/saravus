@@ -63,6 +63,8 @@ body {
 :root[data-motion='paused'] .sv-beat { animation: none; }
 .sv-status { padding: 24px; color: var(--sv-muted); }
 .sv-status-failed { color: var(--sv-failed); }
+.sv-stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.sv-banners { position: absolute; top: 0; left: 0; right: 0; z-index: 5; pointer-events: none; }
 .sv-banner { margin: 0; padding: 6px 12px; font-size: 12px; background: var(--sv-unknown-tint); color: var(--sv-text);
   border-bottom: 1px solid var(--sv-border); }
 .sv-app { display: flex; height: 100%; }

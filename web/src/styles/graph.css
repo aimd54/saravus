@@ -71,7 +71,7 @@
 .sv-compact { transition: opacity calc(var(--sv-dur-fold) * 0.4) var(--sv-ease-out) calc(var(--sv-dur-fold) * 0.6); }
 .sv-unfolded .sv-compact { opacity: 0; transition: opacity calc(var(--sv-dur-unfold) / 3) var(--sv-ease-in); }
 .sv-unfolded .sv-chip, .sv-unfolded .sv-badge { display: none; }
-.sv-full-main { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 7px; }
+.sv-full-main { user-select: text; flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 7px; }
 .sv-full-head { display: flex; justify-content: space-between; align-items: center; }
 .sv-team { font-size: 11px; color: var(--sv-muted); border: 1px solid var(--sv-border); border-radius: 999px; padding: 1px 8px; }
 .sv-full-name { font-size: 17px; font-weight: 650; line-height: 20px; overflow-wrap: anywhere; }

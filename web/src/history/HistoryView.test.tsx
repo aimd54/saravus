@@ -31,6 +31,6 @@ it('lists every run and returns to its journey', async () => {
 it('says when a hop has no runs', async () => {
   const empty = JSON.stringify({ ...JSON.parse(body), runs: [] });
   render(<HistoryView id="gold-revenue" from={null} fetcher={(async () => new Response(empty)) as typeof fetch} />);
-  expect(await screen.findByText(/No runs are recorded/)).toBeInTheDocument();
+  expect(await screen.findByText('No runs are recorded for this hop.')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Back to the journey' })).toHaveAttribute('href', '/journey/gold-revenue');
 });

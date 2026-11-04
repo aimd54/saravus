@@ -38,7 +38,9 @@ export interface CanvasProps {
 export function Canvas(p: CanvasProps) {
   const { journey } = p;
   const { paused } = useMotion();
-  const { frame, phase } = useLayout(journey, p.open, p.toggled, paused, p.engine);
+  // The URL can name anything; only a hop with a face to show can unfold.
+  const opened = useMemo(() => p.open.filter((id) => journey.hops.find((h) => h.id === id)?.role !== 'collapsed'), [p.open, journey.hops]);
+  const { frame, phase, failure } = useLayout(journey, opened, p.toggled, paused, p.engine);
   const ripples = useArrivals(journey);
   const [selected, setSelected] = useState<string>();
   const flow = useReactFlow();
@@ -63,13 +65,15 @@ export function Canvas(p: CanvasProps) {
     const b = frame[id];
     setSelected(id);
     if (b) void flow.setCenter(b.x + b.width / 2, b.y + b.height / 2, { zoom: flow.getZoom(), duration: paused ? 0 : 300 });
-    document.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(id)}"]`)?.focus();
+    // preventScroll: setCenter moves the view, and a scroll of the pane would
+    // leave it where React Flow does not know it is.
+    document.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
   };
 
   const wrap = useRef<HTMLDivElement>(null);
   const opening = useRootInView(frame, phase, journey.root, flow, paused, wrap);
 
-  const open = useMemo(() => new Set(p.open), [p.open]);
+  const open = useMemo(() => new Set(opened), [opened]);
   // The cards unfolded in the frame on screen, for a test to wait on: the
   // layout runs after a toggle with the old frame still drawn.
   const shownOpen = journey.hops.filter((h) => frame[h.id]?.width === UNFOLDED.width).map((h) => h.id).join(',');
@@ -107,10 +111,11 @@ export function Canvas(p: CanvasProps) {
         }
       }}>
       <SharedDefs />
+      {failure !== undefined && <p className="sv-status sv-status-failed" role="alert">The journey could not be laid out: {failure}</p>}
       {phase !== 'pending' && (
         <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
-          onNodeClick={(e) => toggleFrom(e.target)} nodesDraggable={false} nodesConnectable={false} deleteKeyCode={null}
-          onlyRenderVisibleElements {...(startAt ? { defaultViewport: startAt } : { fitView: true })} fitViewOptions={{ padding: 0.12, maxZoom: 1 }} minZoom={0.2} maxZoom={1.5}>
+          onNodeClick={(e) => { if (getSelection()?.isCollapsed !== false) toggleFrom(e.target); }} nodesDraggable={false} nodesConnectable={false} deleteKeyCode={null}
+          {...(startAt ? { defaultViewport: startAt } : { fitView: true })} fitViewOptions={{ padding: 0.12, maxZoom: 1 }} minZoom={0.2} maxZoom={1.5}>
           <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="var(--sv-grid)" />
         </ReactFlow>
       )}

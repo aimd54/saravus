@@ -115,6 +115,21 @@ describe('Canvas', { timeout: 30_000 }, () => {
     expect(drawn).toEqual(j.hops.map((h) => h.id).sort());
   });
 
+  it('keeps a collapsed box at its size when the URL names it as open', async () => {
+    const { container } = draw({ open: ['team-ingest'] });
+    await settled();
+    await waitFor(() => expect(container.querySelector('[data-hop="team-ingest"]')).not.toBeNull(), SLOW);
+    expect(screen.getByTestId('canvas')).toHaveAttribute('data-open', '');
+    expect(container.querySelector('[data-hop="team-ingest"]')).toHaveStyle({ width: `${CARD.width}px`, height: `${CARD.height}px` });
+    expect(container.querySelector('[data-hop="team-ingest"]')).not.toHaveClass('sv-unfolded');
+  });
+
+  it('says so when the layout fails, in place of a blank canvas', async () => {
+    const engine: LayoutEngine = () => Promise.reject(new Error('the worker did not start'));
+    draw({ engine });
+    expect(await screen.findByRole('alert', {}, SLOW)).toHaveTextContent('The journey could not be laid out: the worker did not start');
+  });
+
   it('draws every hop once laid out, and toggles cards', async () => {
     const onToggle = vi.fn();
     const { container } = draw({ onToggle });

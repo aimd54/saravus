@@ -31,7 +31,7 @@ export function HistoryView({ id, from, fetcher = fetch }: { id: string; from: s
           <h1>{r.value.hop.name}</h1>
           <p className="sv-muted-line">{r.value.hop.kindLabel.toLowerCase()} · {r.value.hop.team}</p>
           {r.value.runs.length === 0 ? (
-            <p className="sv-status">No runs are recorded for a {r.value.hop.kindLabel.toLowerCase()}.</p>
+            <p className="sv-status">No runs are recorded for this hop.</p>
           ) : (
             <table>
               <thead><tr><th>Started</th><th>State</th><th>Duration</th><th>Rows</th><th>Reason</th></tr></thead>

@@ -24,7 +24,11 @@ export function Rail({ route }: { route: Route }) {
   return (
     <nav className="sv-rail" aria-label="saravus">
       <a href="/" className="sv-rail-mark" onClick={(e) => { e.preventDefault(); navigate('/'); }}><Mark size={26} /></a>
-      <button type="button" aria-label="Search" onClick={() => navigate('/?search=1')}><Search size={17} aria-hidden="true" /></button>
+      <button type="button" aria-label="Search" onClick={() => {
+        navigate('/?search=1');
+        // On the list already, nothing mounts to take the focus.
+        document.querySelector<HTMLElement>('input[type="search"]')?.focus();
+      }}><Search size={17} aria-hidden="true" /></button>
       <button type="button" aria-label="Current journey" aria-current={route.name === 'journey' ? 'page' : undefined}
         disabled={!last} onClick={() => last && navigate(last)}><RouteIcon size={17} aria-hidden="true" /></button>
       <button type="button" aria-label="Journeys" aria-current={route.name === 'home' ? 'page' : undefined}

@@ -51,13 +51,19 @@ test('a lost connection keeps the journey and says when it was observed', async 
     await page.goto(`${LOST}/journey/daily-revenue-dashboard?depth=5`);
     await expect(page.locator('[data-hop]')).toHaveCount(9);
     await expect(page.locator('.sv-live')).toContainText('live');
+    await expect(page.getByTestId('canvas')).toHaveAttribute('data-tween', 'idle');
+    const card = page.locator('[data-hop="daily-revenue"]');
+    const placed = await card.boundingBox();
+    expect(placed).not.toBeNull();
     await stopDemo(demo);
     const banner = page.getByText(/Connection lost\. Showing the journey as observed at 02:40:00; reconnecting\./);
     await expect(banner).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('[data-hop]')).toHaveCount(9);
+    expect(await card.boundingBox()).toEqual(placed);
     demo = await startDemo();
     await expect(page.locator('.sv-live')).toContainText('live', { timeout: 15_000 });
     await expect(banner).toBeHidden();
+    expect(await card.boundingBox()).toEqual(placed);
   } finally {
     await stopDemo(demo);
   }

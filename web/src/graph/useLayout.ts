@@ -19,6 +19,7 @@ export type Phase = 'pending' | 'tweening' | 'idle';
 export function useLayout(journey: Journey | undefined, open: readonly string[], toggled: string | undefined, paused: boolean, engine: LayoutEngine) {
   const [frame, setFrame] = useState<Frame>({});
   const [phase, setPhase] = useState<Phase>('pending');
+  const [failure, setFailure] = useState<string>();
   const shown = useRef<Frame>({});
   // The open cards of the layout on screen. toggled names the card a
   // person last opened or folded, and stays set afterwards, so it counts
@@ -36,6 +37,7 @@ export function useLayout(journey: Journey | undefined, open: readonly string[],
     const toggledNow = shownOpen.current !== undefined && shownOpen.current !== openKey ? toggled : undefined;
     void engine(journey.hops.map((h) => ({ id: h.id, ...(isOpen.has(h.id) ? UNFOLDED : CARD) })), journey.edges).then((placed) => {
       if (cancelled) return;
+      setFailure(undefined);
       const prev = shown.current;
       shownOpen.current = openKey;
       const a = chooseAnchor(toggledNow, open, journey.root, prev);
@@ -60,6 +62,8 @@ export function useLayout(journey: Journey | undefined, open: readonly string[],
         else setPhase('idle');
       };
       raf = requestAnimationFrame(step);
+    }, (e: unknown) => {
+      if (!cancelled) setFailure(e instanceof Error ? e.message : String(e));
     });
     return () => {
       cancelled = true;
@@ -70,5 +74,5 @@ export function useLayout(journey: Journey | undefined, open: readonly string[],
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [structure, openKey]);
 
-  return { frame, phase };
+  return { frame, phase, failure };
 }

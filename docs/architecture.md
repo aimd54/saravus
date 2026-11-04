@@ -215,10 +215,11 @@ the last journey viewed in the tab.
 - **No such hop:** the page says so and links back to the journeys.
 - **No lineage yet:** the single hop is drawn, with a banner saying no
   lineage has been reported.
-- **Connection lost:** the journey stays on screen with a banner giving
-  its observation time, and the live indicator reads "reconnecting" until
+- **Connection lost:** the journey stays on screen with a banner over the
+  canvas, moving no card, giving its observation time, and the live indicator reads "reconnecting" until
   the next event.
-- **Failed:** the page gives the message.
+- **Failed:** the page gives the message, and a layout that fails says so
+  on the canvas.
 - **Missing evidence:** the hop is grey and `unknown`, with the reason in
   its figure. A known failure stays as a dated observation.
 

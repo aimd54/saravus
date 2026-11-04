@@ -140,7 +140,7 @@ function Full({ hop, now, unfolded, onHistory }: CardProps) {
           take the wheel from the canvas (nowheel) and a place in the Tab
           order, named, so the keyboard can scroll it too; otherwise the
           wheel over the card zooms the canvas. */}
-      <div ref={main} className={scrolls ? 'sv-full-main nowheel' : 'sv-full-main'}
+      <div ref={main} className={scrolls ? 'sv-full-main nodrag nopan nowheel' : 'sv-full-main nodrag nopan'}
         {...(scrolls && { role: 'group', 'aria-label': `${hop.name}, details`, tabIndex: 0 })}>
         <div className="sv-full-head">
           <span className="sv-kind"><KindIcon kind={hop.kind} size={12} />{hop.kindLabel}</span>

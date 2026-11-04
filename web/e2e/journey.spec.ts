@@ -156,6 +156,57 @@ test('an at-risk tab with its cause outside the walk leads to the cause', async 
   await expect(page.locator('[data-hop="daily-revenue"]')).toBeVisible();
 });
 
+test('the at-risk tab reaches a cause off screen, and the keyboard reaches every card', async ({ page }) => {
+  await page.goto('/journey/lg-dash-1?depth=10');
+  const canvas = page.getByTestId('canvas');
+  await expect(canvas).toHaveAttribute('data-layout', 'done');
+  await expect(page.locator('[data-hop="lg-dash-1"]')).toBeVisible();
+  const view = (await canvas.boundingBox())!;
+  await page.mouse.move(view.x + view.width - 60, view.y + view.height / 2);
+  const zoom = () => page.locator('.react-flow__viewport').getAttribute('style');
+  await expect.poll(async () => {
+    await page.mouse.wheel(0, -400);
+    return zoom();
+  }).toContain('scale(1.5)');
+  const inView = async (id: string) => {
+    const b = await page.locator(`[data-hop="${id}"]`).boundingBox();
+    return !!b && b.x >= view.x && b.x + b.width <= view.x + view.width;
+  };
+  await page.mouse.move(view.x + view.width - 5, view.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(view.x + view.width - 650, view.y + 8, { steps: 12 });
+  await page.mouse.up();
+  await expect.poll(() => inView('lg-batch-5')).toBe(false);
+  await expect(page.locator('.react-flow__node')).toHaveCount(26);
+  await page.locator('[data-hop="lg-dash-1"]').getByRole('button', { name: /at risk/ }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.react-flow__node[data-id="lg-batch-5"]')).toBeFocused();
+  await expect.poll(() => inView('lg-batch-5')).toBe(true);
+});
+
+test('text in an unfolded card can be selected and copied', async ({ page }) => {
+  await page.goto(`${INCIDENT}&open=daily-revenue`);
+  await settled(page, 'daily-revenue');
+  const card = page.locator('[data-hop="daily-revenue"]');
+  const reason = card.locator('.sv-reason');
+  const b = (await reason.boundingBox())!;
+  const viewport = () => page.locator('.react-flow__viewport').getAttribute('style');
+  const before = await viewport();
+  await page.mouse.move(b.x + 2, b.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width - 2, b.y + b.height - 4, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toContain('ExecutorLost');
+  await expect(card).toHaveAttribute('aria-expanded', 'true');
+  expect(await viewport()).toBe(before);
+  // A click on the selection only clears it; the next folds the card as ever.
+  await reason.click();
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('');
+  await expect(card).toHaveAttribute('aria-expanded', 'true');
+  await reason.click();
+  await expect(card).toHaveAttribute('aria-expanded', 'false');
+});
+
 test('full history returns to the journey as it was', async ({ page }) => {
   await page.goto(`${INCIDENT}&open=daily-revenue`);
   await settled(page, 'daily-revenue');
@@ -218,6 +269,17 @@ test('full history returns to the same zoom and place, by the link and by Back',
   await expect(page.getByRole('link', { name: 'Back to the journey' })).toBeVisible();
   await page.goBack();
   await same();
+});
+
+test('search in the rail focuses the box when the list is already open', async ({ page }) => {
+  await page.goto('/');
+  const box = page.getByRole('searchbox', { name: 'Search journeys' });
+  await expect(box).toBeVisible();
+  const search = page.getByRole('navigation', { name: 'saravus' }).getByRole('button', { name: 'Search' });
+  await search.click();
+  await expect(box).toBeFocused();
+  await search.click();
+  await expect(box).toBeFocused();
 });
 
 test('search in the rail opens the list with the box focused', async ({ page }) => {
