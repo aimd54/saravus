@@ -63,7 +63,9 @@ export function useLayout(journey: Journey | undefined, open: readonly string[],
       };
       raf = requestAnimationFrame(step);
     }, (e: unknown) => {
-      if (!cancelled) setFailure(e instanceof Error ? e.message : String(e));
+      if (cancelled) return;
+      setFailure(e instanceof Error ? e.message : String(e));
+      setPhase('idle');
     });
     return () => {
       cancelled = true;

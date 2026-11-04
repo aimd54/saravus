@@ -202,7 +202,8 @@ A journey's whole view is in its URL:
     /journey/<id>?direction=upstream&depth=3&open=<hop>,<hop>
 
 `direction` and `depth` choose the journey, and `open` lists the unfolded
-cards. Changes replace the current history entry. A full-history page
+cards. Changes to these replace the current history entry; an at-risk tab that
+opens the hop's own journey adds one. A full-history page
 keeps the journey's URL in `from` and returns to it, open cards included.
 The zoom and pan are not in the URL; the page keeps them while it stays open
 and restores them once on that return, by the link or the browser's Back.
@@ -216,10 +217,10 @@ the last journey viewed in the tab.
 - **No lineage yet:** the single hop is drawn, with a banner saying no
   lineage has been reported.
 - **Connection lost:** the journey stays on screen with a banner over the
-  canvas, moving no card, giving its observation time, and the live indicator reads "reconnecting" until
-  the next event.
-- **Failed:** the page gives the message, and a layout that fails says so
-  on the canvas.
+  canvas, moving no card, giving its observation time, and the live indicator
+  reads "reconnecting" until the next event.
+- **Failed:** the page gives the message. A layout that fails, or a layout
+  worker that does not load, says so in a banner over the canvas.
 - **Missing evidence:** the hop is grey and `unknown`, with the reason in
   its figure. A known failure stays as a dated observation.
 

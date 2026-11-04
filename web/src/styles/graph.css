@@ -57,7 +57,7 @@
 .sv-chip { position: absolute; top: 50%; translate: 0 -50%; z-index: 2; font: inherit; font-size: 10px; font-weight: 600;
   color: var(--sv-muted); background: var(--sv-canvas); border: 1px solid var(--sv-border); border-radius: 999px;
   padding: 0 5px; line-height: 14px; cursor: pointer; }
-.sv-chip:disabled { cursor: default; }
+.sv-chip:disabled { cursor: default; border-style: dashed; }
 .sv-chip-up { left: -14px; }
 .sv-chip-down { right: -14px; }
 

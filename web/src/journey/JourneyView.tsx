@@ -26,7 +26,7 @@ export function JourneyView({ id, search, engine, transport }: { id: string; sea
     if (open.length === 0) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      setToggled(open.at(-1));
+      setToggled(open.filter((o) => live.journey?.hops.find((h) => h.id === o)?.role !== 'collapsed').at(-1));
       navigate(journeyHref(id, { ...params, open: [] }), { replace: true });
     };
     window.addEventListener('keydown', onKey);

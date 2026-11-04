@@ -54,6 +54,12 @@ test('an unknown hop says so', async ({ page }) => {
   await expect(page.getByText('No hop is named “nowhere”.')).toBeVisible();
 });
 
+test('a layout worker that does not load says so', async ({ page }) => {
+  await page.route('**/*elk-worker*', (r) => r.abort());
+  await page.goto('/journey/daily-revenue-dashboard?depth=5');
+  await expect(page.getByRole('alert')).toContainText('The journey could not be laid out');
+});
+
 test('a lost connection keeps the journey and says when it was observed', async ({ page }) => {
   let demo = await startDemo();
   try {

@@ -127,7 +127,10 @@ describe('Canvas', { timeout: 30_000 }, () => {
   it('says so when the layout fails, in place of a blank canvas', async () => {
     const engine: LayoutEngine = () => Promise.reject(new Error('the worker did not start'));
     draw({ engine });
-    expect(await screen.findByRole('alert', {}, SLOW)).toHaveTextContent('The journey could not be laid out: the worker did not start');
+    const alert = await screen.findByRole('alert', {}, SLOW);
+    expect(alert).toHaveTextContent('The journey could not be laid out: the worker did not start');
+    // Over the canvas, so that a later failure moves no card.
+    expect(alert.closest('.sv-banners')).not.toBeNull();
   });
 
   it('draws every hop once laid out, and toggles cards', async () => {

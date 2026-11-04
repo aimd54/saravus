@@ -8,7 +8,7 @@ import { LiveIndicator } from './LiveIndicator';
 
 const live = (refreshes: number): Live => ({ status: 'live', refreshes, receivedAt: new Date() });
 
-it('beats once per refresh: each refresh draws a new beat, which plays its animation', () => {
+it('draws a new beat for each refresh, which starts its animation again', () => {
   const { container, rerender } = render(<LiveIndicator live={live(1)} />);
   const first = container.querySelector('.sv-beat');
   expect(first).not.toBeNull();

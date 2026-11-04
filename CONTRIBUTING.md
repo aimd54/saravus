@@ -37,7 +37,7 @@
 
 ## Source headers
 
-Source files, workflows and the build files start with:
+Source files, workflows and the Makefile start with:
 
     Copyright The saravus Authors
     SPDX-License-Identifier: Apache-2.0

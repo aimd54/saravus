@@ -117,8 +117,12 @@ test('a card reached by the keyboard is marked, and so is a cause once selected'
   const before = await bodyStroke(page, 'gold-revenue');
   expect(before.stroke).not.toBe(before.accent);
   await page.locator('.react-flow__node[data-id="daily-revenue"]').focus();
-  await page.keyboard.press('Tab');
-  while (await page.evaluate(() => document.activeElement?.getAttribute('data-id')) !== 'gold-revenue') await page.keyboard.press('Tab');
+  let reached = false;
+  for (let i = 0; i < 40 && !reached; i++) {
+    await page.keyboard.press('Tab');
+    reached = await page.evaluate(() => document.activeElement?.getAttribute('data-id')) === 'gold-revenue';
+  }
+  expect(reached, 'Tab reached gold-revenue').toBe(true);
   // The outline fades between colours, so each check waits out the fade.
   await expect.poll(async () => { const b = await bodyStroke(page, 'gold-revenue'); return b.stroke === b.accent && b.width === '2px'; }).toBe(true);
   await page.locator('[data-hop="daily-revenue-dashboard"]').getByRole('button', { name: /at risk/ }).click();
@@ -193,10 +197,17 @@ test('an at-risk tab with its cause outside the walk leads to the cause', async 
   await expect(page.locator('[data-hop]')).toHaveCount(1);
   await page.getByRole('button', { name: /at risk/ }).click();
   await expect.poll(() => new URL(page.url()).searchParams.get('direction')).toBe('upstream');
-  await expect(page.locator('[data-hop="daily-revenue"]')).toBeVisible();
+  const view = (await page.getByTestId('canvas').boundingBox())!;
+  await expect.poll(async () => {
+    const b = await page.locator('[data-hop="daily-revenue"]').boundingBox();
+    return !!b && b.x >= view.x && b.x + b.width <= view.x + view.width && b.y >= view.y && b.y + b.height <= view.y + view.height;
+  }).toBe(true);
+  await page.goBack();
+  await expect.poll(() => new URL(page.url()).searchParams.get('direction')).toBe('downstream');
+  await expect(page.locator('[data-hop]')).toHaveCount(1);
 });
 
-test('the at-risk tab reaches a cause off screen, and the keyboard reaches every card', async ({ page }) => {
+test('the at-risk tab reaches a cause off screen', async ({ page }) => {
   await page.goto('/journey/lg-dash-1?depth=10');
   const canvas = page.getByTestId('canvas');
   await expect(canvas).toHaveAttribute('data-layout', 'done');
@@ -224,6 +235,38 @@ test('the at-risk tab reaches a cause off screen, and the keyboard reaches every
   await expect.poll(() => inView('lg-batch-5')).toBe(true);
 });
 
+test('Tab reaches a card off screen, and the view follows what has the focus', async ({ page }) => {
+  await page.goto('/journey/lg-dash-1?depth=10');
+  const canvas = page.getByTestId('canvas');
+  await expect(canvas).toHaveAttribute('data-layout', 'done');
+  await expect(page.locator('[data-hop="lg-dash-1"]')).toBeVisible();
+  const view = (await canvas.boundingBox())!;
+  await page.mouse.move(view.x + view.width - 60, view.y + view.height / 2);
+  await expect.poll(async () => {
+    await page.mouse.wheel(0, -400);
+    return page.locator('.react-flow__viewport').getAttribute('style');
+  }).toContain('scale(1.5)');
+  await page.mouse.move(view.x + view.width - 5, view.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(view.x + view.width - 650, view.y + 8, { steps: 12 });
+  await page.mouse.up();
+  const start = (await page.locator('[data-hop="lg-dash-1"]').boundingBox())!;
+  expect(start.x + start.width).toBeLessThanOrEqual(view.x + view.width);
+  await page.locator('.react-flow__node[data-id="lg-dash-1"]').focus();
+  // Backwards, since going forwards a node takes the focus before its buttons.
+  const focusedInView = () => page.evaluate((v) => {
+    const b = document.activeElement!.getBoundingClientRect();
+    return b.left >= v.x && b.right <= v.x + v.width && b.top >= v.y && b.bottom <= v.y + v.height;
+  }, view);
+  let reached = false;
+  for (let i = 0; i < 120 && !reached; i++) {
+    await page.keyboard.press('Shift+Tab');
+    await expect.poll(focusedInView, { message: `stop ${i} in view` }).toBe(true);
+    reached = await page.evaluate(() => document.activeElement?.getAttribute('data-id')) === 'lg-batch-5';
+  }
+  expect(reached, 'Shift+Tab reached lg-batch-5').toBe(true);
+});
+
 test('text in an unfolded card can be selected and copied', async ({ page }) => {
   await page.goto(`${INCIDENT}&open=daily-revenue`);
   await settled(page, 'daily-revenue');
@@ -245,6 +288,58 @@ test('text in an unfolded card can be selected and copied', async ({ page }) => 
   await expect(card).toHaveAttribute('aria-expanded', 'true');
   await reason.click();
   await expect(card).toHaveAttribute('aria-expanded', 'false');
+});
+
+async function selectReason(page: Page) {
+  const b = (await page.locator('[data-hop="daily-revenue"] .sv-reason').boundingBox())!;
+  await page.mouse.move(b.x + 2, b.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width - 2, b.y + b.height - 4, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toContain('ExecutorLost');
+}
+
+test('a selection in one card leaves the others free to unfold', async ({ page }) => {
+  await page.goto(`${INCIDENT}&open=daily-revenue`);
+  await settled(page, 'daily-revenue');
+  await selectReason(page);
+  await page.locator('[data-hop="gold-revenue"] .sv-compact .sv-name').click();
+  await expect(page.locator('[data-hop="gold-revenue"]')).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('a selection folded away with its card leaves every card free', async ({ page }) => {
+  await page.goto(`${INCIDENT}&open=daily-revenue`);
+  await settled(page, 'daily-revenue');
+  await selectReason(page);
+  await page.keyboard.press('Escape');
+  await settled(page);
+  await page.locator('[data-hop="gold-revenue"] .sv-compact .sv-name').click();
+  await expect(page.locator('[data-hop="gold-revenue"]')).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('a double click selects a word in an unfolded card, which stays open and still', async ({ page }) => {
+  await page.goto(`${INCIDENT}&open=daily-revenue`);
+  await settled(page, 'daily-revenue');
+  const viewport = () => page.locator('.react-flow__viewport').getAttribute('style');
+  const before = await viewport();
+  await page.locator('[data-hop="daily-revenue"] .sv-reason').dblclick({ position: { x: 30, y: 12 } });
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toContain('ExecutorLost');
+  await page.waitForTimeout(400);
+  await expect(page.locator('[data-hop="daily-revenue"]')).toHaveAttribute('aria-expanded', 'true');
+  expect(await viewport()).toBe(before);
+});
+
+test('Esc ignores a collapsed box named in the URL when choosing what holds still', async ({ page }) => {
+  // A card upstream of the box, so holding the box still would move the card.
+  await page.goto(`${INCIDENT}&open=sales-events,team-ingest`);
+  await settled(page, 'sales-events');
+  const card = page.locator('[data-hop="sales-events"]');
+  const b = (await card.boundingBox())!;
+  await page.keyboard.press('Escape');
+  await settled(page);
+  const a = (await card.boundingBox())!;
+  expect(a.x).toBeCloseTo(b.x, 0);
+  expect(a.y + a.height / 2).toBeCloseTo(b.y + b.height / 2, 0);
 });
 
 test('full history returns to the journey as it was', async ({ page }) => {

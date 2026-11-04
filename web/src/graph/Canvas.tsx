@@ -3,7 +3,7 @@
 
 import { Background, BackgroundVariant, ReactFlow, useReactFlow } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import type { Journey } from '../api/types';
 import { useMotion } from '../motion/Motion';
 import { useArrivals } from './arrivals';
@@ -18,6 +18,7 @@ import { forgetView, recallView, rememberView, restoredView } from './viewMemory
 
 const nodeTypes = { hop: HopNode };
 const edgeTypes = { flow: FlowEdge };
+const DOUBLE_CLICK_MS = 250;
 
 export interface CanvasProps {
   journey: Journey;
@@ -65,8 +66,8 @@ export function Canvas(p: CanvasProps) {
     const b = frame[id];
     setSelected(id);
     if (b) void flow.setCenter(b.x + b.width / 2, b.y + b.height / 2, { zoom: flow.getZoom(), duration: paused ? 0 : 300 });
-    // preventScroll: setCenter moves the view, and a scroll of the pane would
-    // leave it where React Flow does not know it is.
+    // setCenter moves the view; the browser's own scroll to the focus would
+    // only fight it for a moment.
     document.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
   };
 
@@ -100,8 +101,45 @@ export function Canvas(p: CanvasProps) {
     p.onToggle(hop.id);
   };
 
+  // Text in an unfolded card can be selected, so a click there waits to see
+  // whether it is the start of a double click, and one that ends a selection
+  // folds nothing. Only a selection in that same text counts: one elsewhere
+  // says nothing about this click.
+  const toggleLatest = useRef(toggleFrom);
+  useEffect(() => { toggleLatest.current = toggleFrom; });
+  const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(pending.current), []);
+  const onCardClick = (e: ReactMouseEvent) => {
+    const target = e.target as HTMLElement;
+    const text = target.closest('.sv-full-main');
+    if (!text || target.closest('a, button')) {
+      toggleFrom(target);
+      return;
+    }
+    clearTimeout(pending.current);
+    const sel = getSelection();
+    if (e.detail > 1 || (sel && sel.toString() !== '' && text.contains(sel.anchorNode))) return;
+    pending.current = setTimeout(() => toggleLatest.current(target), DOUBLE_CLICK_MS);
+  };
+
+  // React Flow brings a node into view only if it is wholly off screen, and
+  // never for a button inside one, which Shift+Tab reaches first. A mouse
+  // click needs none of this, and must not move what it was aimed at.
+  const followFocus = (e: FocusEvent) => {
+    const target = e.target as HTMLElement;
+    const node = target.closest<HTMLElement>('.react-flow__node');
+    if (!node || !target.matches(':focus-visible') || !wrap.current) return;
+    const at = target.getBoundingClientRect();
+    const view = wrap.current.getBoundingClientRect();
+    if (at.left >= view.left && at.right <= view.right && at.top >= view.top && at.bottom <= view.bottom) return;
+    const b = frame[node.getAttribute('data-id') ?? ''];
+    // At once: Tab can outrun a glide, whose end would leave the next stop out
+    // of view.
+    if (b) void flow.setCenter(b.x + b.width / 2, b.y + b.height / 2, { zoom: flow.getZoom() });
+  };
+
   return (
-    <div ref={wrap} className="sv-canvas" data-testid="canvas" data-layout={phase === 'pending' ? 'pending' : 'done'}
+    <div ref={wrap} className="sv-canvas" onFocus={followFocus} data-testid="canvas" data-layout={phase === 'pending' ? 'pending' : 'done'}
       data-tween={phase === 'tweening' ? 'running' : 'idle'} data-open={shownOpen}
       onKeyDown={(e: KeyboardEvent) => {
         // A button or link inside a card keeps its own Enter and Space.
@@ -111,10 +149,12 @@ export function Canvas(p: CanvasProps) {
         }
       }}>
       <SharedDefs />
-      {failure !== undefined && <p className="sv-status sv-status-failed" role="alert">The journey could not be laid out: {failure}</p>}
+      {failure !== undefined && (
+        <div className="sv-banners"><p className="sv-banner" role="alert">The journey could not be laid out: {failure}</p></div>
+      )}
       {phase !== 'pending' && (
         <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
-          onNodeClick={(e) => { if (getSelection()?.isCollapsed !== false) toggleFrom(e.target); }} nodesDraggable={false} nodesConnectable={false} deleteKeyCode={null}
+          onNodeClick={onCardClick} nodesDraggable={false} nodesConnectable={false} deleteKeyCode={null}
           {...(startAt ? { defaultViewport: startAt } : { fitView: true })} fitViewOptions={{ padding: 0.12, maxZoom: 1 }} minZoom={0.2} maxZoom={1.5}>
           <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="var(--sv-grid)" />
         </ReactFlow>

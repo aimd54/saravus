@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { historyHref, journeyHref, match, parseJourneyParams, safeReturn } from './router';
+import { historyHref, journeyHref, match, navigate, parseJourneyParams, safeReturn } from './router';
 
 describe('routes', () => {
   it.each([
@@ -40,5 +40,18 @@ describe('returning from history', () => {
     for (const from of ['https://evil.internal/journey/x', '//evil.internal/journey/x', '/elsewhere', null]) {
       expect(safeReturn(from, 'daily-revenue')).toBe('/journey/daily-revenue');
     }
+  });
+});
+
+describe('navigate', () => {
+  it('adds a history entry for a new address and none for the one already open', () => {
+    history.replaceState(null, '', '/');
+    navigate('/?search=1');
+    const entries = history.length;
+    expect(location.search).toBe('?search=1');
+    navigate('/?search=1');
+    expect(history.length).toBe(entries);
+    navigate('/');
+    expect(history.length).toBe(entries + 1);
   });
 });

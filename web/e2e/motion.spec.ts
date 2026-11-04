@@ -97,3 +97,12 @@ test('a state arriving ripples, and not while motion is paused', async ({ page }
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'paused');
   expect((await look()).display).toBe('none');
 });
+
+test('the live dot has a beat to play, and none while paused', async ({ page }) => {
+  await page.goto('/journey/daily-revenue-dashboard?direction=upstream&depth=5');
+  const beat = page.locator('.sv-beat');
+  await expect(beat).toBeAttached();
+  await expect.poll(() => beat.evaluate((el) => getComputedStyle(el).animationName)).toBe('sv-beat');
+  await page.getByRole('button', { name: 'motion' }).click();
+  await expect.poll(() => beat.evaluate((el) => getComputedStyle(el).animationName)).toBe('none');
+});
