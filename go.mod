@@ -2,7 +2,7 @@ module github.com/aimd54/saravus
 
 // Minor only, no patch: setup-go installs exactly what this names, so a
 // pinned patch builds every release on that patch until someone notices.
-go 1.27.0
+go 1.27
 
 // npm packages sometimes ship Go files; none of them belongs to this module.
 ignore ./web/node_modules
