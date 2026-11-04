@@ -54,6 +54,26 @@ func startDemo(t *testing.T) (string, context.CancelFunc, <-chan int, *lockedBuf
 	return base, cancel, done, &errOut
 }
 
+// The demo has no login, so its default address must stay on the loopback.
+func TestDemoDefaults(t *testing.T) {
+	f := newDemoCmd().Flags()
+	for name, want := range map[string]string{
+		"addr":          "127.0.0.1:8080",
+		"step":          "0",
+		"advance":       "true",
+		"advance-every": "4",
+		"refresh":       "15s",
+	} {
+		got := f.Lookup(name)
+		if got == nil {
+			t.Fatalf("no flag --%s", name)
+		}
+		if got.DefValue != want {
+			t.Errorf("--%s defaults to %q, want %q", name, got.DefValue, want)
+		}
+	}
+}
+
 func TestDemoServesAndStops(t *testing.T) {
 	base, cancel, done, errOut := startDemo(t)
 	res, err := http.Get(base + "/api/v1/journeys/daily-revenue-dashboard?depth=5")

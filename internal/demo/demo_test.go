@@ -142,6 +142,28 @@ func told(t *testing.T, ticks <-chan struct{}, what string) {
 	}
 }
 
+func TestStoppedSubscriptionIsForgotten(t *testing.T) {
+	d := newDemo(t, Options{Refresh: time.Minute})
+	ticks, stop := d.Subscribe()
+	_, other := d.Subscribe()
+	defer other()
+	d.refresh()
+	told(t, ticks, "before stopping")
+	stop()
+	d.mu.Lock()
+	n := len(d.subs)
+	d.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("%d subscribers after stopping one of two, want 1", n)
+	}
+	d.refresh()
+	select {
+	case <-ticks:
+		t.Fatal("a stopped subscription was still told of a refresh")
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
 func TestAdvanceAfterEveryNRefreshes(t *testing.T) {
 	d := newDemo(t, Options{Advance: true, AdvanceEvery: 2, Refresh: time.Minute})
 	ticks, stop := d.Subscribe()
