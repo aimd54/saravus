@@ -40,10 +40,13 @@ missing evidence and a dated known failure, and a table with no lineage.
 by subcommand, `intake` and `web`. Neither exists yet; they arrive with
 the OpenLineage intake and the store.
 
-The interface's third-party licences are served at `/licenses.md`, a file
-Vite writes during the build. `NOTICE` lists the Go modules linked into
-the binary; `hack/gennotice` generates it, and `make notice-check` fails
-when it no longer matches the module graph.
+The licences of the packages bundled into the interface's scripts are served
+at `/licenses.md`, a file Vite writes during the build. `NOTICE` reproduces
+the NOTICE files of the Go modules linked into the binary, and names the
+embedded fonts and elkjs's source; `hack/gennotice` generates it, and `make
+notice-check` fails when it no longer matches the module graph. The fonts'
+licence text is not in the binary yet, and joins it with the release
+packaging.
 
 ## The journey API
 
@@ -246,9 +249,7 @@ Four workflows are in `.github/workflows`: `ci.yml`, `codeql.yml`,
 `docs.yml` and `scorecard.yml`, with Dependabot configured beside them.
 `ci.yml` and `docs.yml` together run the same gates as `make check`, split
 into jobs; `ci.yml` adds a vulnerability scan and the Playwright suite in
-the pinned image, where that job also builds the binary. CI has not run yet:
-the workflows take effect from the repository's first push, and until then
-only their local checks stand behind them.
+the pinned image, where that job also builds the binary.
 
 ## Measured sizes
 

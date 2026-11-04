@@ -53,11 +53,10 @@ governed by their own license terms, which this file does not modify. The
 Apache License itself is in LICENSE.
 `
 
-// platforms mirrors the goos/goarch matrix in .goreleaser.yaml. Packages are
-// selected per platform, so the set of linked modules differs between them:
-// prometheus/procfs reaches the linux binaries and not the darwin one. The
-// union is what the archives collectively ship, so the union is what has to
-// be attributed. Add a row here when the release matrix gains a platform.
+// platforms lists the goos/goarch pairs a release builds. Packages are selected
+// per platform, so the set of linked modules can differ between them. The union
+// is what the archives collectively ship, so the union is what has to be
+// attributed. Add a row here when the release matrix gains a platform.
 var platforms = []struct{ goos, goarch string }{
 	{"linux", "amd64"},
 	{"linux", "arm64"},

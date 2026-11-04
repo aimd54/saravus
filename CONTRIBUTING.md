@@ -37,7 +37,7 @@
 
 ## Source headers
 
-Every file that can carry a comment starts with:
+Source files, workflows and the build files start with:
 
     Copyright The saravus Authors
     SPDX-License-Identifier: Apache-2.0

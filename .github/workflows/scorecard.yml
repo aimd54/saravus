@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # OpenSSF Scorecard supply-chain security analysis.
-# Results feed the badge in README.md and the repo's code-scanning tab.
+# Results feed the repository's code-scanning tab.
 
 name: Scorecard
 
