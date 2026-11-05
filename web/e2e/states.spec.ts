@@ -10,7 +10,8 @@ import { expect, test } from '@playwright/test';
 const LOST = 'http://127.0.0.1:8097';
 
 async function startDemo(): Promise<ChildProcess> {
-  const p = spawn('../bin/saravus', ['demo', '--addr', '127.0.0.1:8097', '--step', '1', '--advance=false', '--refresh', '1s'], { stdio: 'ignore' });
+  // No refreshes, which would move the observed time the test reads.
+  const p = spawn('../bin/saravus', ['demo', '--addr', '127.0.0.1:8097', '--step', '1', '--advance=false', '--refresh', '1h'], { stdio: 'ignore' });
   await expect.poll(() => fetch(`${LOST}/healthz`).then((r) => r.status, () => 0), { timeout: 20_000 }).toBe(200);
   return p;
 }
