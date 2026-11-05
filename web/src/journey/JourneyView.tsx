@@ -46,11 +46,12 @@ export function JourneyView({ id, search, engine, transport }: { id: string; sea
         onDirection={(d) => go({ direction: d })} onDepth={(d) => go({ depth: d })} />
       {live.status === 'loading' && <p className="sv-status" role="status">Loading the journey…</p>}
       {live.status === 'missing' && <p className="sv-status" role="status">No hop is named “{id}”. <a href="/">Back to the journeys</a></p>}
-      {live.status === 'failed' && <p className="sv-status sv-status-failed" role="status">The journey could not be loaded: {live.message}</p>}
+      {live.status === 'failed' && !j && <p className="sv-status sv-status-failed" role="status">The journey could not be loaded: {live.message}</p>}
       {j && (
         <ReactFlowProvider>
           <Canvas journey={j} open={open} toggled={toggled} engine={engine} onToggle={toggle} viewKey={href({})}
             banners={<>
+              {live.status === 'failed' && <p className="sv-banner" role="status">The journey could not be loaded: {live.message}</p>}
               {live.status === 'reconnecting' && (
                 <p className="sv-banner" role="status">Connection lost. Showing the journey as observed at {clock(j.observedAt)}; reconnecting.</p>
               )}

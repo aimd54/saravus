@@ -110,6 +110,7 @@ export function Canvas(p: CanvasProps) {
   // it folds nothing. A click in the text waits to see whether it starts a double
   // click, and folds only if the card is still open with nothing selected by then.
   const pressed = useRef<Element | null>(null);
+  const selectedAtPress = useRef(false);
   const foldLatest = useRef<(id: string) => void>(() => {});
   useEffect(() => {
     foldLatest.current = (id) => {
@@ -120,7 +121,9 @@ export function Canvas(p: CanvasProps) {
   useEffect(() => () => clearTimeout(waiting.current?.timer), []);
   const onCardClick = (e: ReactMouseEvent) => {
     const target = e.target as HTMLElement;
-    if (pressed.current?.closest('.sv-full-main') && getSelection()?.toString()) return;
+    // detail 0 is a click with no press behind it, from a script or assistive
+    // technology. Firefox has cleared a selection by now if the press was on it.
+    if (e.detail > 0 && pressed.current?.closest('.sv-full-main') && (selectedAtPress.current || getSelection()?.toString())) return;
     if (!target.closest('.sv-full-main') || target.closest('a, button')) {
       toggleFrom(target);
       return;
@@ -169,7 +172,7 @@ export function Canvas(p: CanvasProps) {
   };
 
   return (
-    <div ref={wrap} className="sv-canvas" onFocus={followFocus} onMouseDownCapture={(e) => { pressed.current = e.target as Element; }} data-testid="canvas" data-layout={phase === 'pending' ? 'pending' : 'done'}
+    <div ref={wrap} className="sv-canvas" onFocus={followFocus} onMouseDownCapture={(e) => { pressed.current = e.target as Element; selectedAtPress.current = !!getSelection()?.toString(); }} data-testid="canvas" data-layout={phase === 'pending' ? 'pending' : 'done'}
       data-tween={phase === 'tweening' ? 'running' : 'idle'} data-open={shownOpen}
       onKeyDown={(e: KeyboardEvent) => {
         // A button or link inside a card keeps its own Enter and Space.

@@ -312,6 +312,14 @@ test('a selection in one card leaves the others free to unfold', async ({ page }
   await expect(page.locator('[data-hop="gold-revenue"]')).toHaveAttribute('aria-expanded', 'true');
 });
 
+test('a click with no press, as assistive technology sends, works beside a selection', async ({ page }) => {
+  await page.goto(`${INCIDENT}&open=daily-revenue`);
+  await settled(page, 'daily-revenue');
+  await selectReason(page);
+  await page.locator('[data-hop="gold-revenue"] .sv-compact .sv-name').evaluate((el: HTMLElement) => el.click());
+  await expect(page.locator('[data-hop="gold-revenue"]')).toHaveAttribute('aria-expanded', 'true');
+});
+
 test('a selection folded away with its card leaves every card free', async ({ page }) => {
   await page.goto(`${INCIDENT}&open=daily-revenue`);
   await settled(page, 'daily-revenue');

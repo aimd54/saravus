@@ -62,6 +62,13 @@ test('a layout worker that does not load says so', async ({ page }) => {
   await expect(page.getByTestId('canvas')).toHaveAttribute('data-layout', 'done');
 });
 
+test('a stream the decoder refuses says so over the journey, moving no card', async ({ page }) => {
+  await page.route(/\/api\/v1\/journeys\/[^/?]+\/live\?/, (r) => r.fulfill({ contentType: 'text/event-stream', body: 'event: journey\ndata: {}\n\n' }));
+  await page.goto('/journey/daily-revenue-dashboard?depth=5');
+  await expect(page.locator('.sv-banners').getByText('The journey could not be loaded')).toBeVisible();
+  await expect(page.locator('[data-hop]')).toHaveCount(9);
+});
+
 test('a lost connection keeps the journey and says when it was observed', async ({ page }) => {
   let demo = await startDemo();
   try {
