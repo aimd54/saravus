@@ -4,6 +4,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const INCIDENT = '/journey/daily-revenue-dashboard?direction=upstream&depth=5';
+// Longer than a click in a card's text waits before it folds the card.
+const FOLD_WAIT = 400;
 
 // The layout for the open cards is on screen and still. After a toggle
 // the old frame stays drawn, idle, while the new layout runs, so the open
@@ -280,11 +282,14 @@ test('text in an unfolded card can be selected and copied', async ({ page }) => 
   await page.mouse.move(b.x + b.width - 2, b.y + b.height - 4, { steps: 8 });
   await page.mouse.up();
   await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toContain('ExecutorLost');
+  // A fold waits out a possible double click, so check after that wait.
+  await page.waitForTimeout(FOLD_WAIT);
   await expect(card).toHaveAttribute('aria-expanded', 'true');
   expect(await viewport()).toBe(before);
   // A click on the selection only clears it; the next folds the card as ever.
   await reason.click();
   await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('');
+  await page.waitForTimeout(FOLD_WAIT);
   await expect(card).toHaveAttribute('aria-expanded', 'true');
   await reason.click();
   await expect(card).toHaveAttribute('aria-expanded', 'false');
@@ -324,9 +329,79 @@ test('a double click selects a word in an unfolded card, which stays open and st
   const before = await viewport();
   await page.locator('[data-hop="daily-revenue"] .sv-reason').dblclick({ position: { x: 30, y: 12 } });
   await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toContain('ExecutorLost');
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(FOLD_WAIT);
   await expect(page.locator('[data-hop="daily-revenue"]')).toHaveAttribute('aria-expanded', 'true');
   expect(await viewport()).toBe(before);
+});
+
+test('a selection dragged past the end of the text keeps the card open', async ({ page }) => {
+  await page.goto(`${INCIDENT}&open=daily-revenue`);
+  await settled(page, 'daily-revenue');
+  const card = page.locator('[data-hop="daily-revenue"]');
+  const b = (await page.locator('[data-hop="daily-revenue"] .sv-reason').boundingBox())!;
+  const c = (await card.boundingBox())!;
+  await page.mouse.move(b.x + 2, b.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(c.x + c.width - 4, b.y + b.height - 4, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toContain('ExecutorLost');
+  await page.waitForTimeout(FOLD_WAIT);
+  await expect(card).toHaveAttribute('aria-expanded', 'true');
+  expect(await page.evaluate(() => getSelection()?.toString())).toContain('ExecutorLost');
+});
+
+test('a card folded by Esc during the wait stays folded', async ({ page }) => {
+  await page.goto(`${INCIDENT}&open=daily-revenue`);
+  await settled(page, 'daily-revenue');
+  await page.locator('[data-hop="daily-revenue"] .sv-reason').click();
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(FOLD_WAIT);
+  await expect(page.locator('[data-hop="daily-revenue"]')).toHaveAttribute('aria-expanded', 'false');
+  expect(new URL(page.url()).searchParams.get('open')).toBeNull();
+});
+
+test('clicks in the text of two cards fold both', async ({ page }) => {
+  await page.goto(`${INCIDENT}&open=daily-revenue,gold-revenue`);
+  await settled(page, 'daily-revenue,gold-revenue');
+  await page.locator('[data-hop="daily-revenue"] .sv-full-name').click();
+  await page.locator('[data-hop="gold-revenue"] .sv-full-name').click();
+  await expect(page.locator('[data-hop="daily-revenue"]')).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('[data-hop="gold-revenue"]')).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('a chip at the greatest depth counts, cannot be pressed, and looks it', async ({ page }) => {
+  // No demo journey reaches depth 10 with more beyond, so ask for a shorter walk.
+  await page.route(/\/api\/v1\/journeys\/daily-revenue-dashboard.*depth=10/, (r) => r.continue({ url: r.request().url().replace('depth=10', 'depth=1') }));
+  await page.goto('/journey/daily-revenue-dashboard?direction=upstream&depth=10');
+  const chip = page.getByRole('button', { name: /more upstream/ }).first();
+  await expect(chip).toBeDisabled();
+  expect(await chip.evaluate((el) => getComputedStyle(el).borderStyle)).toBe('dashed');
+});
+
+test('on a short window the view follows a focused button inside a tall card', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 500 });
+  await page.goto(`${INCIDENT}&open=daily-revenue`);
+  const canvas = page.getByTestId('canvas');
+  await expect(canvas).toHaveAttribute('data-open', 'daily-revenue');
+  await expect(canvas).toHaveAttribute('data-tween', 'idle');
+  const view = (await canvas.boundingBox())!;
+  await page.mouse.move(view.x + 8, view.y + 8);
+  await expect.poll(async () => {
+    await page.mouse.wheel(0, -400);
+    return page.locator('.react-flow__viewport').getAttribute('style');
+  }).toContain('scale(1.5)');
+  await page.locator('.react-flow__node[data-id="daily-revenue"]').focus();
+  const history = page.locator('[data-hop="daily-revenue"]').getByRole('button', { name: 'Full history' });
+  let reached = false;
+  for (let i = 0; i < 20 && !reached; i++) {
+    await page.keyboard.press('Tab');
+    reached = await history.evaluate((el) => el === document.activeElement);
+  }
+  expect(reached, 'Tab reached Full history').toBe(true);
+  await expect.poll(async () => {
+    const b = (await history.boundingBox())!;
+    return b.y >= view.y && b.y + b.height <= view.y + view.height && b.x >= view.x && b.x + b.width <= view.x + view.width;
+  }).toBe(true);
 });
 
 test('Esc ignores a collapsed box named in the URL when choosing what holds still', async ({ page }) => {

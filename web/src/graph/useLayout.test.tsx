@@ -106,6 +106,24 @@ describe('useLayout, when a layout fails', () => {
   });
 });
 
+describe('useLayout, when a layout fails during a tween', () => {
+  it('does not stay tweening', async () => {
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(() => 1);
+    vi.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(() => {});
+    let fail = false;
+    const flaky: LayoutEngine = (nodes, edges) => (fail ? Promise.reject(new Error('no answer')) : engine(nodes, edges));
+    const j = journey(['r', 'a']);
+    const { result, rerender } = renderHook((p: Props) => useLayout(p.j, p.open, p.toggled, false, flaky), { initialProps: { j, open: [] } as Props });
+    await waitFor(() => expect(result.current.phase).toBe('idle'));
+    rerender({ j, open: ['a'], toggled: 'a' });
+    await waitFor(() => expect(result.current.phase).toBe('tweening'));
+    fail = true;
+    rerender({ j, open: [], toggled: 'a' });
+    await waitFor(() => expect(result.current.failure).toBe('no answer'));
+    expect(result.current.phase).toBe('idle');
+  });
+});
+
 describe('useLayout, when a live update meets a toggle', () => {
   it('keeps the card just unfolded where it was, though the update cancels its layout', async () => {
     // An engine whose layouts land only when released, so the update

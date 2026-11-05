@@ -131,6 +131,19 @@ describe('Canvas', { timeout: 30_000 }, () => {
     expect(alert).toHaveTextContent('The journey could not be laid out: the worker did not start');
     // Over the canvas, so that a later failure moves no card.
     expect(alert.closest('.sv-banners')).not.toBeNull();
+    expect(screen.getByTestId('canvas')).toHaveAttribute('data-layout', 'done');
+  });
+
+  it('stacks its own message with the ones it is given, so none hides another', async () => {
+    const engine: LayoutEngine = () => Promise.reject(new Error('no answer'));
+    render(
+      <ReactFlowProvider>
+        <Canvas journey={journey} open={[]} engine={engine} onToggle={vi.fn()} onHistory={vi.fn()}
+          banners={<p role="status">Connection lost.</p>} />
+      </ReactFlowProvider>,
+    );
+    const alert = await screen.findByRole('alert', {}, SLOW);
+    expect(screen.getByRole('status').parentElement).toBe(alert.parentElement);
   });
 
   it('draws every hop once laid out, and toggles cards', async () => {

@@ -48,28 +48,25 @@ export function JourneyView({ id, search, engine, transport }: { id: string; sea
       {live.status === 'missing' && <p className="sv-status" role="status">No hop is named “{id}”. <a href="/">Back to the journeys</a></p>}
       {live.status === 'failed' && <p className="sv-status sv-status-failed" role="status">The journey could not be loaded: {live.message}</p>}
       {j && (
-        <div className="sv-stage">
-          {/* Over the canvas, so that a banner coming or going moves no card. */}
-          <div className="sv-banners">
-            {live.status === 'reconnecting' && (
-              <p className="sv-banner" role="status">Connection lost. Showing the journey as observed at {clock(j.observedAt)}; reconnecting.</p>
-            )}
-            {j.hops.length === 1 && j.edges.length === 0 && (
-              <p className="sv-banner" role="status">No lineage has been reported for this hop yet.</p>
-            )}
-          </div>
-          <ReactFlowProvider>
-            <Canvas journey={j} open={open} toggled={toggled} engine={engine} onToggle={toggle} viewKey={href({})}
-              onExpand={depth < MAX_DEPTH ? () => go({ depth: depth + 1 }) : undefined}
-              onCauseBeyond={(hop) => {
-                // A cause lies upstream of its hop. Only an upstream walk short
-                // of the greatest depth gets there by going further.
-                if (direction === 'upstream' && depth < MAX_DEPTH) go({ depth: depth + 1 });
-                else navigate(journeyHref(hop, { direction: 'upstream', depth: MAX_DEPTH, open: [] }));
-              }}
-              onHistory={(hop) => navigate(historyHref(hop, href({})))} />
-          </ReactFlowProvider>
-        </div>
+        <ReactFlowProvider>
+          <Canvas journey={j} open={open} toggled={toggled} engine={engine} onToggle={toggle} viewKey={href({})}
+            banners={<>
+              {live.status === 'reconnecting' && (
+                <p className="sv-banner" role="status">Connection lost. Showing the journey as observed at {clock(j.observedAt)}; reconnecting.</p>
+              )}
+              {j.hops.length === 1 && j.edges.length === 0 && (
+                <p className="sv-banner" role="status">No lineage has been reported for this hop yet.</p>
+              )}
+            </>}
+            onExpand={depth < MAX_DEPTH ? () => go({ depth: depth + 1 }) : undefined}
+            onCauseBeyond={(hop) => {
+              // A cause lies upstream of its hop. Only an upstream walk short
+              // of the greatest depth gets there by going further.
+              if (direction === 'upstream' && depth < MAX_DEPTH) go({ depth: depth + 1 });
+              else navigate(journeyHref(hop, { direction: 'upstream', depth: MAX_DEPTH, open: [] }));
+            }}
+            onHistory={(hop) => navigate(historyHref(hop, href({})))} />
+        </ReactFlowProvider>
       )}
     </section>
   );

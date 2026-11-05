@@ -3,7 +3,7 @@
 
 import { Background, BackgroundVariant, ReactFlow, useReactFlow } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
-import { useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import type { Journey } from '../api/types';
 import { useMotion } from '../motion/Motion';
 import { useArrivals } from './arrivals';
@@ -31,6 +31,8 @@ export interface CanvasProps {
   /** A hop's at-risk tab was pressed with its cause outside the walk. */
   onCauseBeyond?: (hop: string) => void;
   onHistory(id: string): void;
+  /** Messages shown over the canvas, above any of its own. */
+  banners?: ReactNode;
   /** Names this view of the journey, so a return from full history finds
    *  its zoom and pan. */
   viewKey?: string;
@@ -91,35 +93,52 @@ export function Canvas(p: CanvasProps) {
     id: e.id, source: e.from, target: e.to, type: 'flow', data: { flow: e.flow }, focusable: false,
   } satisfies FlowEdgeType));
 
-  const toggleFrom = (target: EventTarget) => {
-    const el = target as HTMLElement;
-    if (el.closest('a, button')) return;
-    const id = el.closest('.react-flow__node')?.getAttribute('data-id');
+  const toggleHop = (id: string | null | undefined) => {
     const hop = journey.hops.find((h) => h.id === id);
     if (!hop || hop.role === 'collapsed') return;
     opening(open.has(hop.id) ? undefined : hop.id);
     p.onToggle(hop.id);
   };
+  const toggleFrom = (target: EventTarget) => {
+    const el = target as HTMLElement;
+    if (el.closest('a, button')) return;
+    toggleHop(el.closest('.react-flow__node')?.getAttribute('data-id'));
+  };
 
-  // Text in an unfolded card can be selected, so a click there waits to see
-  // whether it is the start of a double click, and one that ends a selection
-  // folds nothing. Only a selection in that same text counts: one elsewhere
-  // says nothing about this click.
-  const toggleLatest = useRef(toggleFrom);
-  useEffect(() => { toggleLatest.current = toggleFrom; });
-  const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(pending.current), []);
+  // Text in an unfolded card can be selected. A press that began in the text and
+  // ended with a selection, wherever the pointer stopped, was for the text, so
+  // it folds nothing. A click in the text waits to see whether it starts a double
+  // click, and folds only if the card is still open with nothing selected by then.
+  const pressed = useRef<Element | null>(null);
+  const foldLatest = useRef<(id: string) => void>(() => {});
+  useEffect(() => {
+    foldLatest.current = (id) => {
+      if (open.has(id) && !getSelection()?.toString()) toggleHop(id);
+    };
+  });
+  const waiting = useRef<{ hop: string; timer: ReturnType<typeof setTimeout> }>(undefined);
+  useEffect(() => () => clearTimeout(waiting.current?.timer), []);
   const onCardClick = (e: ReactMouseEvent) => {
     const target = e.target as HTMLElement;
-    const text = target.closest('.sv-full-main');
-    if (!text || target.closest('a, button')) {
+    if (pressed.current?.closest('.sv-full-main') && getSelection()?.toString()) return;
+    if (!target.closest('.sv-full-main') || target.closest('a, button')) {
       toggleFrom(target);
       return;
     }
-    clearTimeout(pending.current);
-    const sel = getSelection();
-    if (e.detail > 1 || (sel && sel.toString() !== '' && text.contains(sel.anchorNode))) return;
-    pending.current = setTimeout(() => toggleLatest.current(target), DOUBLE_CLICK_MS);
+    const hop = target.closest('.react-flow__node')?.getAttribute('data-id');
+    if (!hop) return;
+    // Each card's click stands alone; a second click on the same card restarts
+    // its wait, by the end of which a double click has selected its word.
+    const earlier = waiting.current;
+    if (earlier) clearTimeout(earlier.timer);
+    if (earlier && earlier.hop !== hop) foldLatest.current(earlier.hop);
+    waiting.current = {
+      hop,
+      timer: setTimeout(() => {
+        waiting.current = undefined;
+        foldLatest.current(hop);
+      }, DOUBLE_CLICK_MS),
+    };
   };
 
   // React Flow brings a node into view only if it is wholly off screen, and
@@ -129,17 +148,28 @@ export function Canvas(p: CanvasProps) {
     const target = e.target as HTMLElement;
     const node = target.closest<HTMLElement>('.react-flow__node');
     if (!node || !target.matches(':focus-visible') || !wrap.current) return;
-    const at = target.getBoundingClientRect();
-    const view = wrap.current.getBoundingClientRect();
-    if (at.left >= view.left && at.right <= view.right && at.top >= view.top && at.bottom <= view.bottom) return;
-    const b = frame[node.getAttribute('data-id') ?? ''];
-    // At once: Tab can outrun a glide, whose end would leave the next stop out
-    // of view.
-    if (b) void flow.setCenter(b.x + b.width / 2, b.y + b.height / 2, { zoom: flow.getZoom() });
+    // After the frame's scroll events: the browser scrolls the pane to the focus
+    // and React Flow puts it back, so a measure now would be of neither.
+    requestAnimationFrame(() => {
+      if (document.activeElement !== target || !wrap.current) return;
+      const at = target.getBoundingClientRect();
+      const view = wrap.current.getBoundingClientRect();
+      if (at.left >= view.left && at.right <= view.right && at.top >= view.top && at.bottom <= view.bottom) return;
+      const b = frame[node.getAttribute('data-id') ?? ''];
+      if (!b) return;
+      const zoom = flow.getZoom();
+      // The card's middle, unless the card is too big to fit: then the control's.
+      const fits = b.width * zoom <= view.width && b.height * zoom <= view.height;
+      const c = fits ? { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+        : flow.screenToFlowPosition({ x: at.left + at.width / 2, y: at.top + at.height / 2 });
+      // At once: Tab can outrun a glide, whose end would leave the next stop out
+      // of view.
+      void flow.setCenter(c.x, c.y, { zoom });
+    });
   };
 
   return (
-    <div ref={wrap} className="sv-canvas" onFocus={followFocus} data-testid="canvas" data-layout={phase === 'pending' ? 'pending' : 'done'}
+    <div ref={wrap} className="sv-canvas" onFocus={followFocus} onMouseDownCapture={(e) => { pressed.current = e.target as Element; }} data-testid="canvas" data-layout={phase === 'pending' ? 'pending' : 'done'}
       data-tween={phase === 'tweening' ? 'running' : 'idle'} data-open={shownOpen}
       onKeyDown={(e: KeyboardEvent) => {
         // A button or link inside a card keeps its own Enter and Space.
@@ -149,9 +179,11 @@ export function Canvas(p: CanvasProps) {
         }
       }}>
       <SharedDefs />
-      {failure !== undefined && (
-        <div className="sv-banners"><p className="sv-banner" role="alert">The journey could not be laid out: {failure}</p></div>
-      )}
+      {/* Over the canvas, so that a banner coming or going moves no card. */}
+      <div className="sv-banners">
+        {p.banners}
+        {failure !== undefined && <p className="sv-banner" role="alert">The journey could not be laid out: {failure}</p>}
+      </div>
       {phase !== 'pending' && (
         <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
           onNodeClick={onCardClick} nodesDraggable={false} nodesConnectable={false} deleteKeyCode={null}

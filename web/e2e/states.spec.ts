@@ -58,6 +58,8 @@ test('a layout worker that does not load says so', async ({ page }) => {
   await page.route('**/*elk-worker*', (r) => r.abort());
   await page.goto('/journey/daily-revenue-dashboard?depth=5');
   await expect(page.getByRole('alert')).toContainText('The journey could not be laid out');
+  await expect(page.getByRole('alert')).toContainText('reload the page');
+  await expect(page.getByTestId('canvas')).toHaveAttribute('data-layout', 'done');
 });
 
 test('a lost connection keeps the journey and says when it was observed', async ({ page }) => {
