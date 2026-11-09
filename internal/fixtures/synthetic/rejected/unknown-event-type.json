@@ -1,0 +1,13 @@
+{
+  "eventTime": "2026-11-05T02:00:00Z",
+  "producer": "https://github.com/aimd54/saravus/tree/main/internal/fixtures/synthetic",
+  "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+  "eventType": "FINISHED",
+  "run": {
+    "runId": "01970000-0000-7000-8000-000000000099"
+  },
+  "job": {
+    "namespace": "team-sales",
+    "name": "gold-revenue-daily"
+  }
+}

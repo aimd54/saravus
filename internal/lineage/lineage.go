@@ -1,0 +1,220 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package lineage reads OpenLineage events. Each body is checked against
+// the specification's JSON schema, embedded from spec 2-0-2, then decoded
+// into an Event. Facets are decoded one at a time into the OpenLineage Go
+// SDK's types, so one facet of an unexpected shape is dropped and named
+// instead of refusing the whole event.
+package lineage
+
+import (
+	"bytes"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/OpenLineage/openlineage/client/go/pkg/facets"
+	"github.com/santhosh-tekuri/jsonschema/v6"
+)
+
+// SchemaURL is the embedded schema's $id.
+const SchemaURL = "https://openlineage.io/spec/2-0-2/OpenLineage.json"
+
+//go:embed schema/OpenLineage-2-0-2.json
+var schemaJSON []byte
+
+var schema = compile()
+
+func compile() *jsonschema.Schema {
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(schemaJSON))
+	if err != nil {
+		panic(err)
+	}
+	c := jsonschema.NewCompiler()
+	c.DefaultDraft(jsonschema.Draft2020)
+	c.AssertFormat()
+	if err := c.AddResource(SchemaURL, doc); err != nil {
+		panic(err)
+	}
+	s, err := c.Compile(SchemaURL)
+	if err != nil {
+		panic(err)
+	}
+	return s
+}
+
+// ErrInvalid reports a body that is not an OpenLineage event.
+var ErrInvalid = errors.New("not an OpenLineage event")
+
+// Kind says which of the three events a body is.
+type Kind string
+
+const (
+	KindRun     Kind = "run"
+	KindJob     Kind = "job"
+	KindDataset Kind = "dataset"
+)
+
+// Type is a run event's transition.
+type Type string
+
+const (
+	Start    Type = "START"
+	Running  Type = "RUNNING"
+	Complete Type = "COMPLETE"
+	Abort    Type = "ABORT"
+	Fail     Type = "FAIL"
+	Other    Type = "OTHER"
+)
+
+// Ref names a job or a dataset.
+type Ref struct {
+	Namespace string
+	Name      string
+}
+
+// String joins the namespace and the name with a slash, the form
+// ownership patterns match.
+func (r Ref) String() string { return r.Namespace + "/" + r.Name }
+
+// Job is a job with its decoded facets.
+type Job struct {
+	Ref
+	Facets facets.JobFacets
+}
+
+// Dataset is a dataset with its decoded facets.
+type Dataset struct {
+	Ref
+	Facets       facets.DatasetFacets
+	InputFacets  facets.InputDatasetFacets
+	OutputFacets facets.OutputDatasetFacets
+}
+
+// Event is one OpenLineage event, checked and decoded.
+type Event struct {
+	Kind Kind
+	// Type is a run event's transition; empty when the sender gave none.
+	Type     Type
+	Time     time.Time
+	Producer string
+	// RunID and RunFacets belong to run events.
+	RunID     string
+	RunFacets facets.RunFacets
+	// Job, Inputs and Outputs belong to run and job events.
+	Job     Job
+	Inputs  []Dataset
+	Outputs []Dataset
+	// Dataset belongs to dataset events.
+	Dataset Dataset
+	// Dropped names each facet that did not decode, as "run.errorMessage"
+	// or "outputs[0].outputStatistics", sorted.
+	Dropped []string
+}
+
+// Parse checks body against the schema and decodes it.
+func Parse(body []byte) (Event, error) {
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(body))
+	if err != nil {
+		return Event{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if err := schema.Validate(doc); err != nil {
+		return Event{}, fmt.Errorf("%w: %s", ErrInvalid, brief(err))
+	}
+	var w wireEvent
+	if err := json.Unmarshal(body, &w); err != nil {
+		return Event{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	e := Event{Time: w.EventTime, Producer: w.Producer, Type: Type(w.EventType)}
+	var dropped []string
+	switch {
+	case w.Run != nil:
+		e.Kind = KindRun
+		e.RunID = strings.ToLower(w.Run.RunID)
+		e.RunFacets = decode[facets.RunFacets](w.Run.Facets, "run", &dropped)
+	case w.Dataset != nil:
+		e.Kind = KindDataset
+		e.Dataset = dataset(*w.Dataset, "dataset", &dropped)
+	default:
+		e.Kind = KindJob
+	}
+	if w.Job != nil {
+		e.Job = Job{Ref: Ref{w.Job.Namespace, w.Job.Name}, Facets: decode[facets.JobFacets](w.Job.Facets, "job", &dropped)}
+	}
+	for i, d := range w.Inputs {
+		e.Inputs = append(e.Inputs, dataset(d, fmt.Sprintf("inputs[%d]", i), &dropped))
+	}
+	for i, d := range w.Outputs {
+		e.Outputs = append(e.Outputs, dataset(d, fmt.Sprintf("outputs[%d]", i), &dropped))
+	}
+	slices.Sort(dropped)
+	e.Dropped = dropped
+	return e, nil
+}
+
+func dataset(d wireDataset, where string, dropped *[]string) Dataset {
+	return Dataset{
+		Ref:          Ref{d.Namespace, d.Name},
+		Facets:       decode[facets.DatasetFacets](d.Facets, where, dropped),
+		InputFacets:  decode[facets.InputDatasetFacets](d.InputFacets, where, dropped),
+		OutputFacets: decode[facets.OutputDatasetFacets](d.OutputFacets, where, dropped),
+	}
+}
+
+// decode keeps each facet that decodes on its own and names the others.
+// A facet saravus has no type for is ignored, not dropped.
+func decode[T any](raw rawFacets, where string, dropped *[]string) T {
+	var out T
+	good := rawFacets{}
+	for name, msg := range raw {
+		var one T
+		b, err := json.Marshal(rawFacets{name: msg})
+		if err == nil {
+			err = json.Unmarshal(b, &one)
+		}
+		if err != nil {
+			*dropped = append(*dropped, where+"."+name)
+			continue
+		}
+		good[name] = msg
+	}
+	if b, err := json.Marshal(good); err == nil {
+		_ = json.Unmarshal(b, &out)
+	}
+	return out
+}
+
+// brief keeps the first line of a schema error, which says where the body
+// failed; the rest lists every alternative of the schema's oneOf.
+func brief(err error) string {
+	s, _, _ := strings.Cut(err.Error(), "\n")
+	if len(s) > 300 {
+		s = s[:300]
+	}
+	return s
+}
+
+// Key identifies an event for deduplication: the run, the transition and
+// the time for a run event; the job or dataset and the time otherwise.
+// Times are compared as instants.
+func (e Event) Key() string {
+	t := e.Time.UTC().Format(time.RFC3339Nano)
+	var parts []string
+	switch e.Kind {
+	case KindRun:
+		parts = []string{"run", e.RunID, string(e.Type), t}
+	case KindJob:
+		parts = []string{"job", e.Job.Namespace, e.Job.Name, t}
+	default:
+		parts = []string{"dataset", e.Dataset.Namespace, e.Dataset.Name, t}
+	}
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return hex.EncodeToString(sum[:])
+}

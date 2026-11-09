@@ -47,6 +47,9 @@ Atkinson Hyperlegible Next and Mono fonts (Braille Institute of America),
 licensed under the SIL Open Font License 1.1. elkjs, used for the
 graph's layout, is licensed under the Eclipse Public License 2.0; its
 source is at https://github.com/kieler/elkjs.
+The binary also embeds OpenLineage's JSON schema for specification
+2-0-2, unmodified, licensed under the Apache License 2.0; its source is
+at https://github.com/OpenLineage/OpenLineage.
 
 Dependencies that ship no NOTICE file are not listed here. They remain
 governed by their own license terms, which this file does not modify. The
