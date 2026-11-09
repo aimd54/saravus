@@ -1,0 +1,304 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package memory is a store held in memory, for tests and the demo. It
+// follows the same contract as Postgres, including its microsecond
+// precision for times.
+package memory
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/aimd54/saravus/internal/lineage"
+	"github.com/aimd54/saravus/internal/store"
+)
+
+type edgeKey struct {
+	job, dataset lineage.Ref
+	access       store.Access
+}
+
+// Store is safe for concurrent use.
+type Store struct {
+	mu       sync.Mutex
+	events   map[string]store.Event
+	datasets map[lineage.Ref]*store.Dataset
+	jobs     map[lineage.Ref]*store.Job
+	edges    map[edgeKey]*store.Edge
+	runs     map[string]*store.Run
+	subs     map[chan struct{}]struct{}
+}
+
+// New returns an empty store.
+func New() *Store {
+	return &Store{
+		events: map[string]store.Event{}, datasets: map[lineage.Ref]*store.Dataset{},
+		jobs: map[lineage.Ref]*store.Job{}, edges: map[edgeKey]*store.Edge{},
+		runs: map[string]*store.Run{}, subs: map[chan struct{}]struct{}{},
+	}
+}
+
+func us(t time.Time) time.Time { return t.UTC().Truncate(time.Microsecond) }
+
+func usp(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	v := us(*t)
+	return &v
+}
+
+func (s *Store) Record(_ context.Context, r store.Record) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.events[r.Key]; ok {
+		return false, nil
+	}
+	t := us(r.Time)
+	if r.Job != nil {
+		if j, ok := s.jobs[r.Job.Ref]; ok && j.Team != r.Team {
+			return false, store.ErrClaimed
+		}
+	}
+	if r.Run != nil {
+		if run, ok := s.runs[r.Run.ID]; ok && (r.Job == nil || run.Job != r.Job.Ref) {
+			return false, store.ErrRunMoved
+		}
+	}
+	// Checks are done; nothing below fails.
+	for _, d := range r.Datasets {
+		cur, ok := s.datasets[d.Ref]
+		if !ok {
+			cur = &store.Dataset{Ref: d.Ref, FirstSeen: t, LastSeen: t}
+			s.datasets[d.Ref] = cur
+		}
+		cur.Team, cur.Topic = d.Team, d.Topic
+		cur.FirstSeen, cur.LastSeen = minT(cur.FirstSeen, t), maxT(cur.LastSeen, t)
+	}
+	if r.Job != nil {
+		j, ok := s.jobs[r.Job.Ref]
+		if !ok {
+			j = &store.Job{Ref: r.Job.Ref, Team: r.Team, Kind: r.Job.Kind, Integration: r.Job.Integration, FirstSeen: t, LastSeen: t}
+			s.jobs[r.Job.Ref] = j
+		}
+		if !t.Before(j.LastSeen) {
+			j.Kind, j.Integration = r.Job.Kind, r.Job.Integration
+		}
+		j.FirstSeen, j.LastSeen = minT(j.FirstSeen, t), maxT(j.LastSeen, t)
+		for _, e := range r.Edges {
+			k := edgeKey{r.Job.Ref, e.Dataset, e.Access}
+			cur, ok := s.edges[k]
+			if !ok {
+				cur = &store.Edge{Job: k.job, Dataset: k.dataset, Access: k.access, FirstSeen: t, LastSeen: t}
+				s.edges[k] = cur
+			}
+			cur.FirstSeen, cur.LastSeen = minT(cur.FirstSeen, t), maxT(cur.LastSeen, t)
+		}
+	}
+	if r.Run != nil {
+		s.applyRun(r.Job.Ref, *r.Run, t)
+	}
+	s.events[r.Key] = store.Event{Key: r.Key, ReceivedAt: us(r.ReceivedAt), Time: t, Sender: r.Sender, Team: r.Team, Raw: slices.Clone(r.Raw)}
+	for ch := range s.subs {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+	return true, nil
+}
+
+func (s *Store) applyRun(job lineage.Ref, u store.RunUpdate, t time.Time) {
+	run, ok := s.runs[u.ID]
+	if !ok {
+		run = &store.Run{ID: u.ID, Job: job}
+		s.runs[u.ID] = run
+	}
+	if u.Parent != "" {
+		run.Parent = u.Parent
+	}
+	if u.NominalStart != nil {
+		run.NominalStart = usp(u.NominalStart)
+	}
+	switch u.Type {
+	case lineage.Start:
+		if run.Start == nil || t.Before(*run.Start) {
+			run.Start = &t
+		}
+	case lineage.Complete, lineage.Fail, lineage.Abort:
+		if run.End == nil || t.After(*run.End) {
+			run.End = &t
+			run.Outcome = map[lineage.Type]store.Outcome{lineage.Complete: store.Completed, lineage.Fail: store.Failed, lineage.Abort: store.Aborted}[u.Type]
+			run.Error = u.Error
+			if u.Rows != nil {
+				run.Rows = u.Rows
+			}
+		}
+	}
+}
+
+func minT(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
+}
+
+func maxT(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
+func bySeen[T any](seen func(T) time.Time, ref func(T) lineage.Ref) func(a, b T) int {
+	return func(a, b T) int {
+		return cmp.Or(seen(a).Compare(seen(b)),
+			cmp.Compare(ref(a).Namespace, ref(b).Namespace), cmp.Compare(ref(a).Name, ref(b).Name))
+	}
+}
+
+func (s *Store) Graph(context.Context) (store.Graph, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	g := store.Graph{Datasets: []store.Dataset{}, Jobs: []store.Job{}, Edges: []store.Edge{}}
+	for _, d := range s.datasets {
+		g.Datasets = append(g.Datasets, *d)
+	}
+	for _, j := range s.jobs {
+		g.Jobs = append(g.Jobs, *j)
+	}
+	for _, e := range s.edges {
+		g.Edges = append(g.Edges, *e)
+	}
+	slices.SortFunc(g.Datasets, bySeen(func(d store.Dataset) time.Time { return d.FirstSeen }, func(d store.Dataset) lineage.Ref { return d.Ref }))
+	slices.SortFunc(g.Jobs, bySeen(func(j store.Job) time.Time { return j.FirstSeen }, func(j store.Job) lineage.Ref { return j.Ref }))
+	slices.SortFunc(g.Edges, func(a, b store.Edge) int {
+		return cmp.Or(a.FirstSeen.Compare(b.FirstSeen),
+			cmp.Compare(a.Job.String(), b.Job.String()), cmp.Compare(a.Dataset.String(), b.Dataset.String()),
+			cmp.Compare(a.Access, b.Access))
+	})
+	return g, nil
+}
+
+// latest is the time a run is ordered and pruned by.
+func latest(r *store.Run) time.Time {
+	var t time.Time
+	if r.Start != nil {
+		t = *r.Start
+	}
+	if r.End != nil && r.End.After(t) {
+		t = *r.End
+	}
+	return t
+}
+
+// started is the time runs are listed by: the start, else the end. A run
+// known only from RUNNING or OTHER events has neither and sorts last, as
+// Postgres's NULLS LAST does.
+func started(r store.Run) time.Time {
+	switch {
+	case r.Start != nil:
+		return *r.Start
+	case r.End != nil:
+		return *r.End
+	}
+	return time.Time{}
+}
+
+func (s *Store) Runs(_ context.Context, job lineage.Ref, limit int) ([]store.Run, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []store.Run{}
+	for _, r := range s.runs {
+		if r.Job == job {
+			out = append(out, *r)
+		}
+	}
+	slices.SortFunc(out, func(a, b store.Run) int { return cmp.Or(started(b).Compare(started(a)), cmp.Compare(b.ID, a.ID)) })
+	return out[:min(limit, len(out))], nil
+}
+
+func (s *Store) Events(_ context.Context, limit int) ([]store.Event, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []store.Event{}
+	for _, e := range s.events {
+		e.Raw = slices.Clone(e.Raw)
+		out = append(out, e)
+	}
+	slices.SortFunc(out, func(a, b store.Event) int {
+		return cmp.Or(b.ReceivedAt.Compare(a.ReceivedAt), cmp.Compare(b.Key, a.Key))
+	})
+	return out[:min(limit, len(out))], nil
+}
+
+func (s *Store) Changes() (<-chan struct{}, func()) {
+	ch := make(chan struct{}, 1)
+	s.mu.Lock()
+	s.subs[ch] = struct{}{}
+	s.mu.Unlock()
+	return ch, func() {
+		s.mu.Lock()
+		delete(s.subs, ch)
+		s.mu.Unlock()
+	}
+}
+
+func (s *Store) Prune(_ context.Context, now time.Time) (store.Pruned, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var p store.Pruned
+	raw, old := now.Add(-store.RawRetention), now.Add(-store.RunRetention)
+	for k, e := range s.events {
+		if e.ReceivedAt.Before(raw) {
+			delete(s.events, k)
+			p.Events++
+		}
+	}
+	for k, r := range s.runs {
+		// A run with neither time goes with its job, as Postgres's
+		// foreign key takes it.
+		if t := latest(r); !t.IsZero() && t.Before(old) {
+			delete(s.runs, k)
+			p.Runs++
+		}
+	}
+	named := map[lineage.Ref]bool{}
+	for k, e := range s.edges {
+		if e.LastSeen.Before(old) {
+			delete(s.edges, k)
+			p.Edges++
+			continue
+		}
+		named[e.Job], named[e.Dataset] = true, true
+	}
+	for k, j := range s.jobs {
+		if j.LastSeen.Before(old) && !named[k] {
+			delete(s.jobs, k)
+			p.Jobs++
+			for id, r := range s.runs {
+				if r.Job == k {
+					delete(s.runs, id) // not counted, as a cascade is not
+				}
+			}
+		}
+	}
+	for k, d := range s.datasets {
+		if d.LastSeen.Before(old) && !named[k] {
+			delete(s.datasets, k)
+			p.Datasets++
+		}
+	}
+	return p, nil
+}
+
+func (s *Store) Ping(context.Context) error { return nil }
+
+func (s *Store) Close() {}
+
+var _ store.Store = (*Store)(nil)

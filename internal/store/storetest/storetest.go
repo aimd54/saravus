@@ -1,0 +1,318 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package storetest is the contract every store implementation passes.
+package storetest
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/aimd54/saravus/internal/lineage"
+	"github.com/aimd54/saravus/internal/store"
+)
+
+// Run runs the contract against stores from open, one per test.
+func Run(t *testing.T, open func(t *testing.T) store.Store) {
+	tests := []struct {
+		name string
+		f    func(t *testing.T, s store.Store)
+	}{
+		{"RecordsTheSyntheticEvents", recordsTheSyntheticEvents},
+		{"ARepeatIsRecordedOnce", aRepeatIsRecordedOnce},
+		{"ConcurrentRepeatsAreRecordedOnce", concurrentRepeatsAreRecordedOnce},
+		{"OrderDoesNotMatter", orderDoesNotMatter},
+		{"AClaimedJobRefusesAnotherTeam", aClaimedJobRefusesAnotherTeam},
+		{"ARunStaysWithItsJob", aRunStaysWithItsJob},
+		{"ChangesAreSignalled", changesAreSignalled},
+		{"PruneRemovesWhatIsPastRetention", pruneRemovesWhatIsPastRetention},
+		{"RunsAreNewestFirstAndLimited", runsAreNewestFirstAndLimited},
+		{"PingAnswers", func(t *testing.T, s store.Store) {
+			if err := s.Ping(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s := open(t)
+			t.Cleanup(s.Close)
+			tc.f(t, s)
+		})
+	}
+}
+
+var ctx = context.Background()
+
+func recordAll(t *testing.T, s store.Store, rs []store.Record) (stored int) {
+	t.Helper()
+	for _, r := range rs {
+		ok, err := s.Record(ctx, r)
+		if err != nil {
+			t.Fatalf("record %s: %v", r.Key, err)
+		}
+		if ok {
+			stored++
+		}
+	}
+	return stored
+}
+
+// The topic and the ingest table are first seen together; the namespace
+// breaks the tie, and "iceberg://" sorts before "kafka://".
+var wantDatasets = []store.Dataset{
+	{Ref: Ingest, Team: "team-ingest", FirstSeen: At(1, 0, 0, 0), LastSeen: At(4, 2, 11, 0)},
+	{Ref: Topic, Team: "team-ingest", Topic: true, FirstSeen: At(1, 0, 0, 0), LastSeen: At(3, 12, 0, 0)},
+	{Ref: Gold, Team: "team-sales", FirstSeen: At(2, 2, 0, 0), LastSeen: At(4, 8, 30, 0)},
+}
+
+var wantJobs = []store.Job{
+	{Ref: Flink, Team: "team-ingest", Kind: store.Stream, Integration: "FLINK", FirstSeen: At(1, 0, 0, 0), LastSeen: At(3, 12, 0, 0)},
+	{Ref: Spark, Team: "team-sales", Kind: store.Batch, Integration: "SPARK", FirstSeen: At(2, 2, 0, 0), LastSeen: At(4, 2, 11, 0)},
+	{Ref: Dash, Team: "team-sales", Kind: store.Dashboard, Integration: "SUPERSET", FirstSeen: At(4, 8, 30, 0), LastSeen: At(4, 8, 30, 0)},
+}
+
+var wantEdges = []store.Edge{
+	{Job: Flink, Dataset: Ingest, Access: store.Writes, FirstSeen: At(1, 0, 0, 0), LastSeen: At(3, 12, 0, 0)},
+	{Job: Flink, Dataset: Topic, Access: store.Reads, FirstSeen: At(1, 0, 0, 0), LastSeen: At(3, 12, 0, 0)},
+	{Job: Spark, Dataset: Ingest, Access: store.Reads, FirstSeen: At(2, 2, 0, 0), LastSeen: At(4, 2, 11, 0)},
+	{Job: Spark, Dataset: Gold, Access: store.Writes, FirstSeen: At(2, 2, 0, 0), LastSeen: At(4, 2, 11, 0)},
+	{Job: Dash, Dataset: Gold, Access: store.Reads, FirstSeen: At(4, 8, 30, 0), LastSeen: At(4, 8, 30, 0)},
+}
+
+// wantSparkRuns is newest first: R4 started on the 4th, R3 on the 3rd,
+// R2 on the 2nd. R3 failed at 02:09:30; the older ABORT changed nothing.
+// R4's end arrived before its start.
+var wantSparkRuns = []store.Run{
+	{ID: RunID(4), Job: Spark, Parent: "01970000-0000-7000-9000-000000000004", Start: ptr(At(4, 2, 0, 0)), End: ptr(At(4, 2, 11, 0)),
+		Outcome: store.Completed, NominalStart: ptr(At(4, 2, 0, 0)), Rows: ptr(int64(48877))},
+	{ID: RunID(3), Job: Spark, Parent: "01970000-0000-7000-9000-000000000003", Start: ptr(At(3, 2, 0, 0)), End: ptr(At(3, 2, 9, 30)),
+		Outcome: store.Failed, Error: "Table not found: ingest.orders_v2", NominalStart: ptr(At(3, 2, 0, 0))},
+	{ID: RunID(2), Job: Spark, Parent: "01970000-0000-7000-9000-000000000002", Start: ptr(At(2, 2, 0, 0)), End: ptr(At(2, 2, 12, 0)),
+		Outcome: store.Completed, NominalStart: ptr(At(2, 2, 0, 0)), Rows: ptr(int64(48211))},
+}
+
+// WantGraph is the graph the synthetic events leave behind.
+func WantGraph() store.Graph {
+	return store.Graph{Datasets: slices.Clone(wantDatasets), Jobs: slices.Clone(wantJobs), Edges: slices.Clone(wantEdges)}
+}
+
+// WantRuns are the runs they leave behind, by job, newest first.
+func WantRuns() map[lineage.Ref][]store.Run {
+	return map[lineage.Ref][]store.Run{
+		Flink: {{ID: RunID(1), Job: Flink, Start: ptr(At(1, 0, 0, 0))}},
+		Spark: slices.Clone(wantSparkRuns),
+		Dash:  {{ID: RunID(5), Job: Dash, End: ptr(At(4, 8, 30, 0)), Outcome: store.Completed}},
+	}
+}
+
+type snapshot struct {
+	Graph  store.Graph
+	Runs   map[string][]store.Run
+	Events []string
+}
+
+func snap(t *testing.T, s store.Store) snapshot {
+	t.Helper()
+	g, err := s.Graph(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sn := snapshot{Graph: g, Runs: map[string][]store.Run{}}
+	for _, j := range g.Jobs {
+		rs, err := s.Runs(ctx, j.Ref, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sn.Runs[j.String()] = rs
+	}
+	evs, err := s.Events(ctx, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range evs {
+		sn.Events = append(sn.Events, e.Key)
+	}
+	slices.Sort(sn.Events)
+	return sn
+}
+
+func equal(t *testing.T, what string, got, want any) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("%s:\n got %+v\nwant %+v", what, got, want)
+	}
+}
+
+func recordsTheSyntheticEvents(t *testing.T, s store.Store) {
+	if n := recordAll(t, s, Sales()); n != 10 {
+		t.Fatalf("%d events stored, want 10 (11 sent, one a repeat)", n)
+	}
+	sn := snap(t, s)
+	equal(t, "datasets", sn.Graph.Datasets, wantDatasets)
+	equal(t, "jobs", sn.Graph.Jobs, wantJobs)
+	equal(t, "edges", sn.Graph.Edges, wantEdges)
+	for job, want := range WantRuns() {
+		equal(t, job.String()+" runs", sn.Runs[job.String()], want)
+	}
+	if len(sn.Events) != 10 {
+		t.Fatalf("%d raw events, want 10", len(sn.Events))
+	}
+	evs, err := s.Events(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The newest received is the dashboard's, the last sent.
+	if len(evs) != 1 || evs[0].Key != "s8" || string(evs[0].Raw) != `{"key":"s8"}` || evs[0].Team != "team-sales" {
+		t.Fatalf("newest raw event %+v", evs)
+	}
+}
+
+func aRepeatIsRecordedOnce(t *testing.T, s store.Store) {
+	recordAll(t, s, Sales())
+	before := snap(t, s)
+	if n := recordAll(t, s, Sales()); n != 0 {
+		t.Fatalf("a second pass stored %d events", n)
+	}
+	equal(t, "after a second pass", snap(t, s), before)
+}
+
+func concurrentRepeatsAreRecordedOnce(t *testing.T, s store.Store) {
+	r := Sales()[0]
+	var stored atomic.Int32
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ok, err := s.Record(ctx, r)
+			if err != nil {
+				t.Error(err)
+			}
+			if ok {
+				stored.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if stored.Load() != 1 {
+		t.Fatalf("%d of 20 concurrent repeats stored, want 1", stored.Load())
+	}
+	sn := snap(t, s)
+	if len(sn.Events) != 1 || len(sn.Graph.Jobs) != 1 {
+		t.Fatalf("after concurrent repeats: %d events, %d jobs", len(sn.Events), len(sn.Graph.Jobs))
+	}
+}
+
+// orderDoesNotMatter records the events backwards: event times, not
+// arrival, decide every row. FirstSeen, and with it the graph's order, is
+// the earliest event time, so the snapshot matches the forward one.
+func orderDoesNotMatter(t *testing.T, s store.Store) {
+	rs := Sales()
+	slices.Reverse(rs)
+	recordAll(t, s, rs)
+	sn := snap(t, s)
+	equal(t, "datasets", sn.Graph.Datasets, wantDatasets)
+	equal(t, "jobs", sn.Graph.Jobs, wantJobs)
+	equal(t, "edges", sn.Graph.Edges, wantEdges)
+	equal(t, "daily runs", sn.Runs[Spark.String()], wantSparkRuns)
+}
+
+func aClaimedJobRefusesAnotherTeam(t *testing.T, s store.Store) {
+	recordAll(t, s, Sales())
+	before := snap(t, s)
+	r := Sales()[0]
+	r.Key, r.Team, r.Time = "other", "team-sales", At(5, 2, 0, 0)
+	r.Run = &store.RunUpdate{ID: RunID(98), Type: lineage.Start}
+	if _, err := s.Record(ctx, r); !errors.Is(err, store.ErrClaimed) {
+		t.Fatalf("err %v, want ErrClaimed", err)
+	}
+	equal(t, "after a refused claim", snap(t, s), before)
+}
+
+func aRunStaysWithItsJob(t *testing.T, s store.Store) {
+	recordAll(t, s, Sales())
+	before := snap(t, s)
+	r := Sales()[10] // the dashboard's event
+	r.Key, r.Run = "moved", &store.RunUpdate{ID: RunID(2), Type: lineage.Other}
+	if _, err := s.Record(ctx, r); !errors.Is(err, store.ErrRunMoved) {
+		t.Fatalf("err %v, want ErrRunMoved", err)
+	}
+	equal(t, "after a refused run", snap(t, s), before)
+}
+
+func changesAreSignalled(t *testing.T, s store.Store) {
+	ch, stop := s.Changes()
+	defer stop()
+	rs := Sales()
+	recordAll(t, s, rs[:1])
+	select {
+	case <-ch:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no signal after a recorded event")
+	}
+	recordAll(t, s, rs[:1]) // a repeat changes nothing
+	select {
+	case <-ch:
+		t.Fatal("a signal after a repeat")
+	case <-time.After(300 * time.Millisecond):
+	}
+	recordAll(t, s, rs[1:3])
+	select {
+	case <-ch:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no signal after two more events")
+	}
+}
+
+func pruneRemovesWhatIsPastRetention(t *testing.T, s store.Store) {
+	recordAll(t, s, Sales())
+	// Fifteen days after the last receipt every raw event is past
+	// retention; nothing else is.
+	p, err := s.Prune(ctx, At(4, 8, 30, 1).Add(15*24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "pruned at 15 days", p, store.Pruned{Events: 10})
+	sn := snap(t, s)
+	if len(sn.Events) != 0 || len(sn.Graph.Jobs) != 3 || len(sn.Runs[Spark.String()]) != 3 {
+		t.Fatalf("after 15 days: %d events, %d jobs, %d daily runs", len(sn.Events), len(sn.Graph.Jobs), len(sn.Runs[Spark.String()]))
+	}
+	// A year after the 3rd at 12:00: R2 (ended the 2nd) and R3 (ended the
+	// 3rd at 02:09:30) and R1 (started the 1st, never ended) are gone; the
+	// stream job's two edges, last seen the 3rd at 12:00, are not yet.
+	p, err = s.Prune(ctx, At(3, 12, 0, 0).Add(store.RunRetention))
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "pruned at a year", p, store.Pruned{Runs: 3})
+	// A year after the 4th at 08:30:01, everything is gone.
+	p, err = s.Prune(ctx, At(4, 8, 30, 1).Add(store.RunRetention))
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "pruned at a year and a day", p, store.Pruned{Runs: 2, Edges: 5, Jobs: 3, Datasets: 3})
+	sn = snap(t, s)
+	if len(sn.Graph.Datasets)+len(sn.Graph.Jobs)+len(sn.Graph.Edges) != 0 {
+		t.Fatalf("left after pruning everything: %+v", sn.Graph)
+	}
+}
+
+func runsAreNewestFirstAndLimited(t *testing.T, s store.Store) {
+	recordAll(t, s, Sales())
+	rs, err := s.Runs(ctx, Spark, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "two newest daily runs", rs, wantSparkRuns[:2])
+	rs, err = s.Runs(ctx, lineage.Ref{Namespace: "team-sales", Name: "nothing"}, 5)
+	if err != nil || len(rs) != 0 {
+		t.Fatalf("runs of an unknown job: %v, %v", rs, err)
+	}
+}

@@ -1,0 +1,190 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package store records lineage: datasets, jobs, the edges between them,
+// runs, and recent raw events. Postgres holds it in production; an
+// in-memory store with the same behaviour serves tests. Both are held to
+// the contract suite in storetest.
+//
+// Recording follows event time, never arrival: a run's outcome is its
+// latest terminal event's, and every LastSeen is the latest event time
+// seen. An older event arriving later changes nothing it would undo, and
+// recording the same events again, in any order, gives the same rows.
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/aimd54/saravus/internal/lineage"
+)
+
+var (
+	// ErrClaimed reports an event for a job another team owns.
+	ErrClaimed = errors.New("the job belongs to another team")
+	// ErrRunMoved reports a run already recorded under another job.
+	ErrRunMoved = errors.New("the run is recorded under another job")
+	// ErrUnavailable reports a store that cannot be reached.
+	ErrUnavailable = errors.New("the store cannot be reached")
+)
+
+const (
+	// RawRetention is how long raw events are kept, for debugging.
+	RawRetention = 14 * 24 * time.Hour
+	// RunRetention is how long runs, and edges and nodes not seen, are kept.
+	RunRetention = 365 * 24 * time.Hour
+)
+
+// JobKind is how a job is drawn.
+type JobKind string
+
+const (
+	Batch     JobKind = "batch"
+	Stream    JobKind = "stream"
+	Dashboard JobKind = "dashboard"
+)
+
+// Access is what a job does to a dataset.
+type Access string
+
+const (
+	Reads  Access = "reads"
+	Writes Access = "writes"
+)
+
+// Outcome is how a run ended; Running until a terminal event arrives.
+type Outcome string
+
+const (
+	Running   Outcome = ""
+	Completed Outcome = "complete"
+	Failed    Outcome = "fail"
+	Aborted   Outcome = "abort"
+)
+
+// Record is one accepted event, ready to apply. Intake builds it from the
+// event, the sender and the ownership rules.
+type Record struct {
+	// Key is the event's deduplication key.
+	Key        string
+	ReceivedAt time.Time
+	// Time is the event's own time.
+	Time time.Time
+	// Sender names the token's issuer and subject.
+	Sender string
+	// Team is the sender's team, which owns Job.
+	Team string
+	Raw  []byte
+	// Job is nil for a dataset event.
+	Job *JobClaim
+	// Datasets lists every dataset the event names, with Team and Topic
+	// set; their times are ignored, Time is used.
+	Datasets []Dataset
+	// Edges join Job to some of Datasets.
+	Edges []EdgeClaim
+	// Run is set for a run event.
+	Run *RunUpdate
+}
+
+// JobClaim is the job an event names, as described by that event.
+type JobClaim struct {
+	lineage.Ref
+	Kind        JobKind
+	Integration string
+}
+
+// EdgeClaim is one dataset the event's job reads or writes.
+type EdgeClaim struct {
+	Dataset lineage.Ref
+	Access  Access
+}
+
+// RunUpdate is what a run event says about its run.
+type RunUpdate struct {
+	ID           string
+	Type         lineage.Type
+	Parent       string
+	Error        string
+	NominalStart *time.Time
+	Rows         *int64
+}
+
+// Dataset is a recorded dataset.
+type Dataset struct {
+	lineage.Ref
+	Team                string
+	Topic               bool
+	FirstSeen, LastSeen time.Time
+}
+
+// Job is a recorded job. Team is fixed by the first event.
+type Job struct {
+	lineage.Ref
+	Team                string
+	Kind                JobKind
+	Integration         string
+	FirstSeen, LastSeen time.Time
+}
+
+// Edge records that a job reads or writes a dataset.
+type Edge struct {
+	Job, Dataset        lineage.Ref
+	Access              Access
+	FirstSeen, LastSeen time.Time
+}
+
+// Run is a recorded run. End is its latest terminal event's time.
+type Run struct {
+	ID           string
+	Job          lineage.Ref
+	Parent       string
+	Start, End   *time.Time
+	Outcome      Outcome
+	Error        string
+	NominalStart *time.Time
+	Rows         *int64
+}
+
+// Graph is every recorded dataset, job and edge.
+type Graph struct {
+	Datasets []Dataset
+	Jobs     []Job
+	Edges    []Edge
+}
+
+// Event is one raw event as received.
+type Event struct {
+	Key        string
+	ReceivedAt time.Time
+	Time       time.Time
+	Sender     string
+	Team       string
+	Raw        []byte
+}
+
+// Pruned counts what Prune removed.
+type Pruned struct {
+	Events, Runs, Edges, Jobs, Datasets int64
+}
+
+// Store is where lineage is recorded.
+type Store interface {
+	// Record applies one accepted event. It reports false, changing
+	// nothing, for an event whose Key is already recorded.
+	Record(ctx context.Context, r Record) (bool, error)
+	// Graph returns every dataset, job and edge, each list ordered by
+	// FirstSeen, then namespace, then name.
+	Graph(ctx context.Context) (Graph, error)
+	// Runs returns a job's runs, newest first, at most limit.
+	Runs(ctx context.Context, job lineage.Ref, limit int) ([]Run, error)
+	// Events returns the raw events, newest received first, at most limit.
+	Events(ctx context.Context, limit int) ([]Event, error)
+	// Changes returns a channel told after each recorded event, and a
+	// function that stops it. Signals coalesce: one pending at most.
+	Changes() (<-chan struct{}, func())
+	// Prune removes what is past retention at now.
+	Prune(ctx context.Context, now time.Time) (Pruned, error)
+	Ping(ctx context.Context) error
+	Close()
+}
