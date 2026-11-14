@@ -1,0 +1,195 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//go:build postgres
+
+package postgres
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func conn(t *testing.T, url string) *pgx.Conn {
+	t.Helper()
+	c, err := pgx.Connect(context.Background(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close(context.Background()) })
+	return c
+}
+
+func exists(t *testing.T, c *pgx.Conn, table string) bool {
+	t.Helper()
+	var ok bool
+	if err := c.QueryRow(context.Background(), "SELECT to_regclass($1) IS NOT NULL", table).Scan(&ok); err != nil {
+		t.Fatal(err)
+	}
+	return ok
+}
+
+func versions(t *testing.T, c *pgx.Conn) []string {
+	t.Helper()
+	rows, err := c.Query(context.Background(), "SELECT version || ' ' || name FROM schema_migrations ORDER BY version")
+	if err != nil {
+		t.Fatal(err)
+	}
+	vs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return vs
+}
+
+func TestMigrateTwiceIsANoop(t *testing.T) {
+	url := newDB(t)
+	s := open(t, url)
+	defer s.Close()
+	if err := s.Migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	c := conn(t, url)
+	if vs := versions(t, c); len(vs) != 1 || vs[0] != "1 init" {
+		t.Fatalf("versions %v", vs)
+	}
+	for _, table := range []string{"datasets", "jobs", "edges", "runs", "events"} {
+		if !exists(t, c, table) {
+			t.Errorf("table %s is missing", table)
+		}
+	}
+}
+
+func TestMigrateWaitsForTheLock(t *testing.T) {
+	url := newDB(t)
+	holder := conn(t, url)
+	if _, err := holder.Exec(context.Background(), "SELECT pg_advisory_lock($1)", lockKey); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(context.Background(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	done := make(chan error, 1)
+	go func() { done <- s.Migrate(context.Background()) }()
+	select {
+	case err := <-done:
+		t.Fatalf("migrated while another session held the lock: %v", err)
+	case <-time.After(700 * time.Millisecond):
+	}
+	if exists(t, conn(t, url), "schema_migrations") {
+		t.Fatal("schema_migrations was created while the lock was held")
+	}
+	if _, err := holder.Exec(context.Background(), "SELECT pg_advisory_unlock($1)", lockKey); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("still waiting after the lock was released")
+	}
+	if !exists(t, conn(t, url), "runs") {
+		t.Fatal("no runs table after migrating")
+	}
+}
+
+func TestMigrateConcurrently(t *testing.T) {
+	url := newDB(t)
+	var wg sync.WaitGroup
+	errs := make(chan error, 8)
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s, err := Open(context.Background(), url)
+			if err != nil {
+				errs <- err
+				return
+			}
+			defer s.Close()
+			errs <- s.Migrate(context.Background())
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if vs := versions(t, conn(t, url)); len(vs) != 1 {
+		t.Fatalf("versions %v", vs)
+	}
+}
+
+func TestMigrateRefusesANewerDatabase(t *testing.T) {
+	url := newDB(t)
+	s := open(t, url)
+	defer s.Close()
+	if _, err := conn(t, url).Exec(context.Background(), "INSERT INTO schema_migrations (version, name) VALUES (99, 'later')"); err != nil {
+		t.Fatal(err)
+	}
+	err := s.Migrate(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "newer than this binary") {
+		t.Fatalf("err %v", err)
+	}
+}
+
+func TestMigrateRefusesARenamedMigration(t *testing.T) {
+	url := newDB(t)
+	s := open(t, url)
+	defer s.Close()
+	if _, err := conn(t, url).Exec(context.Background(), "UPDATE schema_migrations SET name = 'other' WHERE version = 1"); err != nil {
+		t.Fatal(err)
+	}
+	err := s.Migrate(context.Background())
+	if err == nil || !strings.Contains(err.Error(), `"other" in the database`) {
+		t.Fatalf("err %v", err)
+	}
+}
+
+func TestAFailedMigrationLeavesNothing(t *testing.T) {
+	url := newDB(t)
+	s, err := Open(context.Background(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	files := fstest.MapFS{
+		"m/0001_first.sql":  {Data: []byte("CREATE TABLE first (a int);")},
+		"m/0002_second.sql": {Data: []byte("CREATE TABLE half (a int); CREATE TABL oops;")},
+	}
+	if err := migrate(context.Background(), s.pool, files, "m"); err == nil {
+		t.Fatal("a broken migration was applied")
+	}
+	c := conn(t, url)
+	if vs := versions(t, c); len(vs) != 1 || vs[0] != "1 first" {
+		t.Fatalf("versions %v", vs)
+	}
+	if exists(t, c, "half") {
+		t.Fatal("the failed migration's first statement stayed")
+	}
+}
+
+func TestMigrationFilesAreNumberedInOrder(t *testing.T) {
+	for _, tc := range []fstest.MapFS{
+		{"m/0002_x.sql": {}},
+		{"m/0001_x.sql": {}, "m/0001_y.sql": {}},
+		{"m/1_x.sql": {}},
+		{"m/0001_x.txt": {}},
+	} {
+		if _, err := load(tc, "m"); err == nil {
+			t.Errorf("%v accepted", tc)
+		}
+	}
+}

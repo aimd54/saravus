@@ -69,8 +69,14 @@ notice-check: ## Fail if NOTICE no longer matches the module graph
 test: ## Run the Go tests with the race detector
 	go test -race -timeout 10m ./...
 
+POSTGRES_IMAGE := postgres:18.6-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395
+
+.PHONY: test-postgres
+test-postgres: ## Run the store's tests against Postgres in a container
+	POSTGRES_IMAGE='$(POSTGRES_IMAGE)' hack/test-postgres.sh
+
 .PHONY: check
-check: fmt-check vet lint tidy-check notice-check test web-check web lint-docs ## Every local gate; CI runs the same
+check: fmt-check vet lint tidy-check notice-check test test-postgres web-check web lint-docs ## Every local gate; CI runs the same
 
 PLAYWRIGHT_IMAGE := mcr.microsoft.com/playwright:v1.64.1-noble
 
