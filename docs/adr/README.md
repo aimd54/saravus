@@ -10,3 +10,4 @@ changes only through a new record superseding it.
 | [0002](0002-interface-stack.md) | The interface stack | accepted |
 | [0003](0003-journey-api.md) | The journey API, JSON with Server-Sent Events | accepted |
 | [0004](0004-openlineage-intake.md) | OpenLineage intake | accepted |
+| [0005](0005-the-store.md) | The store, in Postgres and in memory | accepted |

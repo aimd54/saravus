@@ -1,0 +1,389 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package postgres is the store in Postgres. Each event is applied in one
+// transaction, which ends with a notification so that every process
+// listening, such as the web role, learns of it.
+package postgres
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/aimd54/saravus/internal/lineage"
+	"github.com/aimd54/saravus/internal/store"
+)
+
+const (
+	channel = "saravus_changes"
+	timeout = 5 * time.Second
+)
+
+// Store is safe for concurrent use.
+type Store struct {
+	pool   *pgxpool.Pool
+	cancel context.CancelFunc
+	done   chan struct{}
+
+	mu   sync.Mutex
+	subs map[chan struct{}]struct{}
+}
+
+// Open prepares a pool for url and starts listening for changes. It does
+// not wait for the database: Ping and Migrate report whether it answers.
+func Open(ctx context.Context, url string) (*Store, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.ConnConfig.ConnectTimeout == 0 {
+		cfg.ConnConfig.ConnectTimeout = timeout
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	lctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	s := &Store{pool: pool, cancel: cancel, done: make(chan struct{}), subs: map[chan struct{}]struct{}{}}
+	go s.listen(lctx) //nolint:gosec // G118: the listener lives as long as the store, not the call that opened it
+	return s, nil
+}
+
+// listen holds one connection on LISTEN and tells subscribers of each
+// notification. After a lost connection it reconnects, and tells them
+// once, since a change may have been missed meanwhile.
+func (s *Store) listen(ctx context.Context) {
+	defer close(s.done)
+	for ctx.Err() == nil {
+		c, err := s.pool.Acquire(ctx)
+		if err == nil {
+			_, err = c.Exec(ctx, "LISTEN "+channel)
+		}
+		for err == nil {
+			_, err = c.Conn().WaitForNotification(ctx)
+			if err == nil {
+				s.tell()
+			}
+		}
+		if c != nil {
+			_ = c.Conn().Close(context.Background())
+			c.Release()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+			s.tell()
+		}
+	}
+}
+
+func (s *Store) tell() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for ch := range s.subs {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (s *Store) Changes() (<-chan struct{}, func()) {
+	ch := make(chan struct{}, 1)
+	s.mu.Lock()
+	s.subs[ch] = struct{}{}
+	s.mu.Unlock()
+	return ch, func() {
+		s.mu.Lock()
+		delete(s.subs, ch)
+		s.mu.Unlock()
+	}
+}
+
+func (s *Store) Close() {
+	s.cancel()
+	<-s.done
+	s.pool.Close()
+}
+
+func (s *Store) Ping(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return classify(s.pool.Ping(ctx))
+}
+
+// classify wraps errors that mean the database cannot be reached.
+func classify(err error) error {
+	if err == nil || errors.Is(err, store.ErrUnavailable) {
+		return err
+	}
+	if unreachable(err) {
+		return fmt.Errorf("%w: %w", store.ErrUnavailable, err)
+	}
+	return err
+}
+
+func unreachable(err error) bool {
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		// Class 08 is a connection exception; 57P01 to 57P03 an
+		// administrator's shutdown or a server not accepting connections;
+		// 3D000 a database that no longer exists; 53300 too many clients.
+		return strings.HasPrefix(pg.Code, "08") || slices.Contains([]string{"57P01", "57P02", "57P03", "3D000", "53300"}, pg.Code)
+	}
+	var ce *pgconn.ConnectError
+	var ne net.Error
+	return errors.As(err, &ce) || errors.As(err, &ne) || pgconn.Timeout(err) ||
+		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		pgconn.SafeToRetry(err)
+}
+
+func utc(t time.Time) time.Time { return t.UTC() }
+
+func utcp(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	v := t.UTC()
+	return &v
+}
+
+func (s *Store) Record(ctx context.Context, r store.Record) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	ok, err := s.record(ctx, r)
+	return ok, classify(err)
+}
+
+func (s *Store) record(ctx context.Context, r store.Record) (bool, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	tag, err := tx.Exec(ctx, `INSERT INTO events (key, received_at, event_time, sender, team, raw)
+VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (key) DO NOTHING`, r.Key, r.ReceivedAt, r.Time, r.Sender, r.Team, r.Raw)
+	if err != nil {
+		return false, err
+	}
+	if tag.RowsAffected() == 0 {
+		return false, nil
+	}
+	for _, d := range r.Datasets {
+		if _, err := tx.Exec(ctx, `INSERT INTO datasets (namespace, name, team, topic, first_seen, last_seen)
+VALUES ($1, $2, $3, $4, $5, $5)
+ON CONFLICT (namespace, name) DO UPDATE SET team = excluded.team, topic = excluded.topic,
+  first_seen = least(datasets.first_seen, excluded.first_seen),
+  last_seen = greatest(datasets.last_seen, excluded.last_seen)`,
+			d.Namespace, d.Name, d.Team, d.Topic, r.Time); err != nil {
+			return false, err
+		}
+	}
+	if r.Job != nil {
+		var team string
+		if err := tx.QueryRow(ctx, `INSERT INTO jobs (namespace, name, team, kind, integration, first_seen, last_seen)
+VALUES ($1, $2, $3, $4, $5, $6, $6)
+ON CONFLICT (namespace, name) DO UPDATE SET
+  kind = CASE WHEN excluded.last_seen >= jobs.last_seen THEN excluded.kind ELSE jobs.kind END,
+  integration = CASE WHEN excluded.last_seen >= jobs.last_seen THEN excluded.integration ELSE jobs.integration END,
+  first_seen = least(jobs.first_seen, excluded.first_seen),
+  last_seen = greatest(jobs.last_seen, excluded.last_seen)
+RETURNING team`, r.Job.Namespace, r.Job.Name, r.Team, string(r.Job.Kind), r.Job.Integration, r.Time).Scan(&team); err != nil {
+			return false, err
+		}
+		if team != r.Team {
+			return false, store.ErrClaimed
+		}
+		for _, e := range r.Edges {
+			if _, err := tx.Exec(ctx, `INSERT INTO edges (job_namespace, job_name, dataset_namespace, dataset_name, access, first_seen, last_seen)
+VALUES ($1, $2, $3, $4, $5, $6, $6)
+ON CONFLICT (job_namespace, job_name, dataset_namespace, dataset_name, access) DO UPDATE SET
+  first_seen = least(edges.first_seen, excluded.first_seen),
+  last_seen = greatest(edges.last_seen, excluded.last_seen)`,
+				r.Job.Namespace, r.Job.Name, e.Dataset.Namespace, e.Dataset.Name, string(e.Access), r.Time); err != nil {
+				return false, err
+			}
+		}
+	}
+	if r.Run != nil {
+		if err := applyRun(ctx, tx, r.Job.Ref, *r.Run, r.Time); err != nil {
+			return false, err
+		}
+	}
+	if _, err := tx.Exec(ctx, "SELECT pg_notify($1, '')", channel); err != nil {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
+}
+
+var outcomes = map[lineage.Type]store.Outcome{lineage.Complete: store.Completed, lineage.Fail: store.Failed, lineage.Abort: store.Aborted}
+
+func applyRun(ctx context.Context, tx pgx.Tx, job lineage.Ref, u store.RunUpdate, t time.Time) error {
+	if _, err := tx.Exec(ctx, `INSERT INTO runs (id, job_namespace, job_name) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING`,
+		u.ID, job.Namespace, job.Name); err != nil {
+		return err
+	}
+	var ns, name string
+	if err := tx.QueryRow(ctx, `SELECT job_namespace, job_name FROM runs WHERE id = $1 FOR UPDATE`, u.ID).Scan(&ns, &name); err != nil {
+		return err
+	}
+	if (lineage.Ref{Namespace: ns, Name: name}) != job {
+		return store.ErrRunMoved
+	}
+	if _, err := tx.Exec(ctx, `UPDATE runs SET parent = CASE WHEN $2 <> '' THEN $2 ELSE parent END,
+  nominal_start = coalesce($3, nominal_start) WHERE id = $1`, u.ID, u.Parent, u.NominalStart); err != nil {
+		return err
+	}
+	switch u.Type {
+	case lineage.Start:
+		_, err := tx.Exec(ctx, `UPDATE runs SET started_at = least(started_at, $2) WHERE id = $1`, u.ID, t)
+		return err
+	case lineage.Complete, lineage.Fail, lineage.Abort:
+		_, err := tx.Exec(ctx, `UPDATE runs SET ended_at = $2, outcome = $3, error = $4, output_rows = coalesce($5, output_rows)
+WHERE id = $1 AND (ended_at IS NULL OR ended_at < $2)`, u.ID, t, string(outcomes[u.Type]), u.Error, u.Rows)
+		return err
+	}
+	return nil
+}
+
+func (s *Store) Graph(ctx context.Context) (store.Graph, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	g, err := s.graph(ctx)
+	return g, classify(err)
+}
+
+func (s *Store) graph(ctx context.Context) (store.Graph, error) {
+	g := store.Graph{Datasets: []store.Dataset{}, Jobs: []store.Job{}, Edges: []store.Edge{}}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return g, err
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	rows, err := tx.Query(ctx, `SELECT namespace, name, team, topic, first_seen, last_seen FROM datasets
+ORDER BY first_seen, namespace COLLATE "C", name COLLATE "C"`)
+	if err != nil {
+		return g, err
+	}
+	g.Datasets, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.Dataset, error) {
+		var d store.Dataset
+		err := r.Scan(&d.Namespace, &d.Name, &d.Team, &d.Topic, &d.FirstSeen, &d.LastSeen)
+		d.FirstSeen, d.LastSeen = utc(d.FirstSeen), utc(d.LastSeen)
+		return d, err
+	})
+	if err != nil {
+		return g, err
+	}
+	rows, err = tx.Query(ctx, `SELECT namespace, name, team, kind, integration, first_seen, last_seen FROM jobs
+ORDER BY first_seen, namespace COLLATE "C", name COLLATE "C"`)
+	if err != nil {
+		return g, err
+	}
+	g.Jobs, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.Job, error) {
+		var j store.Job
+		var kind string
+		err := r.Scan(&j.Namespace, &j.Name, &j.Team, &kind, &j.Integration, &j.FirstSeen, &j.LastSeen)
+		j.Kind, j.FirstSeen, j.LastSeen = store.JobKind(kind), utc(j.FirstSeen), utc(j.LastSeen)
+		return j, err
+	})
+	if err != nil {
+		return g, err
+	}
+	rows, err = tx.Query(ctx, `SELECT job_namespace, job_name, dataset_namespace, dataset_name, access, first_seen, last_seen FROM edges
+ORDER BY first_seen, (job_namespace || '/' || job_name) COLLATE "C", (dataset_namespace || '/' || dataset_name) COLLATE "C", access COLLATE "C"`)
+	if err != nil {
+		return g, err
+	}
+	g.Edges, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.Edge, error) {
+		var e store.Edge
+		var access string
+		err := r.Scan(&e.Job.Namespace, &e.Job.Name, &e.Dataset.Namespace, &e.Dataset.Name, &access, &e.FirstSeen, &e.LastSeen)
+		e.Access, e.FirstSeen, e.LastSeen = store.Access(access), utc(e.FirstSeen), utc(e.LastSeen)
+		return e, err
+	})
+	return g, err
+}
+
+func (s *Store) Runs(ctx context.Context, job lineage.Ref, limit int) ([]store.Run, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	rows, err := s.pool.Query(ctx, `SELECT id::text, parent, started_at, ended_at, outcome, error, nominal_start, output_rows FROM runs
+WHERE job_namespace = $1 AND job_name = $2
+ORDER BY coalesce(started_at, ended_at) DESC NULLS LAST, id DESC LIMIT $3`, job.Namespace, job.Name, limit)
+	if err != nil {
+		return nil, classify(err)
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.Run, error) {
+		run := store.Run{Job: job}
+		var outcome string
+		err := r.Scan(&run.ID, &run.Parent, &run.Start, &run.End, &outcome, &run.Error, &run.NominalStart, &run.Rows)
+		run.Outcome, run.Start, run.End, run.NominalStart = store.Outcome(outcome), utcp(run.Start), utcp(run.End), utcp(run.NominalStart)
+		return run, err
+	})
+	if out == nil {
+		out = []store.Run{}
+	}
+	return out, classify(err)
+}
+
+func (s *Store) Events(ctx context.Context, limit int) ([]store.Event, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	rows, err := s.pool.Query(ctx, `SELECT key, received_at, event_time, sender, team, raw FROM events
+ORDER BY received_at DESC, key COLLATE "C" DESC LIMIT $1`, limit)
+	if err != nil {
+		return nil, classify(err)
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.Event, error) {
+		var e store.Event
+		err := r.Scan(&e.Key, &e.ReceivedAt, &e.Time, &e.Sender, &e.Team, &e.Raw)
+		e.ReceivedAt, e.Time = utc(e.ReceivedAt), utc(e.Time)
+		return e, err
+	})
+	if out == nil {
+		out = []store.Event{}
+	}
+	return out, classify(err)
+}
+
+func (s *Store) Prune(ctx context.Context, now time.Time) (store.Pruned, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	var p store.Pruned
+	raw, old := now.Add(-store.RawRetention), now.Add(-store.RunRetention)
+	steps := []struct {
+		n   *int64
+		sql string
+		at  time.Time
+	}{
+		{&p.Events, `DELETE FROM events WHERE received_at < $1`, raw},
+		{&p.Runs, `DELETE FROM runs WHERE greatest(started_at, ended_at) < $1`, old},
+		{&p.Edges, `DELETE FROM edges WHERE last_seen < $1`, old},
+		{&p.Jobs, `DELETE FROM jobs j WHERE last_seen < $1 AND NOT EXISTS (
+  SELECT 1 FROM edges e WHERE e.job_namespace = j.namespace AND e.job_name = j.name)`, old},
+		{&p.Datasets, `DELETE FROM datasets d WHERE last_seen < $1 AND NOT EXISTS (
+  SELECT 1 FROM edges e WHERE e.dataset_namespace = d.namespace AND e.dataset_name = d.name)`, old},
+	}
+	for _, st := range steps {
+		tag, err := s.pool.Exec(ctx, st.sql, st.at)
+		if err != nil {
+			return p, classify(err)
+		}
+		*st.n = tag.RowsAffected()
+	}
+	return p, nil
+}
+
+var _ store.Store = (*Store)(nil)

@@ -1,0 +1,120 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//go:build postgres
+
+package postgres
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/aimd54/saravus/internal/lineage"
+	"github.com/aimd54/saravus/internal/store"
+	"github.com/aimd54/saravus/internal/store/postgres/pgtest"
+	"github.com/aimd54/saravus/internal/store/storetest"
+)
+
+var newDB = pgtest.NewDB
+
+func open(t *testing.T, url string) *Store {
+	t.Helper()
+	s, err := Open(context.Background(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestContract(t *testing.T) {
+	storetest.Run(t, func(t *testing.T) store.Store { return open(t, newDB(t)) })
+}
+
+// Two stores on one database stand for intake and web: a change recorded
+// through one reaches the other through LISTEN and NOTIFY.
+func TestChangesReachAnotherConnection(t *testing.T) {
+	url := newDB(t)
+	a, b := open(t, url), open(t, url)
+	defer a.Close()
+	defer b.Close()
+	ch, stop := b.Changes()
+	defer stop()
+	time.Sleep(200 * time.Millisecond) // let b's LISTEN start
+	if _, err := a.Record(context.Background(), storetest.Sales()[0]); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ch:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the other store was not told of the change")
+	}
+}
+
+// Under ICU's en-US, "alpha" sorts before "Zeta"; in byte order, after.
+// The memory store sorts by bytes, so Postgres must too.
+func TestGraphSortsByBytes(t *testing.T) {
+	s := open(t, newDB(t))
+	defer s.Close()
+	at := storetest.At(1, 0, 0, 0)
+	for i, name := range []string{"alpha", "Zeta"} {
+		_, err := s.Record(context.Background(), store.Record{
+			Key: name, ReceivedAt: at, Time: at, Sender: "s", Team: "team-sales", Raw: []byte("{}"),
+			Datasets: []store.Dataset{{Ref: lineage.Ref{Namespace: "ns", Name: name}, Team: "team-sales"}},
+		})
+		if err != nil {
+			t.Fatalf("record %d: %v", i, err)
+		}
+	}
+	g, err := s.Graph(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Datasets) != 2 || g.Datasets[0].Name != "Zeta" || g.Datasets[1].Name != "alpha" {
+		t.Fatalf("order %+v, want Zeta then alpha", g.Datasets)
+	}
+}
+
+func TestUnavailableWhenTheDatabaseGoes(t *testing.T) {
+	url := newDB(t)
+	s := open(t, url)
+	defer s.Close()
+	ctx := context.Background()
+	if _, err := s.Record(ctx, storetest.Sales()[0]); err != nil {
+		t.Fatalf("before the database goes: %v", err)
+	}
+	a := pgtest.Admin(t)
+	cfg, _ := pgx.ParseConfig(url)
+	if _, err := a.Exec(ctx, "DROP DATABASE "+cfg.Database+" WITH (FORCE)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Record(ctx, storetest.Sales()[1]); !errors.Is(err, store.ErrUnavailable) {
+		t.Fatalf("record: %v, want ErrUnavailable", err)
+	}
+	if _, err := s.Graph(ctx); !errors.Is(err, store.ErrUnavailable) {
+		t.Fatalf("graph: %v, want ErrUnavailable", err)
+	}
+	if err := s.Ping(ctx); !errors.Is(err, store.ErrUnavailable) {
+		t.Fatalf("ping: %v, want ErrUnavailable", err)
+	}
+}
+
+func TestUnavailableWhenNothingListens(t *testing.T) {
+	s, err := Open(context.Background(), "postgres://u:p@127.0.0.1:1/none?sslmode=disable&connect_timeout=2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.Ping(context.Background()); !errors.Is(err, store.ErrUnavailable) {
+		t.Fatalf("ping: %v, want ErrUnavailable", err)
+	}
+	if err := s.Migrate(context.Background()); !errors.Is(err, store.ErrUnavailable) {
+		t.Fatalf("migrate: %v, want ErrUnavailable", err)
+	}
+}
