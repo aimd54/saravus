@@ -1,0 +1,87 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package config_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/aimd54/saravus/internal/config"
+)
+
+func TestTheExampleLoads(t *testing.T) {
+	c, err := config.Load("../../docs/saravus.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Senders) != 2 || c.Senders[0].Kind != "workload" || c.Senders[1].GroupsClaim != "groups" {
+		t.Fatalf("senders %+v", c.Senders)
+	}
+	if len(c.Ownership.Datasets) != 2 || c.Ownership.Datasets[1].Team != "team-$1" {
+		t.Fatalf("datasets %+v", c.Ownership.Datasets)
+	}
+	if c.Intake.MaxEventBytes != 1<<20 || c.Intake.Rate.PerSecond != 20 || c.Intake.Rate.Burst != 100 {
+		t.Fatalf("intake %+v", c.Intake)
+	}
+}
+
+func TestDefaults(t *testing.T) {
+	c, err := config.Parse([]byte("senders:\n  - {issuer: https://sso.internal, audience: saravus, kind: person}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Senders[0].GroupsClaim != "groups" || c.Intake.MaxEventBytes != 1<<20 || c.Intake.Rate.PerSecond != 20 || c.Intake.Rate.Burst != 100 {
+		t.Fatalf("defaults %+v", c)
+	}
+}
+
+func TestRefused(t *testing.T) {
+	for _, tc := range []struct{ yaml, want string }{
+		{"senderz: []\n", "field senderz not found"},
+		{"senders:\n  - {issuer: http://sso.internal, audience: a, kind: person}\n", "https"},
+		{"senders:\n  - {issuer: https://a.internal, kind: person}\n", "audience"},
+		{"senders:\n  - {issuer: https://a.internal, audience: a, kind: robot}\n", `kind "robot"`},
+		{"senders:\n  - {issuer: https://a.internal, audience: a, kind: workload, groupsClaim: g}\n", "groupsClaim"},
+		{"senders:\n  - {issuer: https://a.internal, audience: a, kind: workload, jwksURL: https://a.internal/k, jwksFile: /k}\n", "both"},
+		{"senders:\n  - {issuer: https://a.internal, audience: a, kind: person}\n  - {issuer: https://a.internal, audience: b, kind: person}\n", "twice"},
+		{"ownership:\n  datasets:\n    - {match: '(', team: x}\n", "datasets[0]"},
+		{"ownership:\n  workloads:\n    - {match: '^x$'}\n", "team"},
+		{"intake:\n  maxEventBytes: 99999999\n", "maxEventBytes"},
+		{"intake:\n  rate: {perSecond: -1}\n", "perSecond"},
+	} {
+		_, err := config.Parse([]byte(tc.yaml))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%q: err %v, want one mentioning %q", tc.yaml, err, tc.want)
+		}
+	}
+}
+
+func TestEveryErrorIsListed(t *testing.T) {
+	_, err := config.Parse([]byte("senders:\n  - {issuer: http://a.internal, kind: robot}\n"))
+	if err == nil {
+		t.Fatal("accepted")
+	}
+	for _, want := range []string{"https", "audience", `kind "robot"`} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%v: missing %q", err, want)
+		}
+	}
+}
+
+func TestLoopbackIssuersMayUseHTTP(t *testing.T) {
+	if _, err := config.Parse([]byte("senders:\n  - {issuer: http://127.0.0.1:9999, audience: a, kind: workload}\n")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDatabaseURL(t *testing.T) {
+	t.Setenv(config.DatabaseEnv, "")
+	if _, err := config.DatabaseURL(); err == nil || !strings.Contains(err.Error(), config.DatabaseEnv) {
+		t.Fatalf("err %v", err)
+	}
+	t.Setenv(config.DatabaseEnv, "postgres://db.internal/saravus")
+	if u, err := config.DatabaseURL(); err != nil || u != "postgres://db.internal/saravus" {
+		t.Fatalf("%q, %v", u, err)
+	}
+}

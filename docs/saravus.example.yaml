@@ -1,0 +1,53 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# An example configuration for saravus intake. The database URL is not
+# here: it is read from SARAVUS_DATABASE_URL.
+
+# Issuers whose tokens intake accepts, each for saravus's own audience.
+senders:
+  # Workloads: Kubernetes ServiceAccount tokens. The token's namespace
+  # names the team.
+  - issuer: https://kubernetes.default.svc.cluster.local
+    audience: saravus
+    kind: workload
+    jwksURL: https://kubernetes.default.svc.cluster.local/openid/v1/jwks
+    caFile: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+  # People: tokens from notebook sessions. The job's namespace names the
+  # team, which must be among the person's groups.
+  - issuer: https://sso.internal/realms/platform
+    audience: saravus
+    kind: person
+    groupsClaim: groups
+
+# Patterns are regular expressions; the first that matches gives the
+# team, with $1 and so on taken from it. Workload, people and personJobs
+# patterns must match the whole value. A dataset pattern matches anywhere
+# in namespace/name, so it starts with ^.
+ownership:
+  # A workload's namespace.
+  workloads:
+    - match: ^team-([a-z0-9-]+)$
+      team: team-$1
+    - match: ^airflow-([a-z0-9-]+)$
+      team: team-$1
+  # A person's groups.
+  people:
+    - match: ^/?team-([a-z0-9-]+)$
+      team: team-$1
+  # The job namespace a person's session sets.
+  personJobs:
+    - match: ^team-([a-z0-9-]+)$
+      team: team-$1
+  # A dataset's namespace and name, joined by a slash.
+  datasets:
+    - match: ^kafka://[^/]+/([a-z0-9-]+)\.
+      team: team-$1
+    - match: ^iceberg://[^/]+/([a-z0-9-]+)/
+      team: team-$1
+
+intake:
+  maxEventBytes: 1048576
+  rate:
+    perSecond: 20
+    burst: 100

@@ -11,3 +11,4 @@ changes only through a new record superseding it.
 | [0003](0003-journey-api.md) | The journey API, JSON with Server-Sent Events | accepted |
 | [0004](0004-openlineage-intake.md) | OpenLineage intake | accepted |
 | [0005](0005-the-store.md) | The store, in Postgres and in memory | accepted |
+| [0007](0007-configuration.md) | Configuration in one file, the database URL apart | accepted |

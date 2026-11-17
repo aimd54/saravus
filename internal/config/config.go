@@ -1,0 +1,181 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package config reads saravus's configuration: one YAML file for what
+// intake and web share, and the database URL from the environment, so
+// that the file holds no secret.
+package config
+
+import (
+	"bytes"
+	"cmp"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
+	"os"
+	"regexp"
+	"slices"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// DatabaseEnv names the variable holding the Postgres URL.
+const DatabaseEnv = "SARAVUS_DATABASE_URL"
+
+// Config is the whole file.
+type Config struct {
+	Senders   []Sender  `yaml:"senders"`
+	Ownership Ownership `yaml:"ownership"`
+	Intake    Intake    `yaml:"intake"`
+}
+
+// Sender is one trusted issuer of senders' tokens.
+type Sender struct {
+	Issuer      string `yaml:"issuer"`
+	Audience    string `yaml:"audience"`
+	Kind        string `yaml:"kind"`
+	JWKSURL     string `yaml:"jwksURL"`
+	JWKSFile    string `yaml:"jwksFile"`
+	CAFile      string `yaml:"caFile"`
+	GroupsClaim string `yaml:"groupsClaim"`
+}
+
+// Pattern maps a value to a team.
+type Pattern struct {
+	Match string `yaml:"match"`
+	Team  string `yaml:"team"`
+}
+
+// Ownership holds the patterns that name teams.
+type Ownership struct {
+	Workloads  []Pattern `yaml:"workloads"`
+	People     []Pattern `yaml:"people"`
+	PersonJobs []Pattern `yaml:"personJobs"`
+	Datasets   []Pattern `yaml:"datasets"`
+}
+
+// Intake holds intake's limits.
+type Intake struct {
+	MaxEventBytes int64 `yaml:"maxEventBytes"`
+	Rate          Rate  `yaml:"rate"`
+}
+
+// Rate is the rate each sender may send at.
+type Rate struct {
+	PerSecond float64 `yaml:"perSecond"`
+	Burst     int     `yaml:"burst"`
+}
+
+const maxEventBytes = 16 << 20
+
+// Load reads and checks the file at path.
+func Load(path string) (Config, error) {
+	b, err := os.ReadFile(path) //nolint:gosec // G304: the operator names the configuration file
+	if err != nil {
+		return Config{}, err
+	}
+	c, err := Parse(b)
+	if err != nil {
+		return Config{}, fmt.Errorf("%s: %w", path, err)
+	}
+	return c, nil
+}
+
+// Parse reads and checks a configuration, refusing unknown keys, and
+// fills the defaults.
+func Parse(b []byte) (Config, error) {
+	var c Config
+	d := yaml.NewDecoder(bytes.NewReader(b))
+	d.KnownFields(true)
+	if err := d.Decode(&c); err != nil && !errors.Is(err, io.EOF) {
+		return Config{}, err
+	}
+	for i := range c.Senders {
+		if c.Senders[i].Kind == "person" && c.Senders[i].GroupsClaim == "" {
+			c.Senders[i].GroupsClaim = "groups"
+		}
+	}
+	if c.Intake.MaxEventBytes == 0 {
+		c.Intake.MaxEventBytes = 1 << 20
+	}
+	if c.Intake.Rate.PerSecond == 0 {
+		c.Intake.Rate.PerSecond = 20
+	}
+	if c.Intake.Rate.Burst == 0 {
+		c.Intake.Rate.Burst = 100
+	}
+	return c, c.validate()
+}
+
+func (c Config) validate() error {
+	var errs []error
+	add := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
+	seen := map[string]bool{}
+	for i, s := range c.Senders {
+		at := fmt.Sprintf("senders[%d]", i)
+		u, err := url.Parse(s.Issuer)
+		switch {
+		case err != nil || u.Host == "":
+			add("%s: issuer %q is not a URL", at, s.Issuer)
+		case u.Scheme != "https" && !loopback(u.Hostname()):
+			add("%s: issuer %q must use https", at, s.Issuer)
+		}
+		if seen[s.Issuer] {
+			add("%s: issuer %q is listed twice", at, s.Issuer)
+		}
+		seen[s.Issuer] = true
+		if s.Audience == "" {
+			add("%s: an audience is required", at)
+		}
+		if s.Kind != "workload" && s.Kind != "person" {
+			add("%s: kind %q is not workload or person", at, s.Kind)
+		}
+		if s.Kind == "workload" && s.GroupsClaim != "" {
+			add("%s: groupsClaim applies to people only", at)
+		}
+		if s.JWKSURL != "" && s.JWKSFile != "" {
+			add("%s: give jwksURL or jwksFile, not both", at)
+		}
+	}
+	for name, ps := range map[string][]Pattern{
+		"workloads": c.Ownership.Workloads, "people": c.Ownership.People,
+		"personJobs": c.Ownership.PersonJobs, "datasets": c.Ownership.Datasets,
+	} {
+		for i, p := range ps {
+			if _, err := regexp.Compile(p.Match); err != nil {
+				add("ownership.%s[%d]: %v", name, i, err)
+			}
+			if p.Team == "" {
+				add("ownership.%s[%d]: a team is required", name, i)
+			}
+		}
+	}
+	if c.Intake.MaxEventBytes < 1 || c.Intake.MaxEventBytes > maxEventBytes {
+		add("intake.maxEventBytes %d: from 1 to %d", c.Intake.MaxEventBytes, maxEventBytes)
+	}
+	if c.Intake.Rate.PerSecond < 0 {
+		add("intake.rate.perSecond %v: must be positive", c.Intake.Rate.PerSecond)
+	}
+	if c.Intake.Rate.Burst < 1 {
+		add("intake.rate.burst %d: at least 1", c.Intake.Rate.Burst)
+	}
+	// The patterns come from a map, so sort for a stable message.
+	slices.SortStableFunc(errs, func(a, b error) int { return cmp.Compare(a.Error(), b.Error()) })
+	return errors.Join(errs...)
+}
+
+func loopback(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "localhost" || (ip != nil && ip.IsLoopback())
+}
+
+// DatabaseURL returns the Postgres URL from the environment.
+func DatabaseURL() (string, error) {
+	u := os.Getenv(DatabaseEnv)
+	if u == "" {
+		return "", fmt.Errorf("%s is not set", DatabaseEnv)
+	}
+	return u, nil
+}
