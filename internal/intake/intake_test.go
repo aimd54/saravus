@@ -4,12 +4,15 @@
 package intake_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -350,6 +353,33 @@ func TestARunUnderAnotherJobIsAConflict(t *testing.T) {
 	moved := strings.Replace(string(ev[8]), "01970000-0000-7000-8000-000000000005", "01970000-0000-7000-8000-000000000002", 1)
 	if code, _, body := r.post(t, sales, []byte(moved)); code != http.StatusConflict {
 		t.Fatalf("%d %s, want 409", code, body)
+	}
+}
+
+func TestASlowBodyIsCutOff(t *testing.T) {
+	r := newRig(t, func(o *intake.Options) { o.BodyTimeout = 200 * time.Millisecond })
+	conn, err := net.Dial("tcp", strings.TrimPrefix(r.url, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	_, err = fmt.Fprintf(conn, "POST /api/v1/lineage HTTP/1.1\r\nHost: intake\r\nContent-Type: application/json\r\n"+
+		"Authorization: Bearer %s\r\nContent-Length: 1000\r\n\r\n{\"eventType\":", r.token(t, "team-sales"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	res, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatalf("no answer: %v", err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusRequestTimeout || time.Since(start) > 2*time.Second {
+		t.Fatalf("status %d after %v, want 408 within 2s", res.StatusCode, time.Since(start))
+	}
+	if !strings.Contains(r.logs.String(), `"reason":"body read timeout"`) {
+		t.Fatalf("not logged: %s", r.logs.String())
 	}
 }
 
