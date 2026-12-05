@@ -184,7 +184,9 @@ VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (key) DO NOTHING`, r.Key, r.Received
 	for _, d := range r.Datasets {
 		if _, err := tx.Exec(ctx, `INSERT INTO datasets (namespace, name, team, topic, first_seen, last_seen)
 VALUES ($1, $2, $3, $4, $5, $5)
-ON CONFLICT (namespace, name) DO UPDATE SET team = excluded.team, topic = excluded.topic,
+ON CONFLICT (namespace, name) DO UPDATE SET
+  team = CASE WHEN excluded.last_seen >= datasets.last_seen THEN excluded.team ELSE datasets.team END,
+  topic = CASE WHEN excluded.last_seen >= datasets.last_seen THEN excluded.topic ELSE datasets.topic END,
   first_seen = least(datasets.first_seen, excluded.first_seen),
   last_seen = greatest(datasets.last_seen, excluded.last_seen)`,
 			d.Namespace, d.Name, d.Team, d.Topic, r.Time); err != nil {
@@ -242,8 +244,13 @@ func applyRun(ctx context.Context, tx pgx.Tx, job lineage.Ref, u store.RunUpdate
 	if (lineage.Ref{Namespace: ns, Name: name}) != job {
 		return store.ErrRunMoved
 	}
-	if _, err := tx.Exec(ctx, `UPDATE runs SET parent = CASE WHEN $2 <> '' THEN $2 ELSE parent END,
-  nominal_start = coalesce($3, nominal_start) WHERE id = $1`, u.ID, u.Parent, u.NominalStart); err != nil {
+	// Each takes the latest event carrying it; greatest ignores a NULL.
+	if _, err := tx.Exec(ctx, `UPDATE runs SET
+  parent = CASE WHEN $2 <> '' AND (parent_at IS NULL OR $4 >= parent_at) THEN $2 ELSE parent END,
+  parent_at = CASE WHEN $2 <> '' THEN greatest(parent_at, $4) ELSE parent_at END,
+  nominal_start = CASE WHEN $3::timestamptz IS NOT NULL AND (nominal_at IS NULL OR $4 >= nominal_at) THEN $3 ELSE nominal_start END,
+  nominal_at = CASE WHEN $3::timestamptz IS NOT NULL THEN greatest(nominal_at, $4) ELSE nominal_at END
+WHERE id = $1`, u.ID, u.Parent, u.NominalStart, t); err != nil {
 		return err
 	}
 	switch u.Type {
