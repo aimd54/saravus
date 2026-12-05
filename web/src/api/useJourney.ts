@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useRef, useState } from 'react';
-import { decodeJourney } from './decode';
+import { decodeAlive, decodeJourney } from './decode';
 import { fetchJSON } from './fetchJSON';
 import type { Direction, Journey } from './types';
 
-export type LiveStatus = 'loading' | 'live' | 'reconnecting' | 'missing' | 'failed';
+export type LiveStatus = 'loading' | 'live' | 'reconnecting' | 'unavailable' | 'missing' | 'failed';
 
 export interface Live {
   status: LiveStatus;
@@ -31,20 +31,30 @@ const CLOSED = 2;
 // after 3 s, 6 s and so on up to 30 s, starting from the server's retry
 // interval. A server whose plain request works while its stream is refused,
 // as behind a proxy that blocks streams, is then not asked in a loop. The
-// first journey event starts the count again.
+// first journey event starts the count again. A store that cannot be
+// reached is asked again on the same schedule.
 const RETRY_MS = 3000;
 const RETRY_MAX_MS = 30000;
+
+// A stream that sends nothing for this many of its alive intervals is
+// taken as stopped. Until its first alive event, the server's default
+// interval is assumed.
+const SILENT_INTERVALS = 2.5;
+const DEFAULT_ALIVE_S = 10;
 
 /** The journey from id, kept current over Server-Sent Events. A drop keeps
  *  the last journey on screen as "reconnecting"; EventSource reconnects by
  *  itself, and the first event after it returns the view to "live". A
- *  stream that ends for good, by a failed event or a refused connection,
- *  falls back to a plain request for the same journey: that either starts
- *  the stream again or reports why it cannot. After a refused connection
- *  a request that gets no answer, a cut-off answer or a server error
- *  counts as another refusal, so a server that answers neither, such as
- *  one behind a proxy while it restarts, keeps its journey on screen and
- *  is asked again later. State is keyed by the request, so a new request reads "loading"
+ *  stream that falls silent, sending neither journeys nor alive events, is
+ *  closed and replaced the same way. A stream that ends for good, by a
+ *  failed event or a refused connection, falls back to a plain request
+ *  for the same journey: that either starts the stream again or reports
+ *  why it cannot. After a refused connection a request that gets no
+ *  answer, a cut-off answer or a server error counts as another refusal,
+ *  so a server that answers neither, such as one behind a proxy while it
+ *  restarts, keeps its journey on screen and is asked again later. A store
+ *  that cannot be reached keeps the journey on screen as "unavailable".
+ *  State is keyed by the request, so a new request reads "loading"
  *  without a reset inside the effect. */
 export function useJourney(id: string, direction: Direction, depth: number, transport: Transport = browser): Live {
   const key = `${id}|${direction}|${depth}`;
@@ -55,12 +65,19 @@ export function useJourney(id: string, direction: Direction, depth: number, tran
     let es: EventSource | undefined;
     let refused = 0;
     let retry: ReturnType<typeof setTimeout> | undefined;
+    let quiet: ReturnType<typeof setTimeout> | undefined;
+    let aliveS = DEFAULT_ALIVE_S;
     const set = (f: (l: Live) => Live) => setState((s) => ({ key, live: f(s.key === key ? s.live : LOADING) }));
     const path = `/api/v1/journeys/${encodeURIComponent(id)}`;
     const q = `?${new URLSearchParams({ direction, depth: String(depth) })}`;
     const load = () => {
       void fetchJSON(path + q, decodeJourney, t.current.fetch).then((r) => {
         if (closed) return;
+        if (r.status === 'unavailable') {
+          set((l) => ({ ...l, status: 'unavailable', message: r.message }));
+          later();
+          return;
+        }
         // While the stream is refused, a request that gets no answer, a
         // cut-off answer or a server error is one more refusal: the journey
         // stays on screen and the backoff goes on. An answer the decoder
@@ -83,29 +100,59 @@ export function useJourney(id: string, direction: Direction, depth: number, tran
     // that event starts the count again, so a failed event's request is
     // reported as it comes.
     const fallBack = (refusedConnect: boolean) => {
+      clearTimeout(quiet);
       es?.close();
       es = undefined;
       if (refusedConnect) backOff();
       else load();
     };
-    const backOff = () => {
+    // later asks again: at once the first time, then after 3 s, doubling.
+    const later = () => {
       const wait = refused === 0 ? 0 : Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** (refused - 1));
       refused++;
-      set((l) => (l.journey ? { ...l, status: 'reconnecting' } : l));
       if (wait === 0) load();
       else retry = setTimeout(load, wait);
+    };
+    const backOff = () => {
+      set((l) => (l.journey ? { ...l, status: 'reconnecting' } : l));
+      later();
+    };
+    // Each event shows the stream is there; silence past the limit means
+    // it has stopped without closing, as a server that hangs does.
+    const heard = () => {
+      clearTimeout(quiet);
+      quiet = setTimeout(() => {
+        es?.close();
+        es = undefined;
+        set((l) => (l.status === 'live' ? { ...l, status: 'reconnecting' } : l));
+        load();
+      }, aliveS * SILENT_INTERVALS * 1000);
+    };
+    const fail = (s: EventSource, e: unknown) => {
+      clearTimeout(quiet);
+      s.close();
+      set((l) => ({ ...l, status: 'failed', message: e instanceof Error ? e.message : String(e) }));
     };
     const follow = () => {
       const s = new t.current.EventSource(`${path}/live${q}`);
       es = s;
+      heard();
       s.addEventListener('journey', (ev) => {
         try {
           const next = decodeJourney(JSON.parse((ev as MessageEvent<string>).data));
           refused = 0;
+          heard();
           set((l) => ({ status: 'live', journey: next, refreshes: l.refreshes + 1, receivedAt: new Date() }));
         } catch (e) {
-          s.close();
-          set((l) => ({ ...l, status: 'failed', message: e instanceof Error ? e.message : String(e) }));
+          fail(s, e);
+        }
+      });
+      s.addEventListener('alive', (ev) => {
+        try {
+          aliveS = decodeAlive(JSON.parse((ev as MessageEvent<string>).data)).everySeconds;
+          heard();
+        } catch (e) {
+          fail(s, e);
         }
       });
       s.addEventListener('failed', () => fallBack(false));
@@ -118,6 +165,7 @@ export function useJourney(id: string, direction: Direction, depth: number, tran
     return () => {
       closed = true;
       clearTimeout(retry);
+      clearTimeout(quiet);
       es?.close();
     };
   }, [key, id, direction, depth]);

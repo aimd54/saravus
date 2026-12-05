@@ -64,3 +64,8 @@ it('says when the list cannot load', async () => {
   render(<Home fetcher={(async () => new Response('', { status: 503 })) as typeof fetch} />);
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('The journeys could not be loaded'));
 });
+
+it('says when the store cannot be reached', async () => {
+  render(<Home fetcher={(async () => new Response('{"error":"the store cannot be reached"}', { status: 503 })) as typeof fetch} />);
+  expect(await screen.findByText('The journeys could not be loaded: the store cannot be reached')).toBeInTheDocument();
+});

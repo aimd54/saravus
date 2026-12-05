@@ -18,8 +18,14 @@ const body = readFileSync(join(__dirname, '../../../internal/demo/testdata/journ
 class FakeSource {
   static last: FakeSource;
   onerror: (() => void) | null = null;
+  private handlers = new Map<string, ((e: MessageEvent<string>) => void)[]>();
   constructor() { FakeSource.last = this; }
-  addEventListener() {}
+  addEventListener(type: string, h: (e: MessageEvent<string>) => void) {
+    this.handlers.set(type, [...(this.handlers.get(type) ?? []), h]);
+  }
+  emit(type: string, data: string) {
+    for (const h of this.handlers.get(type) ?? []) h(new MessageEvent(type, { data }));
+  }
   close() {}
 }
 
@@ -122,4 +128,27 @@ it('replaces the history entry on a change, and remembers the journey for the ra
   expect(location.search).toContain('direction=both');
   expect(history.length).toBe(entries);
   await waitFor(() => expect(sessionStorage.getItem('saravus.lastJourney')).toContain('direction=both'));
+});
+
+it('keeps the journey on screen while the store cannot be reached', async () => {
+  let n = 0;
+  const t: Transport = {
+    fetch: (async () => (n++ === 0 ? new Response(body) : new Response('{"error":"the store cannot be reached"}', { status: 503 }))) as typeof fetch,
+    EventSource: FakeSource as unknown as typeof EventSource,
+  };
+  const { container } = view(t);
+  await waitFor(() => expect(container.querySelectorAll('[data-hop]')).toHaveLength(9));
+  // The stream's failed event, as the server sends when the store goes.
+  act(() => FakeSource.last.emit('failed', '{"error":"the store cannot be reached","status":503}'));
+  expect(await screen.findByText(/The store cannot be reached\. Showing the journey as observed at/)).toBeInTheDocument();
+  expect(container.querySelectorAll('[data-hop]')).toHaveLength(9);
+});
+
+it('says the store cannot be reached when there is no journey yet', async () => {
+  const t: Transport = {
+    fetch: (async () => new Response('{"error":"the store cannot be reached"}', { status: 503 })) as typeof fetch,
+    EventSource: FakeSource as unknown as typeof EventSource,
+  };
+  view(t);
+  expect(await screen.findByText('The store cannot be reached; trying again.')).toBeInTheDocument();
 });

@@ -293,3 +293,129 @@ describe('useJourney, when every connect is refused', () => {
     expect(calls.n).toBe(2);
   });
 });
+
+const aliveEvent = (every: number) => JSON.stringify({ at: '2026-11-05T02:40:00Z', everySeconds: every });
+
+describe('useJourney, when the stream goes quiet', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const flush = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+  // The first request answers; every later one hangs, as a stopped server
+  // leaves a request unanswered.
+  const thenHang = () => {
+    const calls = { n: 0 };
+    const t: Transport = {
+      fetch: (() => {
+        calls.n++;
+        return calls.n === 1 ? Promise.resolve(new Response(body)) : new Promise<Response>(() => {});
+      }) as typeof fetch,
+      EventSource: FakeSource as unknown as typeof EventSource,
+    };
+    return { t, calls };
+  };
+
+  it('reads reconnecting after 25 s of silence before any alive event, and asks again', async () => {
+    const { t, calls } = thenHang();
+    const { result } = renderHook(() => useJourney('daily-revenue-dashboard', 'upstream', 5, t));
+    await flush();
+    expect(result.current.status).toBe('live');
+    const first = FakeSource.last!;
+    await flush(24_999);
+    expect(result.current.status).toBe('live');
+    expect(first.closed).toBe(false);
+    await flush(1);
+    expect(result.current.status).toBe('reconnecting');
+    expect(first.closed).toBe(true);
+    expect(calls.n).toBe(2);
+    expect(result.current.journey?.hops).toHaveLength(9);
+  });
+
+  it('stays live while alive events come, and uses their interval', async () => {
+    const { t } = thenHang();
+    const { result } = renderHook(() => useJourney('daily-revenue-dashboard', 'upstream', 5, t));
+    await flush();
+    const es = FakeSource.last!;
+    for (let i = 0; i < 20; i++) {
+      act(() => es.emit('alive', aliveEvent(2)));
+      await flush(2000);
+      expect(result.current.status, `after ${(i + 1) * 2} s`).toBe('live');
+    }
+    // Silent from here: 2.5 intervals of 2 s.
+    await flush(2999);
+    expect(result.current.status).toBe('live');
+    await flush(2001);
+    expect(result.current.status).toBe('reconnecting');
+    expect(es.closed).toBe(true);
+  });
+
+  it('a journey event counts as hearing from the stream', async () => {
+    const { t } = thenHang();
+    const { result } = renderHook(() => useJourney('daily-revenue-dashboard', 'upstream', 5, t));
+    await flush();
+    const es = FakeSource.last!;
+    await flush(20_000);
+    act(() => es.emit('journey', body));
+    await flush(20_000);
+    expect(result.current.status).toBe('live');
+  });
+
+  it('fails loudly on an alive event it cannot read', async () => {
+    const { t } = thenHang();
+    const { result } = renderHook(() => useJourney('daily-revenue-dashboard', 'upstream', 5, t));
+    await flush();
+    act(() => FakeSource.last!.emit('alive', '{"at":"x"}'));
+    expect(result.current.status).toBe('failed');
+    expect(FakeSource.last!.closed).toBe(true);
+  });
+});
+
+describe('useJourney, when the store cannot be reached', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const flush = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const storeDown = '{"error":"the store cannot be reached","status":503}';
+
+  // Answers in turn: 200 with the journey, 503 with the store's error.
+  const answers = (...codes: (200 | 503)[]) => {
+    const calls = { n: 0 };
+    const t: Transport = {
+      fetch: (async () => {
+        const code = codes[Math.min(calls.n, codes.length - 1)]!;
+        calls.n++;
+        return code === 200 ? new Response(body) : new Response('{"error":"the store cannot be reached"}', { status: 503 });
+      }) as typeof fetch,
+      EventSource: FakeSource as unknown as typeof EventSource,
+    };
+    return { t, calls };
+  };
+
+  it('says so with no journey to keep', async () => {
+    const { t } = answers(503);
+    const { result } = renderHook(() => useJourney('daily-revenue-dashboard', 'upstream', 5, t));
+    await flush();
+    expect(result.current.status).toBe('unavailable');
+    expect(result.current.journey).toBeUndefined();
+    expect(result.current.message).toBe('the store cannot be reached');
+  });
+
+  it('keeps the journey, asks again on the refusal schedule, and recovers', async () => {
+    const { t, calls } = answers(200, 503, 503, 200);
+    const { result } = renderHook(() => useJourney('daily-revenue-dashboard', 'upstream', 5, t));
+    await flush();
+    expect(result.current.status).toBe('live');
+    act(() => FakeSource.last!.emit('failed', storeDown));
+    await flush();
+    // The fallback's request, and one more at once.
+    expect(calls.n).toBe(3);
+    expect(result.current.status).toBe('unavailable');
+    expect(result.current.journey?.hops).toHaveLength(9);
+    await flush(2999);
+    expect(calls.n).toBe(3);
+    await flush(1);
+    expect(calls.n).toBe(4);
+    expect(result.current.status).toBe('reconnecting');
+    act(() => FakeSource.last!.emit('journey', body));
+    expect(result.current.status).toBe('live');
+  });
+});
