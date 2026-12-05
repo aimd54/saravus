@@ -115,6 +115,19 @@ describe('the golden files decode', () => {
     expect(decoded).toBeGreaterThanOrEqual(6);
   });
 
+  it('every file the store source pins', () => {
+    const storeDir = join(__dirname, '../../../internal/storesrc/testdata');
+    const files = readdirSync(storeDir);
+    for (const name of files) {
+      const raw: unknown = JSON.parse(readFileSync(join(storeDir, name), 'utf8'));
+      if (/^journey-.+\.json$/.test(name)) kept(raw, decodeJourney(raw), name);
+      else if (name === 'summaries.json') kept(raw, decodeSummaries(raw), name);
+      else if (/^history-.+\.json$/.test(name)) kept(raw, decodeHistory(raw), name);
+      else expect.fail(`${name}: no decoder is chosen for this golden file`);
+    }
+    expect(files.length).toBe(3);
+  });
+
   it('the wire values only the other journeys carry', () => {
     const both = decodeJourney(golden('journey-both.json'));
     expect(both.direction).toBe('both');
