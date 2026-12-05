@@ -5,6 +5,7 @@ package server
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,7 +39,7 @@ type fake struct {
 	gotDep int
 }
 
-func (f *fake) Journey(root string, dir journey.Direction, depth int) (journey.Journey, error) {
+func (f *fake) Journey(_ context.Context, root string, dir journey.Direction, depth int) (journey.Journey, error) {
 	f.mu.Lock()
 	f.calls++
 	n := f.calls
@@ -69,17 +70,23 @@ func (f *fake) called() int {
 	return f.calls
 }
 
-func (f *fake) Summaries() journey.Summaries {
+func (f *fake) Summaries(_ context.Context) (journey.Summaries, error) {
+	if f.err != nil {
+		return journey.Summaries{}, f.err
+	}
 	if f.sums != nil {
-		return *f.sums
+		return *f.sums, nil
 	}
 	return journey.Summaries{Journeys: []journey.Summary{{
 		ID: "dash", Role: journey.RoleDashboard, Kind: journey.KindDashboard, KindLabel: "DASHBOARD",
 		Name: "Daily revenue", Team: "team-sales", State: journey.StateFailed,
-	}}}
+	}}}, nil
 }
 
-func (f *fake) History(id string) (journey.History, error) {
+func (f *fake) History(_ context.Context, id string) (journey.History, error) {
+	if f.err != nil {
+		return journey.History{}, f.err
+	}
 	if id != "job" {
 		return journey.History{}, journey.ErrNotFound
 	}
@@ -127,7 +134,7 @@ var ui = fstest.MapFS{
 
 func serve(t *testing.T, f *fake, files fstest.MapFS) *httptest.Server {
 	t.Helper()
-	s := httptest.NewServer(New(f, files, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	s := httptest.NewServer(New(f, files, slog.New(slog.NewTextHandler(io.Discard, nil)), Options{}))
 	t.Cleanup(s.Close)
 	return s
 }
@@ -385,6 +392,9 @@ func TestLiveEndsWithAFailedEvent(t *testing.T) {
 		{"source failure", `data: {"error":"the journey could not be built","status":500}`, func(journey.Journey) (journey.Journey, error) {
 			return journey.Journey{}, errors.New("store unreachable")
 		}},
+		{"store unreachable", `data: {"error":"the store cannot be reached","status":503}`, func(journey.Journey) (journey.Journey, error) {
+			return journey.Journey{}, unavailable()
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := liveFake(oneHop())
@@ -458,5 +468,38 @@ func TestAppNotBuilt(t *testing.T) {
 	s := serve(t, &fake{}, fstest.MapFS{})
 	if res, body := get(t, s.URL+"/"); res.StatusCode != 503 || !strings.Contains(body, "make web") {
 		t.Fatalf("%d %q", res.StatusCode, body)
+	}
+}
+
+func unavailable() error { return fmt.Errorf("%w: connection refused", journey.ErrUnavailable) }
+
+func TestAStoreThatCannotBeReachedAnswers503(t *testing.T) {
+	f := liveFake(oneHop())
+	f.err = unavailable()
+	srv := serve(t, f, nil)
+	for _, path := range []string{"/api/v1/journeys/dash", "/api/v1/journeys", "/api/v1/hops/job/history", "/api/v1/journeys/dash/live"} {
+		res, body := get(t, srv.URL+path)
+		if res.StatusCode != http.StatusServiceUnavailable || res.Header.Get("Retry-After") != "5" ||
+			strings.TrimSpace(body) != `{"error":"the store cannot be reached"}` {
+			t.Errorf("%s: %d %q %s", path, res.StatusCode, res.Header.Get("Retry-After"), body)
+		}
+	}
+}
+
+func TestReadyz(t *testing.T) {
+	for _, tc := range []struct {
+		ready func(context.Context) error
+		code  int
+	}{
+		{nil, http.StatusOK},
+		{func(context.Context) error { return nil }, http.StatusOK},
+		{func(context.Context) error { return unavailable() }, http.StatusServiceUnavailable},
+	} {
+		srv := httptest.NewServer(New(liveFake(oneHop()), fstest.MapFS{}, slog.New(slog.DiscardHandler), Options{Ready: tc.ready}))
+		res, _ := get(t, srv.URL+"/readyz")
+		srv.Close()
+		if res.StatusCode != tc.code {
+			t.Errorf("readyz: %d, want %d", res.StatusCode, tc.code)
+		}
 	}
 }

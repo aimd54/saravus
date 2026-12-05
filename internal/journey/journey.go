@@ -17,6 +17,9 @@ import (
 // ErrNotFound reports a hop that does not exist.
 var ErrNotFound = errors.New("no such hop")
 
+// ErrUnavailable reports a source that cannot reach its store.
+var ErrUnavailable = errors.New("the store cannot be reached")
+
 // Direction says which way a journey walks from its root hop.
 type Direction string
 

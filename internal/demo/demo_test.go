@@ -5,6 +5,7 @@ package demo
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -18,6 +19,18 @@ import (
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files")
+
+var ctx = context.Background()
+
+// summaries reads the home view, failing the test on an error.
+func summaries(t *testing.T, d *Demo) journey.Summaries {
+	t.Helper()
+	s, err := d.Summaries(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
 
 func newDemo(t *testing.T, o Options) *Demo {
 	t.Helper()
@@ -50,7 +63,7 @@ func TestEveryJourneyIsValid(t *testing.T) {
 		for _, h := range g.Hops {
 			for _, dir := range []journey.Direction{journey.Upstream, journey.Downstream, journey.Both} {
 				for depth := 1; depth <= 5; depth++ {
-					j, err := d.Journey(h.ID, dir, depth)
+					j, err := d.Journey(ctx, h.ID, dir, depth)
 					if err != nil {
 						t.Fatalf("step %d, %s %s %d: %v", step, h.ID, dir, depth, err)
 					}
@@ -64,7 +77,7 @@ func TestEveryJourneyIsValid(t *testing.T) {
 }
 
 func TestIncidentAtStepOne(t *testing.T) {
-	j, err := newDemo(t, Options{Step: 1}).Journey("daily-revenue-dashboard", journey.Upstream, 5)
+	j, err := newDemo(t, Options{Step: 1}).Journey(ctx, "daily-revenue-dashboard", journey.Upstream, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +109,7 @@ func TestIncidentAtStepOne(t *testing.T) {
 
 func TestIncidentOutsideStepOneIsHealthy(t *testing.T) {
 	for _, step := range []int{0, 2} {
-		j, err := newDemo(t, Options{Step: step}).Journey("daily-revenue-dashboard", journey.Upstream, 5)
+		j, err := newDemo(t, Options{Step: step}).Journey(ctx, "daily-revenue-dashboard", journey.Upstream, 5)
 		if err != nil {
 			t.Fatalf("step %d: %v", step, err)
 		}
@@ -113,7 +126,7 @@ func TestIncidentOutsideStepOneIsHealthy(t *testing.T) {
 
 func TestLargeJourneySize(t *testing.T) {
 	d := newDemo(t, Options{})
-	j, err := d.Journey("lg-dash-0", journey.Upstream, 10)
+	j, err := d.Journey(ctx, "lg-dash-0", journey.Upstream, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,13 +181,13 @@ func TestAdvanceAfterEveryNRefreshes(t *testing.T) {
 	d := newDemo(t, Options{Advance: true, AdvanceEvery: 2, Refresh: time.Minute})
 	ticks, stop := d.Subscribe()
 	defer stop()
-	first := d.Summaries().ObservedAt
+	first := summaries(t, d).ObservedAt
 	d.refresh()
 	told(t, ticks, "first refresh")
 	if d.step() != 0 {
 		t.Fatalf("advanced after one refresh of two")
 	}
-	if got := d.Summaries().ObservedAt.Sub(first); got != time.Minute {
+	if got := summaries(t, d).ObservedAt.Sub(first); got != time.Minute {
 		t.Fatalf("observation time moved by %v, want one refresh", got)
 	}
 	d.refresh()
@@ -182,8 +195,8 @@ func TestAdvanceAfterEveryNRefreshes(t *testing.T) {
 	if d.step() != 1 {
 		t.Fatalf("step %d after two refreshes, want 1", d.step())
 	}
-	if !d.Summaries().ObservedAt.Equal(steps[1]) {
-		t.Fatalf("step 1 observed at %v, want %v", d.Summaries().ObservedAt, steps[1])
+	if !summaries(t, d).ObservedAt.Equal(steps[1]) {
+		t.Fatalf("step 1 observed at %v, want %v", summaries(t, d).ObservedAt, steps[1])
 	}
 }
 
@@ -225,7 +238,7 @@ func class(s journey.Summary) int {
 }
 
 func TestSummariesWorstFirst(t *testing.T) {
-	s := newDemo(t, Options{Step: 1}).Summaries()
+	s := summaries(t, newDemo(t, Options{Step: 1}))
 	if len(s.Journeys) < 5 {
 		t.Fatalf("only %d summaries", len(s.Journeys))
 	}
@@ -270,12 +283,12 @@ func TestSummariesWorstFirst(t *testing.T) {
 func TestSummariesAndHistoriesAreValid(t *testing.T) {
 	for step := range steps {
 		d := newDemo(t, Options{Step: step})
-		if err := journey.ValidateSummaries(d.Summaries()); err != nil {
+		if err := journey.ValidateSummaries(summaries(t, d)); err != nil {
 			t.Fatalf("step %d: %v", step, err)
 		}
 		g, _ := d.graph()
 		for _, h := range g.Hops {
-			hist, err := d.History(h.ID)
+			hist, err := d.History(ctx, h.ID)
 			if err != nil {
 				t.Fatalf("step %d, %s: %v", step, h.ID, err)
 			}
@@ -288,17 +301,17 @@ func TestSummariesAndHistoriesAreValid(t *testing.T) {
 
 func TestHistory(t *testing.T) {
 	d := newDemo(t, Options{Step: 1})
-	h, err := d.History("daily-revenue")
+	h, err := d.History(ctx, "daily-revenue")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(h.Runs) != 90 || h.Runs[0].State != journey.StateFailed {
 		t.Fatalf("%d runs, newest %q; want 90, newest failed", len(h.Runs), h.Runs[0].State)
 	}
-	if _, err := d.History("nowhere"); !errors.Is(err, journey.ErrNotFound) {
+	if _, err := d.History(ctx, "nowhere"); !errors.Is(err, journey.ErrNotFound) {
 		t.Fatalf("unknown hop: %v", err)
 	}
-	table, err := d.History("gold-revenue")
+	table, err := d.History(ctx, "gold-revenue")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,11 +332,11 @@ func TestEveryCountIsReachedByTheNextDepth(t *testing.T) {
 		}
 		for _, dir := range []journey.Direction{journey.Upstream, journey.Downstream, journey.Both} {
 			for depth := 1; depth < 10; depth++ {
-				j, err := d.Journey(root.ID, dir, depth)
+				j, err := d.Journey(ctx, root.ID, dir, depth)
 				if err != nil {
 					t.Fatal(err)
 				}
-				next, err := d.Journey(root.ID, dir, depth+1)
+				next, err := d.Journey(ctx, root.ID, dir, depth+1)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -351,32 +364,32 @@ func TestEveryCountIsReachedByTheNextDepth(t *testing.T) {
 
 func TestGolden(t *testing.T) {
 	d := newDemo(t, Options{Step: 1})
-	j, err := d.Journey("daily-revenue-dashboard", journey.Upstream, 5)
+	j, err := d.Journey(ctx, "daily-revenue-dashboard", journey.Upstream, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := d.History("daily-revenue")
+	h, err := d.History(ctx, "daily-revenue")
 	if err != nil {
 		t.Fatal(err)
 	}
 	// A walk cut short by its depth carries beyond counts and an at-risk
 	// cause outside it.
-	cut, err := d.Journey("daily-revenue-dashboard", journey.Upstream, 1)
+	cut, err := d.Journey(ctx, "daily-revenue-dashboard", journey.Upstream, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// One walk in each of the other directions pins their wire values.
-	down, err := d.Journey("gold-revenue", journey.Downstream, 1)
+	down, err := d.Journey(ctx, "gold-revenue", journey.Downstream, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	both, err := d.Journey("gold-revenue", journey.Both, 1)
+	both, err := d.Journey(ctx, "gold-revenue", journey.Both, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, v := range map[string]any{
 		"journey.json": j, "journey-depth1.json": cut, "journey-downstream.json": down, "journey-both.json": both,
-		"summaries.json": d.Summaries(), "history.json": h,
+		"summaries.json": summaries(t, d), "history.json": h,
 	} {
 		got, err := json.MarshalIndent(v, "", "  ")
 		if err != nil {

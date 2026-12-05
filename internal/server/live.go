@@ -23,7 +23,7 @@ func (s *server) live(w http.ResponseWriter, r *http.Request) {
 	}
 	ticks, stop := s.src.Subscribe()
 	defer stop()
-	j, status, msg := s.build(q)
+	j, status, msg := s.build(r.Context(), q)
 	if status != http.StatusOK {
 		writeError(w, status, msg)
 		return
@@ -60,7 +60,7 @@ func (s *server) live(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
-			j, status, msg := s.build(q)
+			j, status, msg := s.build(r.Context(), q)
 			if status != http.StatusOK {
 				// The hop went away or the source failed. A stream cannot
 				// change its status, so say why in an event and close; the
