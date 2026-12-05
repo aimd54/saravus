@@ -36,11 +36,11 @@ that only decodes a run event grows from 2.6 to 16 MB.
 - Answers: 200 when stored or already stored; 400 when the schema
   refuses the body or it cannot be read; 401 for a missing or invalid
   token; 403 when the sender may not send for the job or another team
-  owns it; 409 when the run is already recorded under another job; 413
-  above the size limit; 415 for a body that is not JSON; 429 above the
-  sender's rate; 500 when the store refuses the event for another
-  reason; 503 when the store or an issuer's keys cannot be reached, with
-  `Retry-After`.
+  owns it; 408 when the body takes longer than 30 seconds to arrive; 409
+  when the run is already recorded under another job; 413 above the size
+  limit; 415 for a body that is not JSON; 429 above the sender's rate;
+  500 when the store refuses the event for another reason; 503 when the
+  store or an issuer's keys cannot be reached, with `Retry-After`.
 
 ## Alternatives
 

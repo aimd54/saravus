@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"math"
 	"mime"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -42,6 +43,8 @@ type Options struct {
 	MaxBytes int64
 	Rate     rate.Limit
 	Burst    int
+	// BodyTimeout bounds reading an event's body; 30 s when zero.
+	BodyTimeout time.Duration
 	// Now stamps receipt times; time.Now when nil.
 	Now func() time.Time
 }
@@ -55,6 +58,9 @@ type handler struct {
 func New(o Options) http.Handler {
 	if o.Now == nil {
 		o.Now = time.Now
+	}
+	if o.BodyTimeout == 0 {
+		o.BodyTimeout = 30 * time.Second
 	}
 	h := &handler{o: o, limits: newLimits(o.Rate, o.Burst)}
 	mux := http.NewServeMux()
@@ -122,9 +128,16 @@ func (h *handler) lineage(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusTooManyRequests, "too many events from this sender")
 		return
 	}
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(h.o.BodyTimeout))
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, h.o.MaxBytes))
 	if err != nil {
 		var tooBig *http.MaxBytesError
+		var timeout net.Error
+		if errors.As(err, &timeout) && timeout.Timeout() {
+			log.Warn("event refused", "reason", "body read timeout")
+			refuse(w, http.StatusRequestTimeout, "the body did not arrive in time")
+			return
+		}
 		if errors.As(err, &tooBig) {
 			log.Warn("event refused", "reason", "size")
 			refuse(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("an event may hold at most %d bytes", h.o.MaxBytes))
