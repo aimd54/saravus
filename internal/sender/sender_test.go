@@ -118,6 +118,7 @@ func unsigned(claims map[string]any) string {
 func TestUnreachableKeysAreNotABadToken(t *testing.T) {
 	i := sendertest.NewIssuer(t)
 	v := verifier(t, workload(i))
+	v.SetRefetch(0)
 	i.Down(true)
 	if _, err := v.Verify(ctx, i.Workload(t, "team-sales", "saravus")); !errors.Is(err, sender.ErrKeys) || errors.Is(err, sender.ErrToken) {
 		t.Fatalf("err %v, want ErrKeys only", err)
@@ -125,6 +126,31 @@ func TestUnreachableKeysAreNotABadToken(t *testing.T) {
 	i.Down(false)
 	if _, err := v.Verify(ctx, i.Workload(t, "team-sales", "saravus")); err != nil {
 		t.Fatalf("after the issuer returned: %v", err)
+	}
+}
+
+func TestAFailedFetchIsNotRetriedAtOnce(t *testing.T) {
+	i := sendertest.NewIssuer(t)
+	v := verifier(t, workload(i))
+	i.Down(true)
+	for n := range 3 {
+		if _, err := v.Verify(ctx, i.Workload(t, "team-sales", "saravus")); !errors.Is(err, sender.ErrKeys) {
+			t.Fatalf("token %d: err %v, want ErrKeys", n, err)
+		}
+	}
+	if got := i.Hits(); got != 1 {
+		t.Fatalf("%d requests to the issuer, want 1", got)
+	}
+}
+
+func TestACancelledRequestDoesNotCountAsAFailedFetch(t *testing.T) {
+	i := sendertest.NewIssuer(t)
+	v := verifier(t, workload(i))
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	_, _ = v.Verify(gone, i.Workload(t, "team-sales", "saravus"))
+	if _, err := v.Verify(ctx, i.Workload(t, "team-sales", "saravus")); err != nil {
+		t.Fatalf("after a cancelled request: %v", err)
 	}
 }
 
