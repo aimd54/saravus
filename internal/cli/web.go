@@ -1,0 +1,55 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/aimd54/saravus/internal/config"
+	"github.com/aimd54/saravus/internal/server"
+	"github.com/aimd54/saravus/internal/storesrc"
+	"github.com/aimd54/saravus/web"
+)
+
+func newWebCmd() *cobra.Command {
+	var addr string
+	var refresh time.Duration
+	cmd := &cobra.Command{
+		Use:   "web",
+		Short: "Serve the interface over the recorded journeys",
+		Long: "Serve the interface and the journey API over the journeys recorded in Postgres.\n" +
+			"It shows every team's names to whoever can reach it, so it listens on loopback by default.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if refresh <= 0 {
+				return errors.New("--refresh must be positive")
+			}
+			ctx := cmd.Context()
+			url, err := config.DatabaseURL()
+			if err != nil {
+				return err
+			}
+			ui, err := web.FS()
+			if err != nil {
+				return err
+			}
+			st, err := openStore(ctx, url)
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+			log := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), nil))
+			src := storesrc.New(st, refresh, time.Now)
+			return serve(ctx, cmd, "web", addr, server.New(src, ui, log, server.Options{Ready: st.Ping}))
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&addr, "addr", "127.0.0.1:8080", "address to listen on")
+	f.DurationVar(&refresh, "refresh", 15*time.Second, "how often open views are refreshed when no event arrives")
+	return cmd
+}

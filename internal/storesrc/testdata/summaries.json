@@ -1,0 +1,17 @@
+{
+  "observedAt": "2026-11-05T00:00:00Z",
+  "journeys": [
+    {
+      "id": "j-9bcdcb91593c",
+      "role": "dashboard",
+      "kind": "dashboard",
+      "kindLabel": "DASHBOARD",
+      "name": "revenue",
+      "team": "team-sales",
+      "state": "unknown",
+      "figure": {
+        "text": "not assessed"
+      }
+    }
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "hop": {
+    "id": "j-a395bf391372",
+    "role": "job",
+    "kind": "batch",
+    "kindLabel": "SPARK",
+    "name": "gold-revenue-daily",
+    "team": "team-sales",
+    "state": "unknown",
+    "figure": {
+      "text": "not assessed"
+    },
+    "evidence": [
+      {
+        "source": "openlineage",
+        "observedAt": "2026-11-04T02:11:00Z",
+        "summary": "run 01970000-0000-7000-8000-000000000004 completed"
+      }
+    ],
+    "detail": {
+      "status": "unknown",
+      "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+      "runs": [
+        {
+          "state": "ok",
+          "durationSeconds": 720
+        },
+        {
+          "state": "failed",
+          "durationSeconds": 570
+        },
+        {
+          "state": "ok",
+          "durationSeconds": 660
+        }
+      ],
+      "numbers": [
+        {
+          "label": "last run",
+          "value": "01970000-0000-7000-8000-000000000004",
+          "machine": true
+        },
+        {
+          "label": "rows written",
+          "value": "48877"
+        }
+      ],
+      "inputs": [
+        "ingest.orders"
+      ],
+      "outputs": [
+        "gold.revenue"
+      ]
+    }
+  },
+  "observedAt": "2026-11-05T00:00:00Z",
+  "runs": [
+    {
+      "id": "01970000-0000-7000-8000-000000000004",
+      "start": "2026-11-04T02:00:00Z",
+      "end": "2026-11-04T02:11:00Z",
+      "state": "ok",
+      "rows": 48877
+    },
+    {
+      "id": "01970000-0000-7000-8000-000000000003",
+      "start": "2026-11-03T02:00:00Z",
+      "end": "2026-11-03T02:09:30Z",
+      "state": "failed",
+      "reason": "Table not found: ingest.orders_v2"
+    },
+    {
+      "id": "01970000-0000-7000-8000-000000000002",
+      "start": "2026-11-02T02:00:00Z",
+      "end": "2026-11-02T02:12:00Z",
+      "state": "ok",
+      "rows": 48211
+    }
+  ]
+}

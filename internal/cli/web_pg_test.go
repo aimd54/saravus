@@ -1,0 +1,77 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//go:build postgres
+
+package cli
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/aimd54/saravus/internal/store/postgres"
+	"github.com/aimd54/saravus/internal/store/postgres/pgtest"
+	"github.com/aimd54/saravus/internal/store/storetest"
+	"github.com/aimd54/saravus/internal/storesrc"
+)
+
+func fetch(t *testing.T, url string) (int, string) {
+	t.Helper()
+	res, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	b, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.StatusCode, string(b)
+}
+
+func TestWebServesRecordedJourneysAndSaysWhenTheStoreGoes(t *testing.T) {
+	db := pgtest.NewDB(t)
+	t.Setenv("SARAVUS_DATABASE_URL", db)
+	st, err := postgres.Open(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Migrate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range storetest.Sales() {
+		if _, err := st.Record(context.Background(), r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st.Close()
+	url := start(t, "web", "--addr", "127.0.0.1:0")
+	dash := storesrc.JobID(storetest.Dash)
+	if code, body := fetch(t, url+"/api/v1/journeys"); code != http.StatusOK || !strings.Contains(body, `"id":"`+dash+`"`) {
+		t.Fatalf("summaries: %d %s", code, body)
+	}
+	if code, body := fetch(t, url+"/api/v1/journeys/"+dash+"?depth=5"); code != http.StatusOK || strings.Count(body, `"role":`) != 6 {
+		t.Fatalf("journey: %d %s", code, body)
+	}
+	if code, _ := fetch(t, url+"/readyz"); code != http.StatusOK {
+		t.Fatalf("readyz: %d", code)
+	}
+	cfg, err := pgx.ParseConfig(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pgtest.Admin(t).Exec(context.Background(), "DROP DATABASE "+cfg.Database+" WITH (FORCE)"); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := fetch(t, url+"/api/v1/journeys/"+dash); code != http.StatusServiceUnavailable || !strings.Contains(body, "the store cannot be reached") {
+		t.Fatalf("journey with the store gone: %d %s", code, body)
+	}
+	if code, _ := fetch(t, url+"/readyz"); code != http.StatusServiceUnavailable {
+		t.Fatalf("readyz with the store gone: %d", code)
+	}
+}
