@@ -52,6 +52,13 @@
     "dashboard"
   ],
   "fields": {
+    "Alive": {
+      "required": {
+        "at": "time",
+        "everySeconds": "int"
+      },
+      "optional": {}
+    },
     "AtRisk": {
       "required": {
         "cause": "string"

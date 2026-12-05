@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"errors"
 	"log/slog"
 	"time"
 
@@ -17,11 +18,15 @@ import (
 func newDemoCmd() *cobra.Command {
 	o := demo.Options{}
 	var addr string
+	var alive time.Duration
 	cmd := &cobra.Command{
 		Use:   "demo",
 		Short: "Serve the interface over scripted journeys, without a cluster",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if alive <= 0 {
+				return errors.New("--alive-every must be positive")
+			}
 			d, err := demo.New(o)
 			if err != nil {
 				return err
@@ -33,7 +38,7 @@ func newDemoCmd() *cobra.Command {
 			ctx := cmd.Context()
 			log := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), nil))
 			go d.Run(ctx)
-			return serve(ctx, cmd, "demo", addr, server.New(d, ui, log, server.Options{}))
+			return serve(ctx, cmd, "demo", addr, server.New(d, ui, log, server.Options{Alive: alive}))
 		},
 	}
 	f := cmd.Flags()
@@ -42,5 +47,6 @@ func newDemoCmd() *cobra.Command {
 	f.BoolVar(&o.Advance, "advance", true, "move along the timeline every --advance-every refreshes")
 	f.IntVar(&o.AdvanceEvery, "advance-every", 4, "refreshes per timeline step")
 	f.DurationVar(&o.Refresh, "refresh", 15*time.Second, "how often open views are refreshed")
+	f.DurationVar(&alive, "alive-every", 10*time.Second, "how often a live stream says it is still there")
 	return cmd
 }

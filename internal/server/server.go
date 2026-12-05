@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/aimd54/saravus/internal/journey"
 )
@@ -31,6 +32,9 @@ type Source interface {
 type Options struct {
 	// Ready answers /readyz; nil means always ready.
 	Ready func(ctx context.Context) error
+	// Alive is how often the live stream says it is still there; 10 s
+	// when zero.
+	Alive time.Duration
 }
 
 const (
@@ -41,14 +45,18 @@ const (
 )
 
 type server struct {
-	src Source
-	ui  fs.FS
-	log *slog.Logger
+	src   Source
+	ui    fs.FS
+	log   *slog.Logger
+	alive time.Duration
 }
 
 // New returns the handler for every route.
 func New(src Source, ui fs.FS, log *slog.Logger, o Options) http.Handler {
-	s := &server{src: src, ui: ui, log: log}
+	s := &server{src: src, ui: ui, log: log, alive: o.Alive}
+	if s.alive == 0 {
+		s.alive = 10 * time.Second
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")

@@ -348,6 +348,34 @@ func TestLiveSendsOnConnectAndPerRefresh(t *testing.T) {
 	released(t, f, "when the client left")
 }
 
+// A stream with nothing to send still says it is there, so a client can
+// tell a quiet server from a stuck one. Nothing is rebuilt for it.
+func TestLiveSaysItIsStillThere(t *testing.T) {
+	f := liveFake(oneHop())
+	srv := httptest.NewServer(New(f, fstest.MapFS{}, slog.New(slog.DiscardHandler), Options{Alive: 50 * time.Millisecond}))
+	t.Cleanup(srv.Close)
+	res := openLive(t, srv.URL+"/api/v1/journeys/dash/live")
+	in := lines(res.Body)
+	block(t, in, "the retry hint")
+	journeyEvent(t, in, "on connect")
+	for i := range 4 {
+		b := block(t, in, fmt.Sprintf("alive event %d", i))
+		if len(b) != 2 || b[0] != "event: alive" || !strings.HasPrefix(b[1], "data: ") {
+			t.Fatalf("block %d: %q", i, b)
+		}
+		var a journey.Alive
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(b[1], "data: ")), &a); err != nil {
+			t.Fatal(err)
+		}
+		if a.EverySeconds != 1 || time.Since(a.At) > 5*time.Second || time.Since(a.At) < 0 {
+			t.Fatalf("alive %+v", a)
+		}
+	}
+	if n := f.called(); n != 1 {
+		t.Fatalf("the journey was built %d times with no refresh", n)
+	}
+}
+
 // released fails unless the stream stops its subscription.
 func released(t *testing.T, f *fake, what string) {
 	t.Helper()

@@ -63,6 +63,7 @@ func TestDemoDefaults(t *testing.T) {
 		"advance":       "true",
 		"advance-every": "4",
 		"refresh":       "15s",
+		"alive-every":   "10s",
 	} {
 		got := f.Lookup(name)
 		if got == nil {
@@ -71,6 +72,16 @@ func TestDemoDefaults(t *testing.T) {
 		if got.DefValue != want {
 			t.Errorf("--%s defaults to %q, want %q", name, got.DefValue, want)
 		}
+	}
+}
+
+func TestDemoRefusesASilentStream(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := Execute(context.Background(), []string{"demo", "--alive-every", "0s"}, &out, &errOut); code == 0 {
+		t.Fatal("--alive-every 0s accepted")
+	}
+	if !strings.Contains(errOut.String(), "--alive-every must be positive") {
+		t.Fatalf("stderr %q", errOut.String())
 	}
 }
 

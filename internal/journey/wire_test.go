@@ -213,7 +213,7 @@ func TestWireGolden(t *testing.T) {
 		SummaryRoles: strs(summaryRoles),
 		Fields:       map[string]wireFields{},
 	}
-	for _, v := range []any{Journey{}, Summaries{}, History{}} {
+	for _, v := range []any{Journey{}, Summaries{}, History{}, Alive{}} {
 		if _, err := kind(reflect.TypeOf(v), w.Fields); err != nil {
 			t.Fatal(err)
 		}

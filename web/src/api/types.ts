@@ -77,3 +77,7 @@ export interface Summaries { observedAt: Date; journeys: Summary[] }
 
 export interface HistoryRun { id: string; start: Date; end: Date; state: State; rows?: number; reason?: string }
 export interface History { hop: Hop; observedAt: Date; runs: HistoryRun[] }
+
+/** What the live stream sends between journeys, so a quiet stream can be
+ *  told from a stopped one. */
+export interface Alive { at: Date; everySeconds: number }

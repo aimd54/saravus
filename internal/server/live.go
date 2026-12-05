@@ -6,6 +6,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 )
 
 // live streams the journey as Server-Sent Events: once on connect, then
-// once per refresh, until the client leaves. It subscribes before the
+// once per refresh, with an alive event between, until the client leaves. It subscribes before the
 // first build, so no refresh falls between the two.
 func (s *server) live(w http.ResponseWriter, r *http.Request) {
 	q, err := parse(r)
@@ -46,6 +47,19 @@ func (s *server) live(w http.ResponseWriter, r *http.Request) {
 		}
 		return rc.Flush()
 	}
+	every := int(math.Ceil(s.alive.Seconds()))
+	alive := func() error {
+		b, err := json.Marshal(journey.Alive{At: time.Now().UTC(), EverySeconds: every})
+		if err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(w, "event: alive\ndata: %s\n\n", b); err != nil {
+			return err
+		}
+		return rc.Flush()
+	}
+	beat := time.NewTicker(s.alive)
+	defer beat.Stop()
 	if _, err := fmt.Fprint(w, "retry: 3000\n\n"); err != nil {
 		return
 	}
@@ -56,6 +70,10 @@ func (s *server) live(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-beat.C:
+			if alive() != nil {
+				return
+			}
 		case _, ok := <-ticks:
 			if !ok {
 				return
