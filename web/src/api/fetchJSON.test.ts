@@ -28,4 +28,14 @@ describe('fetchJSON', () => {
     expect(await fetchJSON('/x', decode, answer('{"other":1}', 200))).toEqual({ status: 'failed', cause: 'decode', message: 'no root' });
     expect(await fetchJSON('/x', decode, answer('<html>', 200))).toMatchObject({ status: 'failed', cause: 'decode' });
   });
+
+  it('reads a 503 with an error as the store being unavailable', async () => {
+    const f = (async () => new Response('{"error":"the store cannot be reached"}', { status: 503 })) as typeof fetch;
+    expect(await fetchJSON('/x', (v) => v, f)).toEqual({ status: 'unavailable', message: 'the store cannot be reached' });
+  });
+
+  it('reads any other 503 as a failed request', async () => {
+    const f = (async () => new Response('Service Unavailable', { status: 503 })) as typeof fetch;
+    expect(await fetchJSON('/x', (v) => v, f)).toMatchObject({ status: 'failed', cause: 'server' });
+  });
 });

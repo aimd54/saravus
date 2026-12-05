@@ -130,3 +130,47 @@ test('the large journey is laid out whole, with badges zoomed out', async ({ pag
   expect(await zoom()).toBeLessThan(0.6);
   await expect(page.locator('.sv-badge').first()).toBeVisible();
 });
+
+test('a stream that falls silent reads as reconnecting, and recovers', async ({ page }) => {
+  // A demo of this test's own, sending alive events every second, which
+  // the test stops without closing its connections.
+  const p = spawn('../bin/saravus', ['demo', '--addr', '127.0.0.1:8096', '--step', '1', '--advance=false', '--refresh', '1h', '--alive-every', '1s'], { stdio: 'ignore' });
+  try {
+    await expect.poll(() => fetch('http://127.0.0.1:8096/healthz').then((r) => r.status, () => 0), { timeout: 20_000 }).toBe(200);
+    await page.goto('http://127.0.0.1:8096/journey/daily-revenue-dashboard?depth=5');
+    await expect(page.locator('[data-hop]')).toHaveCount(9);
+    await expect(page.locator('.sv-live')).toContainText('live');
+    // Past 2.5 intervals of 1 s, alive events keep the view live.
+    await page.waitForTimeout(4000);
+    await expect(page.locator('.sv-live')).toContainText('live');
+    p.kill('SIGSTOP');
+    await expect(page.getByText(/Connection lost\. Showing the journey as observed at 02:40:00; reconnecting\./)).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('[data-hop]')).toHaveCount(9);
+    p.kill('SIGCONT');
+    await expect(page.locator('.sv-live')).toContainText('live', { timeout: 15_000 });
+  } finally {
+    p.kill('SIGCONT');
+    await stopDemo(p);
+  }
+});
+
+test('a store that cannot be reached keeps the journey and says so', async ({ page }) => {
+  // The first plain request goes through; then the store is gone for the
+  // stream and every request, until the test brings it back.
+  let plain = 0;
+  let up = false;
+  await page.route(/\/api\/v1\/journeys\/[^?]+\?/, async (r) => {
+    const live = r.request().url().includes('/live?');
+    if (up || (!live && plain++ === 0)) return r.continue();
+    if (live) return r.fulfill({ contentType: 'text/event-stream', body: 'event: failed\ndata: {"error":"the store cannot be reached","status":503}\n\n' });
+    return r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"the store cannot be reached"}' });
+  });
+  await page.goto('/journey/daily-revenue-dashboard?depth=5');
+  const banner = page.getByText(/The store cannot be reached\. Showing the journey as observed at 02:40:00; trying again\./);
+  await expect(banner).toBeVisible();
+  await expect(page.locator('[data-hop]')).toHaveCount(9);
+  await expect(page.locator('.sv-live')).toContainText('store unavailable');
+  up = true;
+  await expect(page.locator('.sv-live')).toContainText('live', { timeout: 15_000 });
+  await expect(banner).toBeHidden();
+});

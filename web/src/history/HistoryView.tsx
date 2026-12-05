@@ -25,7 +25,7 @@ export function HistoryView({ id, from, fetcher = fetch }: { id: string; from: s
       <a href={back} onClick={(e) => { e.preventDefault(); navigate(back); }}>Back to the journey</a>
       {!r && <p className="sv-status" role="status">Loading the history…</p>}
       {r?.status === 'missing' && <p className="sv-status" role="status">No hop is named “{id}”.</p>}
-      {r?.status === 'failed' && <p className="sv-status sv-status-failed" role="status">The history could not be loaded: {r.message}</p>}
+      {(r?.status === 'failed' || r?.status === 'unavailable') && <p className="sv-status sv-status-failed" role="status">The history could not be loaded: {r.message}</p>}
       {r?.status === 'ok' && (
         <>
           <h1>{r.value.hop.name}</h1>

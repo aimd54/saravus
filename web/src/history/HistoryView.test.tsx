@@ -34,3 +34,8 @@ it('says when a hop has no runs', async () => {
   expect(await screen.findByText('No runs are recorded for this hop.')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Back to the journey' })).toHaveAttribute('href', '/journey/gold-revenue');
 });
+
+it('says when the store cannot be reached', async () => {
+  render(<HistoryView id="daily-revenue" from={null} fetcher={(async () => new Response('{"error":"the store cannot be reached"}', { status: 503 })) as typeof fetch} />);
+  expect(await screen.findByText('The history could not be loaded: the store cannot be reached')).toBeInTheDocument();
+});

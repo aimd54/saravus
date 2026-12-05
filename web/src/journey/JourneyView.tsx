@@ -47,6 +47,7 @@ export function JourneyView({ id, search, engine, transport }: { id: string; sea
       {live.status === 'loading' && <p className="sv-status" role="status">Loading the journey…</p>}
       {live.status === 'missing' && <p className="sv-status" role="status">No hop is named “{id}”. <a href="/">Back to the journeys</a></p>}
       {live.status === 'failed' && !j && <p className="sv-status sv-status-failed" role="status">The journey could not be loaded: {live.message}</p>}
+      {live.status === 'unavailable' && !j && <p className="sv-status sv-status-failed" role="status">The store cannot be reached; trying again.</p>}
       {j && (
         <ReactFlowProvider>
           <Canvas journey={j} open={open} toggled={toggled} engine={engine} onToggle={toggle} viewKey={href({})}
@@ -54,6 +55,9 @@ export function JourneyView({ id, search, engine, transport }: { id: string; sea
               {live.status === 'failed' && <p className="sv-banner" role="status">The journey could not be loaded: {live.message}</p>}
               {live.status === 'reconnecting' && (
                 <p className="sv-banner" role="status">Connection lost. Showing the journey as observed at {clock(j.observedAt)}; reconnecting.</p>
+              )}
+              {live.status === 'unavailable' && (
+                <p className="sv-banner" role="status">The store cannot be reached. Showing the journey as observed at {clock(j.observedAt)}; trying again.</p>
               )}
               {j.hops.length === 1 && j.edges.length === 0 && (
                 <p className="sv-banner" role="status">No lineage has been reported for this hop yet.</p>

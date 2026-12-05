@@ -16,7 +16,7 @@ export function Home({ fetcher = fetch, focusSearch = false }: { fetcher?: typeo
   const [list, setList] = useState<Summaries | 'loading' | string>('loading');
   const [q, setQ] = useState('');
   useEffect(() => {
-    void fetchJSON('/api/v1/journeys', decodeSummaries, fetcher).then((r) => setList(r.status === 'ok' ? r.value : r.status === 'failed' ? r.message : 'missing'));
+    void fetchJSON('/api/v1/journeys', decodeSummaries, fetcher).then((r) => setList(r.status === 'ok' ? r.value : r.status === 'failed' || r.status === 'unavailable' ? r.message : 'missing'));
   }, [fetcher]);
 
   if (list === 'loading') return <p className="sv-status" role="status">Loading the journeys…</p>;

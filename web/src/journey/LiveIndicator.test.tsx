@@ -1,9 +1,13 @@
 // Copyright The saravus Authors
 // SPDX-License-Identifier: Apache-2.0
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { render } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { decodeJourney } from '../api/decode';
 import type { Live } from '../api/useJourney';
+import { clock } from '../time';
 import { LiveIndicator } from './LiveIndicator';
 
 const live = (refreshes: number): Live => ({ status: 'live', refreshes, receivedAt: new Date() });
@@ -16,4 +20,11 @@ it('draws a new beat for each refresh, which starts its animation again', () => 
   expect(container.querySelector('.sv-beat')).toBe(first);
   rerender(<LiveIndicator live={live(2)} />);
   expect(container.querySelector('.sv-beat')).not.toBe(first);
+});
+
+it('says when the store cannot be reached, with the observation time', () => {
+  const j = decodeJourney(JSON.parse(readFileSync(join(__dirname, '../../../internal/demo/testdata/journey.json'), 'utf8')));
+  const { container } = render(<LiveIndicator live={{ status: 'unavailable', refreshes: 0, journey: j }} />);
+  expect(container.querySelector('.sv-live')).toHaveTextContent(`store unavailable · observed ${clock(j.observedAt)}`);
+  expect(container.querySelector('.sv-live-unavailable')).not.toBeNull();
 });
