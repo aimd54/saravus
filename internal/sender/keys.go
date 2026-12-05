@@ -1,0 +1,126 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package sender
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/go-jose/go-jose/v4"
+)
+
+var algs = []jose.SignatureAlgorithm{jose.RS256, jose.ES256}
+
+// keySet verifies signatures with an issuer's published keys, fetched
+// once and again only when a token names a key it does not hold. It is
+// go-oidc's KeySet, so go-oidc checks the claims.
+type keySet struct {
+	client  *http.Client
+	issuer  string
+	jwksURL string // empty: read it from discovery
+	static  bool
+	refetch time.Duration
+
+	mu      sync.Mutex
+	keys    jose.JSONWebKeySet
+	fetched time.Time
+}
+
+type fetchFailed struct{ err error }
+
+type failureKey struct{}
+
+// VerifySignature is called by go-oidc. A failure to fetch keys is noted
+// in ctx, since go-oidc reports every key set error alike.
+func (k *keySet) VerifySignature(ctx context.Context, raw string) ([]byte, error) {
+	jws, err := jose.ParseSignedCompact(raw, algs)
+	if err != nil {
+		return nil, err
+	}
+	if len(jws.Signatures) != 1 {
+		return nil, errors.New("want exactly one signature")
+	}
+	kid := jws.Signatures[0].Header.KeyID
+	keys, err := k.lookup(ctx, kid)
+	if err != nil {
+		if f, ok := ctx.Value(failureKey{}).(*fetchFailed); ok {
+			f.err = err
+		}
+		return nil, err
+	}
+	for _, key := range keys {
+		if payload, err := jws.Verify(key); err == nil {
+			return payload, nil
+		}
+	}
+	return nil, errors.New("no published key verifies the signature")
+}
+
+func (k *keySet) lookup(ctx context.Context, kid string) ([]jose.JSONWebKey, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if found := k.find(kid); len(found) > 0 || k.static {
+		return found, nil
+	}
+	if !k.fetched.IsZero() && time.Since(k.fetched) < k.refetch {
+		return nil, nil
+	}
+	if err := k.fetch(ctx); err != nil {
+		return nil, err
+	}
+	return k.find(kid), nil
+}
+
+func (k *keySet) find(kid string) []jose.JSONWebKey {
+	if kid == "" {
+		return k.keys.Keys
+	}
+	return k.keys.Key(kid)
+}
+
+func (k *keySet) fetch(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	u := k.jwksURL
+	if u == "" {
+		var d struct {
+			JWKSURI string `json:"jwks_uri"`
+		}
+		if err := k.get(ctx, k.issuer+"/.well-known/openid-configuration", &d); err != nil {
+			return err
+		}
+		if d.JWKSURI == "" {
+			return fmt.Errorf("%s: discovery names no jwks_uri", k.issuer)
+		}
+		u = d.JWKSURI
+	}
+	var set jose.JSONWebKeySet
+	if err := k.get(ctx, u, &set); err != nil {
+		return err
+	}
+	k.keys, k.fetched = set, time.Now()
+	return nil
+}
+
+func (k *keySet) get(ctx context.Context, url string, v any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	res, err := k.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s answered %d", url, res.StatusCode)
+	}
+	return json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(v)
+}
