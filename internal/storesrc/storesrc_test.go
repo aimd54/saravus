@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/aimd54/saravus/internal/journey"
+	"github.com/aimd54/saravus/internal/lineage"
 	"github.com/aimd54/saravus/internal/store"
 	"github.com/aimd54/saravus/internal/store/memory"
 	"github.com/aimd54/saravus/internal/store/storetest"
@@ -140,6 +141,11 @@ func TestSummariesAndHistory(t *testing.T) {
 	if len(sum.Journeys) != 1 || sum.Journeys[0].ID != storesrc.JobID(storetest.Dash) {
 		t.Fatalf("summaries %+v", sum.Journeys)
 	}
+	for _, j := range sum.Journeys {
+		if j.State != journey.StateUnknown || j.Figure == nil || j.Figure.Text != "not assessed" {
+			t.Errorf("summary %s: state %q, figure %+v", j.ID, j.State, j.Figure)
+		}
+	}
 	golden(t, "summaries.json", sum)
 	h, err := s.History(ctx, storesrc.JobID(storetest.Spark))
 	if err != nil {
@@ -151,6 +157,7 @@ func TestSummariesAndHistory(t *testing.T) {
 	if len(h.Runs) != 3 || h.Runs[1].State != journey.StateFailed || h.Runs[1].Reason != "Table not found: ingest.orders_v2" {
 		t.Fatalf("history %+v", h.Runs)
 	}
+	unjudged(t, []journey.Hop{h.Hop}, nil)
 	golden(t, "history-daily.json", h)
 	if _, err := s.History(ctx, "j-nothing"); !errors.Is(err, journey.ErrNotFound) {
 		t.Fatalf("an unknown hop: %v", err)
@@ -171,6 +178,45 @@ func TestAStoreThatCannotBeReached(t *testing.T) {
 	}
 	if _, err := s.History(ctx, "j-x"); !errors.Is(err, journey.ErrUnavailable) {
 		t.Fatalf("history: %v", err)
+	}
+}
+
+// runsDown answers the graph but not the runs: every read of runs fails,
+// or with long set, only the long reads a hop's history makes.
+type runsDown struct {
+	store.Store
+	long bool
+}
+
+func (r runsDown) Runs(ctx context.Context, job lineage.Ref, n int) ([]store.Run, error) {
+	if !r.long || n > 100 {
+		return nil, store.ErrUnavailable
+	}
+	return r.Store.Runs(ctx, job, n)
+}
+
+func TestAStoreThatLosesTheRunsIsUnavailable(t *testing.T) {
+	st := memory.New()
+	for _, r := range storetest.Sales() {
+		if _, err := st.Record(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := storesrc.New(runsDown{Store: st}, time.Hour, time.Now)
+	if _, err := s.Journey(ctx, storesrc.JobID(storetest.Dash), journey.Upstream, 3); !errors.Is(err, journey.ErrUnavailable) {
+		t.Fatalf("journey: %v", err)
+	}
+	if _, err := s.Summaries(ctx); !errors.Is(err, journey.ErrUnavailable) {
+		t.Fatalf("summaries: %v", err)
+	}
+	long := storesrc.New(runsDown{Store: st, long: true}, time.Hour, time.Now)
+	if _, err := long.Journey(ctx, storesrc.JobID(storetest.Dash), journey.Upstream, 3); err != nil {
+		t.Fatalf("journey with short reads answered: %v", err)
+	}
+	for _, id := range []string{storesrc.JobID(storetest.Spark), storesrc.DatasetID(storetest.Gold)} {
+		if _, err := long.History(ctx, id); !errors.Is(err, journey.ErrUnavailable) {
+			t.Fatalf("history of %s: %v", id, err)
+		}
 	}
 }
 

@@ -58,6 +58,10 @@ func TestWebServesRecordedJourneysAndSaysWhenTheStoreGoes(t *testing.T) {
 	if code, body := fetch(t, url+"/api/v1/journeys/"+dash+"?depth=5"); code != http.StatusOK || strings.Count(body, `"role":`) != 6 {
 		t.Fatalf("journey: %d %s", code, body)
 	}
+	daily := storesrc.JobID(storetest.Spark)
+	if code, body := fetch(t, url+"/api/v1/hops/"+daily+"/history"); code != http.StatusOK || !strings.Contains(body, `"runs":`) {
+		t.Fatalf("history: %d %s", code, body)
+	}
 	if code, _ := fetch(t, url+"/readyz"); code != http.StatusOK {
 		t.Fatalf("readyz: %d", code)
 	}
@@ -68,8 +72,12 @@ func TestWebServesRecordedJourneysAndSaysWhenTheStoreGoes(t *testing.T) {
 	if _, err := pgtest.Admin(t).Exec(context.Background(), "DROP DATABASE "+cfg.Database+" WITH (FORCE)"); err != nil {
 		t.Fatal(err)
 	}
-	if code, body := fetch(t, url+"/api/v1/journeys/"+dash); code != http.StatusServiceUnavailable || !strings.Contains(body, "the store cannot be reached") {
-		t.Fatalf("journey with the store gone: %d %s", code, body)
+	// Every read path answers 503 once the store is gone, none from an
+	// earlier answer.
+	for _, path := range []string{"/api/v1/journeys", "/api/v1/journeys/" + dash, "/api/v1/hops/" + daily + "/history"} {
+		if code, body := fetch(t, url+path); code != http.StatusServiceUnavailable || !strings.Contains(body, "the store cannot be reached") {
+			t.Fatalf("%s with the store gone: %d %s", path, code, body)
+		}
 	}
 	if code, _ := fetch(t, url+"/readyz"); code != http.StatusServiceUnavailable {
 		t.Fatalf("readyz with the store gone: %d", code)
