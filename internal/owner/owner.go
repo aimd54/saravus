@@ -54,20 +54,27 @@ type Rules struct {
 	workloads, people, personJobs, datasets rules
 }
 
-// Compile compiles the configured patterns.
+// Compile compiles the configured patterns. A workload's namespace, a
+// person's group and a person's job namespace must match a pattern whole;
+// a dataset pattern matches anywhere in namespace/name.
 func Compile(c config.Ownership) (Rules, error) {
 	var r Rules
 	var errs []error
 	for _, set := range []struct {
-		name string
-		in   []config.Pattern
-		out  *rules
+		name  string
+		in    []config.Pattern
+		out   *rules
+		whole bool
 	}{
-		{"workloads", c.Workloads, &r.workloads}, {"people", c.People, &r.people},
-		{"personJobs", c.PersonJobs, &r.personJobs}, {"datasets", c.Datasets, &r.datasets},
+		{"workloads", c.Workloads, &r.workloads, true}, {"people", c.People, &r.people, true},
+		{"personJobs", c.PersonJobs, &r.personJobs, true}, {"datasets", c.Datasets, &r.datasets, false},
 	} {
 		for i, p := range set.in {
-			re, err := regexp.Compile(p.Match)
+			expr := p.Match
+			if set.whole {
+				expr = `^(?:` + expr + `)$`
+			}
+			re, err := regexp.Compile(expr)
 			if err != nil {
 				errs = append(errs, fmt.Errorf("ownership.%s[%d]: %w", set.name, i, err))
 				continue
