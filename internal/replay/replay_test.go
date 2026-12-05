@@ -44,9 +44,12 @@ type rig struct {
 	dir string
 }
 
-func newRig(t *testing.T) *rig {
+func newRig(t *testing.T) *rig { t.Helper(); return newRigOn(t, memory.New()) }
+
+// newRigOn runs intake in front of st.
+func newRigOn(t *testing.T, st store.Store) *rig {
 	t.Helper()
-	r := &rig{iss: sendertest.NewIssuer(t), st: memory.New(), dir: t.TempDir()}
+	r := &rig{iss: sendertest.NewIssuer(t), st: st, dir: t.TempDir()}
 	c, err := config.Load("../../docs/saravus.example.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +97,15 @@ func (r *rig) send(t *testing.T, team, name string) replay.Result {
 	return res
 }
 
-func state(t *testing.T, s store.Store) (store.Graph, int) {
+// snapshot is everything the store holds: the graph, every event as
+// stored and every job's runs.
+type snapshot struct {
+	Graph  store.Graph
+	Events []store.Event
+	Runs   map[string][]store.Run
+}
+
+func state(t *testing.T, s store.Store) snapshot {
 	t.Helper()
 	g, err := s.Graph(ctx)
 	if err != nil {
@@ -104,23 +115,34 @@ func state(t *testing.T, s store.Store) (store.Graph, int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return g, len(evs)
+	sn := snapshot{Graph: g, Events: evs, Runs: map[string][]store.Run{}}
+	for _, j := range g.Jobs {
+		runs, err := s.Runs(ctx, j.Ref, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sn.Runs[j.String()] = runs
+	}
+	return sn
 }
 
 // The whole pipeline: the synthetic events replayed through intake into
 // a store, then drawn by the store source, give the journey its golden
 // file pins; replaying them again changes nothing.
-func TestReplayingTwiceChangesNothing(t *testing.T) {
-	r := newRig(t)
+func TestReplayingTwiceChangesNothing(t *testing.T) { replayTwice(t, memory.New()) }
+
+func replayTwice(t *testing.T, st store.Store) {
+	t.Helper()
+	r := newRigOn(t, st)
 	if got := r.send(t, "team-ingest", "team-ingest.ndjson"); got != (replay.Result{Sent: 2, Stored: 2}) {
 		t.Fatalf("first pass, ingest: %+v", got)
 	}
 	if got := r.send(t, "team-sales", "team-sales.ndjson"); got != (replay.Result{Sent: 9, Stored: 8, Duplicates: 1}) {
 		t.Fatalf("first pass, sales: %+v", got)
 	}
-	g, n := state(t, r.st)
-	if !reflect.DeepEqual(g, storetest.WantGraph()) || n != 10 {
-		t.Fatalf("after the first pass: %d events, graph %+v", n, g)
+	first := state(t, r.st)
+	if !reflect.DeepEqual(first.Graph, storetest.WantGraph()) || len(first.Events) != 10 {
+		t.Fatalf("after the first pass: %d events, graph %+v", len(first.Events), first.Graph)
 	}
 	for job, want := range storetest.WantRuns() {
 		got, err := r.st.Runs(ctx, job, 100)
@@ -134,9 +156,15 @@ func TestReplayingTwiceChangesNothing(t *testing.T) {
 	if got := r.send(t, "team-sales", "team-sales.ndjson"); got != (replay.Result{Sent: 9, Duplicates: 9}) {
 		t.Fatalf("second pass, sales: %+v", got)
 	}
-	g2, n2 := state(t, r.st)
-	if !reflect.DeepEqual(g2, g) || n2 != n {
-		t.Fatal("the second pass changed the store")
+	second := state(t, r.st)
+	if !reflect.DeepEqual(second.Graph, first.Graph) {
+		t.Fatal("the second pass changed the graph")
+	}
+	if !reflect.DeepEqual(second.Events, first.Events) {
+		t.Fatal("the second pass changed the events")
+	}
+	if !reflect.DeepEqual(second.Runs, first.Runs) {
+		t.Fatal("the second pass changed the runs")
 	}
 	src := storesrc.New(r.st, time.Hour, func() time.Time { return storetest.At(5, 0, 0, 0) })
 	j, err := src.Journey(ctx, storesrc.JobID(storetest.Dash), journey.Upstream, 5)

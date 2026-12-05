@@ -376,6 +376,21 @@ func TestLiveSaysItIsStillThere(t *testing.T) {
 	}
 }
 
+// The interval an alive event states is the one the server keeps, in
+// whole seconds rounded up, so a client's silence limit follows it.
+func TestAliveStatesItsInterval(t *testing.T) {
+	srv := httptest.NewServer(New(liveFake(oneHop()), fstest.MapFS{}, slog.New(slog.DiscardHandler), Options{Alive: 1500 * time.Millisecond}))
+	t.Cleanup(srv.Close)
+	in := lines(openLive(t, srv.URL+"/api/v1/journeys/dash/live").Body)
+	block(t, in, "the retry hint")
+	journeyEvent(t, in, "on connect")
+	b := block(t, in, "the alive event")
+	var a journey.Alive
+	if len(b) != 2 || json.Unmarshal([]byte(strings.TrimPrefix(b[1], "data: ")), &a) != nil || a.EverySeconds != 2 {
+		t.Fatalf("alive %q", b)
+	}
+}
+
 // released fails unless the stream stops its subscription.
 func released(t *testing.T, f *fake, what string) {
 	t.Helper()

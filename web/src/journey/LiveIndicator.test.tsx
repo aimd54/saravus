@@ -28,3 +28,12 @@ it('says when the store cannot be reached, with the observation time', () => {
   expect(container.querySelector('.sv-live')).toHaveTextContent(`store unavailable · observed ${clock(j.observedAt)}`);
   expect(container.querySelector('.sv-live-unavailable')).not.toBeNull();
 });
+
+it('says reconnecting, with the observation time, and nothing of live', () => {
+  const j = decodeJourney(JSON.parse(readFileSync(join(__dirname, '../../../internal/demo/testdata/journey.json'), 'utf8')));
+  const { container } = render(<LiveIndicator live={{ status: 'reconnecting', refreshes: 3, journey: j, receivedAt: new Date() }} />);
+  const el = container.querySelector('.sv-live');
+  expect(el).toHaveTextContent(`reconnecting · observed ${clock(j.observedAt)}`);
+  expect(el?.textContent).not.toMatch(/live/);
+  expect(container.querySelector('.sv-live-reconnecting')).not.toBeNull();
+});
