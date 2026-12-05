@@ -62,6 +62,22 @@ func TestAPersonTokenNamesItsGroups(t *testing.T) {
 	}
 }
 
+// The groups come from the configured claim, not from "groups".
+func TestTheGroupsClaimIsConfigured(t *testing.T) {
+	i := sendertest.NewIssuer(t)
+	v := verifier(t, config.Sender{Issuer: i.URL, Audience: "saravus", Kind: "person", GroupsClaim: "roles"})
+	c := i.Claims("unused", "saravus")
+	delete(c, "kubernetes.io")
+	c["sub"], c["groups"], c["roles"] = "alice", []string{"/team-ingest"}, []string{"/team-sales"}
+	s, err := v.Verify(ctx, i.Sign(t, c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(s.Groups, []string{"/team-sales"}) {
+		t.Fatalf("groups %q, want those of the roles claim", s.Groups)
+	}
+}
+
 func TestRefusedTokens(t *testing.T) {
 	i := sendertest.NewIssuer(t)
 	other := sendertest.NewIssuer(t)

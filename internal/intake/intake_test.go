@@ -324,7 +324,14 @@ func TestTheRateIsPerSender(t *testing.T) {
 			t.Fatalf("event %d: %d %s", i, code, body)
 		}
 	}
-	code, h, _ := r.post(t, sales, ev[2])
+	// Another token for the same sender shares its bucket.
+	claims := r.iss.Claims("team-sales", "saravus")
+	claims["jti"] = "another"
+	again := r.iss.Sign(t, claims)
+	if again == sales {
+		t.Fatal("the second token is the first")
+	}
+	code, h, _ := r.post(t, again, ev[2])
 	if code != http.StatusTooManyRequests || h.Get("Retry-After") == "" || h.Get("Retry-After") == "0" {
 		t.Fatalf("third: %d, Retry-After %q", code, h.Get("Retry-After"))
 	}
@@ -343,5 +350,17 @@ func TestARunUnderAnotherJobIsAConflict(t *testing.T) {
 	moved := strings.Replace(string(ev[8]), "01970000-0000-7000-8000-000000000005", "01970000-0000-7000-8000-000000000002", 1)
 	if code, _, body := r.post(t, sales, []byte(moved)); code != http.StatusConflict {
 		t.Fatalf("%d %s, want 409", code, body)
+	}
+}
+
+func TestTheSizeLimitIsExact(t *testing.T) {
+	ev := lines(t, "team-sales.ndjson")[0]
+	r := newRig(t, func(o *intake.Options) { o.MaxBytes = int64(len(ev)) })
+	if code, _, body := r.post(t, r.token(t, "team-sales"), ev); code != http.StatusOK {
+		t.Fatalf("at the limit: %d %s", code, body)
+	}
+	over := append(append([]byte{}, ev...), ' ')
+	if code, _, body := r.post(t, r.token(t, "team-sales"), over); code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("one byte over: %d %s", code, body)
 	}
 }
