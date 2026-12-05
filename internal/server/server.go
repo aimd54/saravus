@@ -5,6 +5,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,17 +19,25 @@ import (
 
 // Source is where journeys come from: the demo here, the store later.
 type Source interface {
-	Journey(root string, dir journey.Direction, depth int) (journey.Journey, error)
-	Summaries() journey.Summaries
-	History(id string) (journey.History, error)
+	Journey(ctx context.Context, root string, dir journey.Direction, depth int) (journey.Journey, error)
+	Summaries(ctx context.Context) (journey.Summaries, error)
+	History(ctx context.Context, id string) (journey.History, error)
 	// Subscribe returns a channel told of every refresh, and a function that
 	// stops it.
 	Subscribe() (<-chan struct{}, func())
 }
 
+// Options tunes the handler.
+type Options struct {
+	// Ready answers /readyz; nil means always ready.
+	Ready func(ctx context.Context) error
+}
+
 const (
 	defaultDepth = 3
 	maxDepth     = 10
+
+	unavailableMsg = "the store cannot be reached"
 )
 
 type server struct {
@@ -38,11 +47,22 @@ type server struct {
 }
 
 // New returns the handler for every route.
-func New(src Source, ui fs.FS, log *slog.Logger) http.Handler {
+func New(src Source, ui fs.FS, log *slog.Logger, o Options) http.Handler {
 	s := &server{src: src, ui: ui, log: log}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		fmt.Fprintln(w, "ok")
+	})
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		if o.Ready != nil {
+			if err := o.Ready(r.Context()); err != nil {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				fmt.Fprintln(w, unavailableMsg)
+				return
+			}
+		}
 		fmt.Fprintln(w, "ok")
 	})
 	mux.HandleFunc("GET /api/v1/journeys", s.summaries)
@@ -94,11 +114,14 @@ func parse(r *http.Request) (query, error) {
 
 // build asks the source for a journey and validates it. On failure it
 // returns the status and message to answer with.
-func (s *server) build(q query) (journey.Journey, int, string) {
-	j, err := s.src.Journey(q.root, q.dir, q.depth)
+func (s *server) build(ctx context.Context, q query) (journey.Journey, int, string) {
+	j, err := s.src.Journey(ctx, q.root, q.dir, q.depth)
 	switch {
 	case errors.Is(err, journey.ErrNotFound):
 		return j, http.StatusNotFound, "no such hop"
+	case errors.Is(err, journey.ErrUnavailable):
+		s.log.Warn("the store cannot be reached", "root", q.root, "err", err)
+		return j, http.StatusServiceUnavailable, unavailableMsg
 	case err != nil:
 		s.log.Error("building a journey", "root", q.root, "err", err)
 		return j, http.StatusInternalServerError, "the journey could not be built"
@@ -116,7 +139,7 @@ func (s *server) journey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	j, status, msg := s.build(q)
+	j, status, msg := s.build(r.Context(), q)
 	if status != http.StatusOK {
 		writeError(w, status, msg)
 		return
@@ -124,8 +147,18 @@ func (s *server) journey(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, j)
 }
 
-func (s *server) summaries(w http.ResponseWriter, _ *http.Request) {
-	sum := s.src.Summaries()
+func (s *server) summaries(w http.ResponseWriter, r *http.Request) {
+	sum, err := s.src.Summaries(r.Context())
+	switch {
+	case errors.Is(err, journey.ErrUnavailable):
+		s.log.Warn("the store cannot be reached", "err", err)
+		writeError(w, http.StatusServiceUnavailable, unavailableMsg)
+		return
+	case err != nil:
+		s.log.Error("listing the journeys", "err", err)
+		writeError(w, http.StatusInternalServerError, "the journeys could not be listed")
+		return
+	}
 	if err := journey.ValidateSummaries(sum); err != nil {
 		s.log.Error("the source built invalid summaries", "err", err)
 		writeError(w, http.StatusInternalServerError, "the journeys could not be listed")
@@ -135,10 +168,13 @@ func (s *server) summaries(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *server) history(w http.ResponseWriter, r *http.Request) {
-	h, err := s.src.History(r.PathValue("id"))
+	h, err := s.src.History(r.Context(), r.PathValue("id"))
 	switch {
 	case errors.Is(err, journey.ErrNotFound):
 		writeError(w, http.StatusNotFound, "no such hop")
+	case errors.Is(err, journey.ErrUnavailable):
+		s.log.Warn("the store cannot be reached", "hop", r.PathValue("id"), "err", err)
+		writeError(w, http.StatusServiceUnavailable, unavailableMsg)
 	case err != nil:
 		s.log.Error("building a history", "hop", r.PathValue("id"), "err", err)
 		writeError(w, http.StatusInternalServerError, "the history could not be built")
@@ -159,6 +195,11 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// writeError answers with msg; a 503 asks the client to retry in five
+// seconds.
 func writeError(w http.ResponseWriter, status int, msg string) {
+	if status == http.StatusServiceUnavailable {
+		w.Header().Set("Retry-After", "5")
+	}
 	writeJSON(w, status, map[string]string{"error": msg})
 }

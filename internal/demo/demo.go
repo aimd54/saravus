@@ -130,14 +130,14 @@ func (d *Demo) graph() (journey.Graph, time.Time) {
 }
 
 // Journey walks the graph from root.
-func (d *Demo) Journey(root string, dir journey.Direction, depth int) (journey.Journey, error) {
+func (d *Demo) Journey(_ context.Context, root string, dir journey.Direction, depth int) (journey.Journey, error) {
 	g, now := d.graph()
 	return g.Walk(root, dir, depth, now)
 }
 
 // Summaries lists dashboards and end tables, then by name within each rank:
 // failed, late, at risk, unknown, ok.
-func (d *Demo) Summaries() journey.Summaries {
+func (d *Demo) Summaries(_ context.Context) (journey.Summaries, error) {
 	g, now := d.graph()
 	feeds := map[string]bool{}
 	for _, e := range g.Edges {
@@ -153,7 +153,7 @@ func (d *Demo) Summaries() journey.Summaries {
 	slices.SortStableFunc(s.Journeys, func(a, b journey.Summary) int {
 		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(a.Name, b.Name))
 	})
-	return s
+	return s, nil
 }
 
 // rank orders summaries from the worst. A summary whose own state is ok or
@@ -170,7 +170,7 @@ func rank(s journey.Summary) int {
 }
 
 // History is a hop's full history: 90 runs for a batch job, none otherwise.
-func (d *Demo) History(id string) (journey.History, error) {
+func (d *Demo) History(_ context.Context, id string) (journey.History, error) {
 	g, now := d.graph()
 	for _, h := range g.Hops {
 		if h.ID != id {
