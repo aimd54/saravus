@@ -116,3 +116,37 @@ func TestAnEmptyExpansionIsNoMatch(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// A workload's namespace, a person's group and a person's job namespace
+// must match a pattern whole, anchored or not; a dataset pattern matches
+// anywhere in namespace/name.
+func TestIdentityPatternsMatchTheWholeValue(t *testing.T) {
+	r, err := owner.Compile(config.Ownership{
+		Workloads:  []config.Pattern{{Match: `team-([a-z]+)`, Team: "team-$1"}},
+		People:     []config.Pattern{{Match: `/?team-([a-z]+)`, Team: "team-$1"}},
+		PersonJobs: []config.Pattern{{Match: `team-([a-z]+)`, Team: "team-$1"}},
+		Datasets:   []config.Pattern{{Match: `kafka://[^/]+/([a-z]+)\.`, Team: "team-$1"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.SenderTeam(workload("team-sales")); err != nil || got != "team-sales" {
+		t.Fatalf("workload: %q, %v", got, err)
+	}
+	if got, err := r.SenderTeam(workload("sandbox-team-sales")); !errors.Is(err, owner.ErrNoTeam) {
+		t.Errorf("a namespace holding a team's name: %q, %v", got, err)
+	}
+	job := lineage.Ref{Namespace: "team-sales", Name: "notebook"}
+	if got, err := r.JobTeam(person("/team-sales"), job); err != nil || got != "team-sales" {
+		t.Fatalf("a member: %q, %v", got, err)
+	}
+	if got, err := r.JobTeam(person("/ex-team-sales"), job); !errors.Is(err, owner.ErrNotMember) {
+		t.Errorf("a group holding a team's name: %q, %v", got, err)
+	}
+	if got, err := r.JobTeam(person("/team-sales"), lineage.Ref{Namespace: "x-team-sales", Name: "n"}); !errors.Is(err, owner.ErrNoTeam) {
+		t.Errorf("a job namespace holding a team's name: %q, %v", got, err)
+	}
+	if got := r.DatasetTeam(lineage.Ref{Namespace: "kafka://k.internal:9092", Name: "sales.orders"}); got != "team-sales" {
+		t.Errorf("dataset: %q", got)
+	}
+}
