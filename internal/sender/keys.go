@@ -19,7 +19,8 @@ import (
 var algs = []jose.SignatureAlgorithm{jose.RS256, jose.ES256}
 
 // keySet verifies signatures with an issuer's published keys, fetched
-// once and again only when a token names a key it does not hold. It is
+// once and again only when a token names a key it does not hold, at most
+// once per refetch interval whether the fetch succeeds or fails. It is
 // go-oidc's KeySet, so go-oidc checks the claims.
 type keySet struct {
 	client  *http.Client
@@ -28,9 +29,10 @@ type keySet struct {
 	static  bool
 	refetch time.Duration
 
-	mu      sync.Mutex
-	keys    jose.JSONWebKeySet
-	fetched time.Time
+	mu    sync.Mutex
+	keys  jose.JSONWebKeySet
+	tried time.Time
+	err   error // the last fetch's, answered until the next
 }
 
 type fetchFailed struct{ err error }
@@ -69,11 +71,13 @@ func (k *keySet) lookup(ctx context.Context, kid string) ([]jose.JSONWebKey, err
 	if found := k.find(kid); len(found) > 0 || k.static {
 		return found, nil
 	}
-	if !k.fetched.IsZero() && time.Since(k.fetched) < k.refetch {
-		return nil, nil
+	if !k.tried.IsZero() && time.Since(k.tried) < k.refetch {
+		return nil, k.err
 	}
-	if err := k.fetch(ctx); err != nil {
-		return nil, err
+	// A request that goes away does not make the issuer's keys unreachable.
+	k.tried, k.err = time.Now(), k.fetch(context.WithoutCancel(ctx))
+	if k.err != nil {
+		return nil, k.err
 	}
 	return k.find(kid), nil
 }
@@ -105,7 +109,7 @@ func (k *keySet) fetch(ctx context.Context) error {
 	if err := k.get(ctx, u, &set); err != nil {
 		return err
 	}
-	k.keys, k.fetched = set, time.Now()
+	k.keys = set
 	return nil
 }
 

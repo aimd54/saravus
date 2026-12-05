@@ -16,8 +16,9 @@ sessions send with the person's own token.
 - Every sender presents a bearer token from a configured issuer, for
   saravus's audience. The token is verified offline: its signature
   against the issuer's published keys, fetched once and again only when
-  a token names an unknown key, or read from a file; its issuer,
-  audience and times. RS256 and ES256 only.
+  a token names an unknown key, at most every 30 seconds whether the
+  fetch succeeds or fails, or read from a file; its issuer, audience and
+  times. RS256 and ES256 only.
 - When an issuer's keys cannot be fetched, intake answers 503, not 401,
   so the sender retries instead of dropping the event.
 - A workload's jobs belong to the team its namespace names through the

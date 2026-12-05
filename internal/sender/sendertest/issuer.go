@@ -28,6 +28,7 @@ type Issuer struct {
 	kid  string
 	n    int
 	down bool
+	hits int
 }
 
 // NewIssuer starts an issuer, stopped when the test ends.
@@ -57,11 +58,15 @@ func NewIssuer(t *testing.T) *Issuer {
 func (i *Issuer) isDown(w http.ResponseWriter) bool {
 	i.mu.Lock()
 	defer i.mu.Unlock()
+	i.hits++
 	if i.down {
 		http.Error(w, "down", http.StatusServiceUnavailable)
 	}
 	return i.down
 }
+
+// Hits counts the requests for discovery and keys.
+func (i *Issuer) Hits() int { i.mu.Lock(); defer i.mu.Unlock(); return i.hits }
 
 // Down makes discovery and keys answer 503, or answer again.
 func (i *Issuer) Down(down bool) { i.mu.Lock(); i.down = down; i.mu.Unlock() }
