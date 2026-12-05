@@ -360,6 +360,27 @@ describe('useJourney, when the stream goes quiet', () => {
     expect(result.current.status).toBe('live');
   });
 
+  // A stream that never delivers while plain requests answer, as behind a
+  // proxy that holds streams back, is not live: the view stays
+  // reconnecting until the stream itself sends a journey.
+  it('stays reconnecting while plain requests answer and the stream says nothing', async () => {
+    const { t, calls } = transport(200);
+    const { result } = renderHook(() => useJourney('daily-revenue-dashboard', 'upstream', 5, t));
+    await flush();
+    expect(result.current.status).toBe('live');
+    await flush(25_000);
+    for (let s = 25; s <= 120; s += 5) {
+      expect(result.current.status, `at ${s} s`).toBe('reconnecting');
+      await flush(5000);
+    }
+    expect(result.current.journey?.hops).toHaveLength(9);
+    // Silences of 25 s, each followed by a wait that grows: requests at
+    // 0, 25, 53, 84 and 121 s.
+    expect(calls.n).toBe(5);
+    act(() => FakeSource.last!.emit('journey', body));
+    expect(result.current.status).toBe('live');
+  });
+
   it('fails loudly on an alive event it cannot read', async () => {
     const { t } = thenHang();
     const { result } = renderHook(() => useJourney('daily-revenue-dashboard', 'upstream', 5, t));

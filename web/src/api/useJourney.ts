@@ -46,7 +46,8 @@ const DEFAULT_ALIVE_S = 10;
  *  the last journey on screen as "reconnecting"; EventSource reconnects by
  *  itself, and the first event after it returns the view to "live". A
  *  stream that falls silent, sending neither journeys nor alive events, is
- *  closed and replaced the same way. A stream that ends for good, by a
+ *  closed and counted as a refused connection, so a stream that never
+ *  delivers reads "reconnecting" even while plain requests answer. A stream that ends for good, by a
  *  failed event or a refused connection, falls back to a plain request
  *  for the same journey: that either starts the stream again or reports
  *  why it cannot. After a refused connection a request that gets no
@@ -118,15 +119,12 @@ export function useJourney(id: string, direction: Direction, depth: number, tran
       later();
     };
     // Each event shows the stream is there; silence past the limit means
-    // it has stopped without closing, as a server that hangs does.
+    // it has stopped without closing, as a server that hangs does. Silence
+    // counts as a refusal, so the view reads live again only once the
+    // stream sends a journey.
     const heard = () => {
       clearTimeout(quiet);
-      quiet = setTimeout(() => {
-        es?.close();
-        es = undefined;
-        set((l) => (l.status === 'live' ? { ...l, status: 'reconnecting' } : l));
-        load();
-      }, aliveS * SILENT_INTERVALS * 1000);
+      quiet = setTimeout(() => fallBack(true), aliveS * SILENT_INTERVALS * 1000);
     };
     const fail = (s: EventSource, e: unknown) => {
       clearTimeout(quiet);
