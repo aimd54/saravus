@@ -1,0 +1,160 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package sender_test
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aimd54/saravus/internal/config"
+	"github.com/aimd54/saravus/internal/sender"
+	"github.com/aimd54/saravus/internal/sender/sendertest"
+)
+
+var ctx = context.Background()
+
+func verifier(t *testing.T, cfgs ...config.Sender) *sender.Verifier {
+	t.Helper()
+	v, err := sender.New(cfgs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func workload(i *sendertest.Issuer) config.Sender {
+	return config.Sender{Issuer: i.URL, Audience: "saravus", Kind: "workload"}
+}
+
+func TestAWorkloadTokenNamesItsNamespace(t *testing.T) {
+	i := sendertest.NewIssuer(t)
+	s, err := verifier(t, workload(i)).Verify(ctx, i.Workload(t, "team-sales", "saravus"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := sender.Sender{Issuer: i.URL, Subject: "system:serviceaccount:team-sales:sender", Kind: sender.Workload, Namespace: "team-sales"}
+	if s.Issuer != want.Issuer || s.Subject != want.Subject || s.Kind != want.Kind || s.Namespace != want.Namespace || s.Groups != nil {
+		t.Fatalf("sender %+v", s)
+	}
+	if s.String() != i.URL+" system:serviceaccount:team-sales:sender" {
+		t.Fatalf("String %q", s.String())
+	}
+}
+
+func TestAPersonTokenNamesItsGroups(t *testing.T) {
+	i := sendertest.NewIssuer(t)
+	v := verifier(t, config.Sender{Issuer: i.URL, Audience: "saravus", Kind: "person", GroupsClaim: "groups"})
+	s, err := v.Verify(ctx, i.Person(t, "alice", []string{"/team-sales", "/staff"}, "saravus"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Kind != sender.Person || s.Subject != "alice" || !slices.Equal(s.Groups, []string{"/team-sales", "/staff"}) || s.Namespace != "" {
+		t.Fatalf("sender %+v", s)
+	}
+}
+
+func TestRefusedTokens(t *testing.T) {
+	i := sendertest.NewIssuer(t)
+	other := sendertest.NewIssuer(t)
+	v := verifier(t, workload(i))
+	expired := i.Claims("team-sales", "saravus")
+	expired["exp"] = time.Now().Add(-time.Hour).Unix()
+	noNamespace := i.Claims("team-sales", "saravus")
+	delete(noNamespace, "kubernetes.io")
+	mismatch := i.Claims("team-sales", "saravus")
+	mismatch["sub"] = "system:serviceaccount:team-ingest:sender"
+	// Another issuer's key, under our issuer's name.
+	forged := other.Claims("team-sales", "saravus")
+	forged["iss"] = i.URL
+	for name, raw := range map[string]string{
+		"another audience":      i.Workload(t, "team-sales", "catalog"),
+		"another issuer":        other.Workload(t, "team-sales", "saravus"),
+		"expired":               i.Sign(t, expired),
+		"no namespace":          i.Sign(t, noNamespace),
+		"subject in another ns": i.Sign(t, mismatch),
+		"signed by another key": other.Sign(t, forged),
+		"not a token":           "abc.def.ghi",
+		"empty":                 "",
+		"unsigned":              unsigned(i.Claims("team-sales", "saravus")),
+	} {
+		if _, err := v.Verify(ctx, raw); !errors.Is(err, sender.ErrToken) {
+			t.Errorf("%s: err %v, want ErrToken", name, err)
+		}
+	}
+}
+
+// unsigned builds a token with "alg": "none".
+func unsigned(claims map[string]any) string {
+	h := b64(`{"alg":"none","typ":"JWT"}`)
+	p, _ := jsonString(claims)
+	return h + "." + b64(p) + "."
+}
+
+func TestUnreachableKeysAreNotABadToken(t *testing.T) {
+	i := sendertest.NewIssuer(t)
+	v := verifier(t, workload(i))
+	i.Down(true)
+	if _, err := v.Verify(ctx, i.Workload(t, "team-sales", "saravus")); !errors.Is(err, sender.ErrKeys) || errors.Is(err, sender.ErrToken) {
+		t.Fatalf("err %v, want ErrKeys only", err)
+	}
+	i.Down(false)
+	if _, err := v.Verify(ctx, i.Workload(t, "team-sales", "saravus")); err != nil {
+		t.Fatalf("after the issuer returned: %v", err)
+	}
+}
+
+func TestARotatedKeyIsFetched(t *testing.T) {
+	i := sendertest.NewIssuer(t)
+	v := verifier(t, workload(i))
+	v.SetRefetch(0)
+	if _, err := v.Verify(ctx, i.Workload(t, "team-sales", "saravus")); err != nil {
+		t.Fatal(err)
+	}
+	i.Rotate()
+	if _, err := v.Verify(ctx, i.Workload(t, "team-sales", "saravus")); err != nil {
+		t.Fatalf("after rotation: %v", err)
+	}
+}
+
+func TestAStaticKeySetFetchesNothing(t *testing.T) {
+	i := sendertest.NewIssuer(t)
+	path := filepath.Join(t.TempDir(), "jwks.json")
+	if err := os.WriteFile(path, i.JWKS(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := workload(i)
+	cfg.JWKSFile = path
+	v := verifier(t, cfg)
+	i.Down(true)
+	if _, err := v.Verify(ctx, i.Workload(t, "team-sales", "saravus")); err != nil {
+		t.Fatalf("with the issuer down: %v", err)
+	}
+	i.Rotate()
+	i.Down(false)
+	if _, err := v.Verify(ctx, i.Workload(t, "team-sales", "saravus")); !errors.Is(err, sender.ErrToken) {
+		t.Fatalf("a key not in the file: err %v, want ErrToken", err)
+	}
+}
+
+func TestAnUnreadableKeyFileIsRefusedAtStart(t *testing.T) {
+	cfg := config.Sender{Issuer: "https://a.internal", Audience: "saravus", Kind: "workload", JWKSFile: "/nonexistent/jwks.json"}
+	if _, err := sender.New([]config.Sender{cfg}); err == nil || !strings.Contains(err.Error(), "jwks.json") {
+		t.Fatalf("err %v", err)
+	}
+}
+
+func b64(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
+
+func jsonString(v any) (string, error) {
+	b, err := json.Marshal(v)
+	return string(b), err
+}

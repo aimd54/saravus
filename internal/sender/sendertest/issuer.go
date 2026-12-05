@@ -1,0 +1,144 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package sendertest runs an OIDC issuer in process for tests: discovery,
+// keys, and tokens signed with them.
+package sendertest
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/go-jose/go-jose/v4"
+)
+
+// Issuer is an OIDC issuer for tests.
+type Issuer struct {
+	URL string
+
+	mu   sync.Mutex
+	key  *rsa.PrivateKey
+	kid  string
+	n    int
+	down bool
+}
+
+// NewIssuer starts an issuer, stopped when the test ends.
+func NewIssuer(t *testing.T) *Issuer {
+	t.Helper()
+	i := &Issuer{}
+	i.Rotate()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+		if i.isDown(w) {
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"issuer": i.URL, "jwks_uri": i.URL + "/keys"})
+	})
+	mux.HandleFunc("GET /keys", func(w http.ResponseWriter, _ *http.Request) {
+		if i.isDown(w) {
+			return
+		}
+		_, _ = w.Write(i.JWKS())
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	i.URL = srv.URL
+	return i
+}
+
+func (i *Issuer) isDown(w http.ResponseWriter) bool {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.down {
+		http.Error(w, "down", http.StatusServiceUnavailable)
+	}
+	return i.down
+}
+
+// Down makes discovery and keys answer 503, or answer again.
+func (i *Issuer) Down(down bool) { i.mu.Lock(); i.down = down; i.mu.Unlock() }
+
+// Rotate replaces the signing key with a new one under a new key ID.
+func (i *Issuer) Rotate() {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		panic(err)
+	}
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.n++
+	i.key, i.kid = key, fmt.Sprintf("key-%d", i.n)
+}
+
+// JWKS is the issuer's current public key set.
+func (i *Issuer) JWKS() []byte {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	b, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &i.key.PublicKey, KeyID: i.kid, Algorithm: "RS256", Use: "sig"}}})
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+// Sign signs claims as they are, with the current key.
+func (i *Issuer) Sign(t *testing.T, claims map[string]any) string {
+	t.Helper()
+	i.mu.Lock()
+	key, kid := i.key, i.kid
+	i.mu.Unlock()
+	s, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key},
+		(&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", kid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(claims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj, err := s.Sign(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := obj.CompactSerialize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func (i *Issuer) base(sub, audience string) map[string]any {
+	now := time.Now()
+	return map[string]any{"iss": i.URL, "sub": sub, "aud": []string{audience},
+		"iat": now.Unix(), "nbf": now.Add(-time.Minute).Unix(), "exp": now.Add(time.Hour).Unix()}
+}
+
+// Workload is a Kubernetes ServiceAccount token from namespace.
+func (i *Issuer) Workload(t *testing.T, namespace, audience string) string {
+	c := i.base("system:serviceaccount:"+namespace+":sender", audience)
+	c["kubernetes.io"] = map[string]any{"namespace": namespace, "serviceaccount": map[string]any{"name": "sender"}}
+	return i.Sign(t, c)
+}
+
+// Person is a person's token with groups.
+func (i *Issuer) Person(t *testing.T, subject string, groups []string, audience string) string {
+	c := i.base(subject, audience)
+	c["groups"] = groups
+	return i.Sign(t, c)
+}
+
+// Claims returns the claims Workload would sign, for tests that change
+// one.
+func (i *Issuer) Claims(namespace, audience string) map[string]any {
+	c := i.base("system:serviceaccount:"+namespace+":sender", audience)
+	c["kubernetes.io"] = map[string]any{"namespace": namespace}
+	return c
+}
