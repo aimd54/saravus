@@ -28,6 +28,7 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"ARepeatIsRecordedOnce", aRepeatIsRecordedOnce},
 		{"ConcurrentRepeatsAreRecordedOnce", concurrentRepeatsAreRecordedOnce},
 		{"OrderDoesNotMatter", orderDoesNotMatter},
+		{"AnOlderEventArrivingLaterOverwritesNothing", anOlderEventArrivingLaterOverwritesNothing},
 		{"AClaimedJobRefusesAnotherTeam", aClaimedJobRefusesAnotherTeam},
 		{"ARunStaysWithItsJob", aRunStaysWithItsJob},
 		{"ChangesAreSignalled", changesAreSignalled},
@@ -222,6 +223,42 @@ func orderDoesNotMatter(t *testing.T, s store.Store) {
 	equal(t, "jobs", sn.Graph.Jobs, wantJobs)
 	equal(t, "edges", sn.Graph.Edges, wantEdges)
 	equal(t, "daily runs", sn.Runs[Spark.String()], wantSparkRuns)
+}
+
+// The events below arrive out of order, so that neither the first nor the
+// last to arrive is the latest. A run keeps its earliest start; a job its
+// latest kind and integration; a dataset its latest team and topic; a run
+// its parent and nominal start from the latest event carrying them.
+func anOlderEventArrivingLaterOverwritesNothing(t *testing.T, s store.Store) {
+	stream := store.JobClaim{Ref: Spark, Kind: store.Stream, Integration: "FLINK"}
+	board := store.JobClaim{Ref: Spark, Kind: store.Dashboard, Integration: "SUPERSET"}
+	ev := func(key string, at time.Time, job store.JobClaim, run int, typ lineage.Type, parent int, team string, topic bool) store.Record {
+		u := &store.RunUpdate{ID: RunID(run), Type: typ}
+		if parent != 0 {
+			u.Parent, u.NominalStart = parentID(parent), ptr(at)
+		}
+		r := rec(key, at, "team-sales", job, u, nil, gold)
+		r.Datasets[0].Team, r.Datasets[0].Topic = team, topic
+		return r
+	}
+	recordAll(t, s, []store.Record{
+		ev("a", At(5, 10, 0, 0), stream, 90, lineage.Start, 91, "team-ingest", false),
+		ev("b", At(5, 10, 15, 0), stream, 90, lineage.Running, 94, "team-sales", false),
+		ev("c", At(5, 9, 0, 0), spark, 90, lineage.Start, 90, "team-sales", false),
+		ev("d", At(5, 9, 30, 0), spark, 90, lineage.Start, 93, "team-sales", false),
+		ev("e", At(5, 11, 0, 0), board, 92, lineage.Running, 0, "team-ops", true),
+		ev("f", At(5, 10, 30, 0), stream, 92, lineage.Start, 92, "team-sales", false),
+	})
+
+	sn := snap(t, s)
+	equal(t, "jobs", sn.Graph.Jobs, []store.Job{{Ref: Spark, Team: "team-sales", Kind: store.Dashboard, Integration: "SUPERSET",
+		FirstSeen: At(5, 9, 0, 0), LastSeen: At(5, 11, 0, 0)}})
+	equal(t, "datasets", sn.Graph.Datasets, []store.Dataset{{Ref: Gold, Team: "team-ops", Topic: true,
+		FirstSeen: At(5, 9, 0, 0), LastSeen: At(5, 11, 0, 0)}})
+	equal(t, "runs", sn.Runs[Spark.String()], []store.Run{
+		{ID: RunID(92), Job: Spark, Parent: parentID(92), Start: ptr(At(5, 10, 30, 0)), NominalStart: ptr(At(5, 10, 30, 0))},
+		{ID: RunID(90), Job: Spark, Parent: parentID(94), Start: ptr(At(5, 9, 0, 0)), NominalStart: ptr(At(5, 10, 15, 0))},
+	})
 }
 
 func aClaimedJobRefusesAnotherTeam(t *testing.T, s store.Store) {

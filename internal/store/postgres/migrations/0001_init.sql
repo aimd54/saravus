@@ -40,11 +40,13 @@ CREATE TABLE runs (
   job_namespace text        NOT NULL,
   job_name      text        NOT NULL,
   parent        text        NOT NULL DEFAULT '',
+  parent_at     timestamptz,
   started_at    timestamptz,
   ended_at      timestamptz,
   outcome       text        NOT NULL DEFAULT '' CHECK (outcome IN ('', 'complete', 'fail', 'abort')),
   error         text        NOT NULL DEFAULT '',
   nominal_start timestamptz,
+  nominal_at    timestamptz,
   output_rows   bigint,
   FOREIGN KEY (job_namespace, job_name) REFERENCES jobs ON DELETE CASCADE
 );

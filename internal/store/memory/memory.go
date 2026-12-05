@@ -17,6 +17,13 @@ import (
 	"github.com/aimd54/saravus/internal/store"
 )
 
+// recordedRun is a recorded run with the event times its parent and nominal
+// start came from.
+type recordedRun struct {
+	store.Run
+	parentAt, nominalAt time.Time
+}
+
 type edgeKey struct {
 	job, dataset lineage.Ref
 	access       store.Access
@@ -29,7 +36,7 @@ type Store struct {
 	datasets map[lineage.Ref]*store.Dataset
 	jobs     map[lineage.Ref]*store.Job
 	edges    map[edgeKey]*store.Edge
-	runs     map[string]*store.Run
+	runs     map[string]*recordedRun
 	subs     map[chan struct{}]struct{}
 }
 
@@ -38,7 +45,7 @@ func New() *Store {
 	return &Store{
 		events: map[string]store.Event{}, datasets: map[lineage.Ref]*store.Dataset{},
 		jobs: map[lineage.Ref]*store.Job{}, edges: map[edgeKey]*store.Edge{},
-		runs: map[string]*store.Run{}, subs: map[chan struct{}]struct{}{},
+		runs: map[string]*recordedRun{}, subs: map[chan struct{}]struct{}{},
 	}
 }
 
@@ -76,7 +83,9 @@ func (s *Store) Record(_ context.Context, r store.Record) (bool, error) {
 			cur = &store.Dataset{Ref: d.Ref, FirstSeen: t, LastSeen: t}
 			s.datasets[d.Ref] = cur
 		}
-		cur.Team, cur.Topic = d.Team, d.Topic
+		if !t.Before(cur.LastSeen) {
+			cur.Team, cur.Topic = d.Team, d.Topic
+		}
 		cur.FirstSeen, cur.LastSeen = minT(cur.FirstSeen, t), maxT(cur.LastSeen, t)
 	}
 	if r.Job != nil {
@@ -115,14 +124,14 @@ func (s *Store) Record(_ context.Context, r store.Record) (bool, error) {
 func (s *Store) applyRun(job lineage.Ref, u store.RunUpdate, t time.Time) {
 	run, ok := s.runs[u.ID]
 	if !ok {
-		run = &store.Run{ID: u.ID, Job: job}
+		run = &recordedRun{Run: store.Run{ID: u.ID, Job: job}}
 		s.runs[u.ID] = run
 	}
-	if u.Parent != "" {
-		run.Parent = u.Parent
+	if u.Parent != "" && (run.Parent == "" || !t.Before(run.parentAt)) {
+		run.Parent, run.parentAt = u.Parent, t
 	}
-	if u.NominalStart != nil {
-		run.NominalStart = usp(u.NominalStart)
+	if u.NominalStart != nil && (run.NominalStart == nil || !t.Before(run.nominalAt)) {
+		run.NominalStart, run.nominalAt = usp(u.NominalStart), t
 	}
 	switch u.Type {
 	case lineage.Start:
@@ -216,7 +225,7 @@ func (s *Store) Runs(_ context.Context, job lineage.Ref, limit int) ([]store.Run
 	out := []store.Run{}
 	for _, r := range s.runs {
 		if r.Job == job {
-			out = append(out, *r)
+			out = append(out, r.Run)
 		}
 	}
 	slices.SortFunc(out, func(a, b store.Run) int { return cmp.Or(started(b).Compare(started(a)), cmp.Compare(b.ID, a.ID)) })
@@ -263,7 +272,7 @@ func (s *Store) Prune(_ context.Context, now time.Time) (store.Pruned, error) {
 	for k, r := range s.runs {
 		// A run with neither time goes with its job, as Postgres's
 		// foreign key takes it.
-		if t := latest(r); !t.IsZero() && t.Before(old) {
+		if t := latest(&r.Run); !t.IsZero() && t.Before(old) {
 			delete(s.runs, k)
 			p.Runs++
 		}
