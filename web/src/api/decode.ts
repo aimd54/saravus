@@ -9,7 +9,7 @@
 
 import {
   DIRECTIONS, FLOWS, KINDS, KINDS_BY_ROLE, ROLES, STATES, SUMMARY_ROLES,
-  type Detail, type Edge, type Evidence, type Figure, type History, type HistoryRun, type Hop,
+  type Alive, type Detail, type Edge, type Evidence, type Figure, type History, type HistoryRun, type Hop,
   type Journey, type Kind, type Role, type Summaries, type Summary,
 } from './types';
 
@@ -23,6 +23,7 @@ interface Fields { required: Readonly<Record<string, FieldKind>>; optional: Read
  *  sent, optional ones only when set (omitempty), each with the JSON kind
  *  its decoder below reads. */
 export const FIELDS = {
+  Alive: { required: { at: 'time', everySeconds: 'int' }, optional: {} },
   Journey: {
     required: { root: 'string', direction: 'string', depth: 'int', observedAt: 'time', hops: 'list:object:Hop', edges: 'list:object:Edge' },
     optional: {},
@@ -247,4 +248,9 @@ export function decodeHistory(v: unknown): History {
       };
     }),
   };
+}
+
+export function decodeAlive(v: unknown): Alive {
+  const o = obj(v, 'alive', FIELDS.Alive);
+  return { at: date(o.at, 'at'), everySeconds: int(o.everySeconds, 'everySeconds') };
 }

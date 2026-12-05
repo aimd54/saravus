@@ -18,7 +18,7 @@ import (
 
 func newWebCmd() *cobra.Command {
 	var addr string
-	var refresh time.Duration
+	var refresh, alive time.Duration
 	cmd := &cobra.Command{
 		Use:   "web",
 		Short: "Serve the interface over the recorded journeys",
@@ -28,6 +28,9 @@ func newWebCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if refresh <= 0 {
 				return errors.New("--refresh must be positive")
+			}
+			if alive <= 0 {
+				return errors.New("--alive-every must be positive")
 			}
 			ctx := cmd.Context()
 			url, err := config.DatabaseURL()
@@ -45,11 +48,12 @@ func newWebCmd() *cobra.Command {
 			defer st.Close()
 			log := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), nil))
 			src := storesrc.New(st, refresh, time.Now)
-			return serve(ctx, cmd, "web", addr, server.New(src, ui, log, server.Options{Ready: st.Ping}))
+			return serve(ctx, cmd, "web", addr, server.New(src, ui, log, server.Options{Ready: st.Ping, Alive: alive}))
 		},
 	}
 	f := cmd.Flags()
 	f.StringVar(&addr, "addr", "127.0.0.1:8080", "address to listen on")
 	f.DurationVar(&refresh, "refresh", 15*time.Second, "how often open views are refreshed when no event arrives")
+	f.DurationVar(&alive, "alive-every", 10*time.Second, "how often a live stream says it is still there")
 	return cmd
 }

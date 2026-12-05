@@ -254,3 +254,10 @@ type History struct {
 	ObservedAt time.Time    `json:"observedAt"`
 	Runs       []HistoryRun `json:"runs"`
 }
+
+// Alive is what the live stream sends every EverySeconds, so the
+// interface can tell a quiet stream from one that has stopped.
+type Alive struct {
+	At           time.Time `json:"at"`
+	EverySeconds int       `json:"everySeconds"`
+}

@@ -8,8 +8,9 @@ changes only through a new record superseding it.
 |---|---|---|
 | [0001](0001-one-go-binary.md) | One Go binary with the interface embedded | accepted |
 | [0002](0002-interface-stack.md) | The interface stack | accepted |
-| [0003](0003-journey-api.md) | The journey API, JSON with Server-Sent Events | accepted |
+| [0003](0003-journey-api.md) | The journey API, JSON with Server-Sent Events | accepted, extended by 0008 |
 | [0004](0004-openlineage-intake.md) | OpenLineage intake | accepted |
 | [0005](0005-the-store.md) | The store, in Postgres and in memory | accepted |
 | [0006](0006-senders-and-ownership.md) | Senders' tokens and ownership | accepted |
 | [0007](0007-configuration.md) | Configuration in one file, the database URL apart | accepted |
+| [0008](0008-a-quiet-stream-and-an-absent-store.md) | A quiet stream, and a store that cannot be reached | accepted |

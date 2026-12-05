@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { DecodeError, decodeHistory, decodeJourney, decodeSummaries } from './decode';
+import { DecodeError, decodeAlive, decodeHistory, decodeJourney, decodeSummaries } from './decode';
 
 const base = () => ({
   root: 'a', direction: 'upstream', depth: 3, observedAt: '2026-10-16T02:40:00Z',
@@ -86,5 +86,17 @@ describe('decodeSummaries refuses', () => {
 
   it('and accepts a dashboard', () => {
     expect(decodeSummaries(summaries({})).journeys[0]!.role).toBe('dashboard');
+  });
+});
+
+describe('decodeAlive', () => {
+  it('reads the time and the interval', () => {
+    const a = decodeAlive({ at: '2026-11-05T02:40:00Z', everySeconds: 10 });
+    expect(a.at.getTime()).toBe(Date.parse('2026-11-05T02:40:00Z'));
+    expect(a.everySeconds).toBe(10);
+  });
+  it('refuses what the Go side does not send', () => {
+    expect(() => decodeAlive({ at: '2026-11-05T02:40:00Z', everySeconds: 10, extra: 1 })).toThrow(/unexpected field extra/);
+    expect(() => decodeAlive({ at: '2026-11-05T02:40:00Z' })).toThrow(/missing everySeconds/);
   });
 });
