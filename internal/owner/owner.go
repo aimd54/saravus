@@ -1,0 +1,120 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package owner names the team behind a job or a dataset. A workload's
+// jobs belong to the team of its namespace, whatever the event says; a
+// person's job belongs to the team its session names, if the person is in
+// that team; a dataset belongs to the team its namespace names.
+package owner
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+
+	"github.com/aimd54/saravus/internal/config"
+	"github.com/aimd54/saravus/internal/lineage"
+	"github.com/aimd54/saravus/internal/sender"
+)
+
+// Unowned is the team of a dataset no pattern names.
+const Unowned = "unowned"
+
+var (
+	// ErrNoTeam reports a sender or job no pattern names.
+	ErrNoTeam = errors.New("no ownership pattern names a team")
+	// ErrNotMember reports a person sending for a team they are not in.
+	ErrNotMember = errors.New("the person is not in the job's team")
+)
+
+type rule struct {
+	re   *regexp.Regexp
+	team string
+}
+
+type rules []rule
+
+func (rs rules) team(v string) (string, bool) {
+	for _, r := range rs {
+		m := r.re.FindStringSubmatchIndex(v)
+		if m == nil {
+			continue
+		}
+		if t := string(r.re.ExpandString(nil, r.team, v, m)); t != "" {
+			return t, true
+		}
+		return "", false
+	}
+	return "", false
+}
+
+// Rules are the compiled patterns.
+type Rules struct {
+	workloads, people, personJobs, datasets rules
+}
+
+// Compile compiles the configured patterns.
+func Compile(c config.Ownership) (Rules, error) {
+	var r Rules
+	var errs []error
+	for _, set := range []struct {
+		name string
+		in   []config.Pattern
+		out  *rules
+	}{
+		{"workloads", c.Workloads, &r.workloads}, {"people", c.People, &r.people},
+		{"personJobs", c.PersonJobs, &r.personJobs}, {"datasets", c.Datasets, &r.datasets},
+	} {
+		for i, p := range set.in {
+			re, err := regexp.Compile(p.Match)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("ownership.%s[%d]: %w", set.name, i, err))
+				continue
+			}
+			*set.out = append(*set.out, rule{re: re, team: p.Team})
+		}
+	}
+	return r, errors.Join(errs...)
+}
+
+// SenderTeam is a workload's team. A person's team depends on the job.
+func (r Rules) SenderTeam(s sender.Sender) (string, error) {
+	if s.Kind != sender.Workload {
+		return "", fmt.Errorf("%w: a person's event must name a job", ErrNoTeam)
+	}
+	t, ok := r.workloads.team(s.Namespace)
+	if !ok {
+		return "", fmt.Errorf("%w: namespace %q", ErrNoTeam, s.Namespace)
+	}
+	return t, nil
+}
+
+// JobTeam is the team a job sent by s belongs to.
+func (r Rules) JobTeam(s sender.Sender, job lineage.Ref) (string, error) {
+	if s.Kind == sender.Workload {
+		return r.SenderTeam(s)
+	}
+	t, ok := r.personJobs.team(job.Namespace)
+	if !ok {
+		return "", fmt.Errorf("%w: job namespace %q", ErrNoTeam, job.Namespace)
+	}
+	var teams []string
+	for _, g := range s.Groups {
+		if gt, ok := r.people.team(g); ok {
+			teams = append(teams, gt)
+		}
+	}
+	if !slices.Contains(teams, t) {
+		return "", fmt.Errorf("%w: %s", ErrNotMember, t)
+	}
+	return t, nil
+}
+
+// DatasetTeam is the team a dataset's namespace names, or Unowned.
+func (r Rules) DatasetTeam(d lineage.Ref) string {
+	if t, ok := r.datasets.team(d.String()); ok {
+		return t
+	}
+	return Unowned
+}
