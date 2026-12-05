@@ -4,12 +4,7 @@
 package cli
 
 import (
-	"context"
-	"errors"
-	"fmt"
 	"log/slog"
-	"net"
-	"net/http"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -37,32 +32,8 @@ func newDemoCmd() *cobra.Command {
 			}
 			ctx := cmd.Context()
 			log := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), nil))
-			ln, err := net.Listen("tcp", addr)
-			if err != nil {
-				return err
-			}
-			srv := &http.Server{
-				Handler:           server.New(d, ui, log),
-				ReadHeaderTimeout: 10 * time.Second,
-				// Requests end with the command, so live streams close on
-				// shutdown instead of holding it open.
-				BaseContext: func(net.Listener) context.Context { return ctx },
-			}
 			go d.Run(ctx)
-			errc := make(chan error, 1)
-			go func() { errc <- srv.Serve(ln) }()
-			fmt.Fprintf(cmd.ErrOrStderr(), "saravus demo: http://%s\n", ln.Addr())
-			select {
-			case err := <-errc:
-				return err
-			case <-ctx.Done():
-			}
-			shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			if err := srv.Shutdown(shut); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				return err
-			}
-			return nil
+			return serve(ctx, cmd, "demo", addr, server.New(d, ui, log))
 		},
 	}
 	f := cmd.Flags()

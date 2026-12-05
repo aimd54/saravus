@@ -43,5 +43,6 @@ func newRoot() *cobra.Command {
 		},
 	})
 	root.AddCommand(newDemoCmd())
+	root.AddCommand(newIntakeCmd())
 	return root
 }

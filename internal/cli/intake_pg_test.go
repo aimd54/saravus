@@ -1,0 +1,113 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//go:build postgres
+
+package cli
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/aimd54/saravus/internal/fixtures"
+	"github.com/aimd54/saravus/internal/sender/sendertest"
+	"github.com/aimd54/saravus/internal/store/postgres"
+	"github.com/aimd54/saravus/internal/store/postgres/pgtest"
+)
+
+type syncBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuf) Write(p []byte) (int, error) { s.mu.Lock(); defer s.mu.Unlock(); return s.b.Write(p) }
+func (s *syncBuf) String() string              { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
+
+// start runs a command until the test ends and returns its address.
+func start(t *testing.T, args ...string) string {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	var errb syncBuf
+	done := make(chan int, 1)
+	go func() { done <- Execute(ctx, args, &bytes.Buffer{}, &errb) }()
+	t.Cleanup(func() {
+		cancel()
+		if code := <-done; code != 0 {
+			t.Errorf("%v exited %d: %s", args, code, errb.String())
+		}
+	})
+	re := regexp.MustCompile(`saravus \w+: (http://\S+)`)
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		if m := re.FindStringSubmatch(errb.String()); m != nil {
+			return m[1]
+		}
+		select {
+		case code := <-done:
+			t.Fatalf("%v exited %d: %s", args, code, errb.String())
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	t.Fatalf("%v did not start: %s", args, errb.String())
+	return ""
+}
+
+func TestIntakeMigratesAndRecords(t *testing.T) {
+	db := pgtest.NewDB(t)
+	t.Setenv("SARAVUS_DATABASE_URL", db)
+	iss := sendertest.NewIssuer(t)
+	cfg := filepath.Join(t.TempDir(), "saravus.yaml")
+	if err := os.WriteFile(cfg, []byte(fmt.Sprintf(`senders:
+  - {issuer: %q, audience: saravus, kind: workload}
+ownership:
+  workloads:
+    - {match: '^team-(.+)$', team: 'team-$1'}
+`, iss.URL)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	url := start(t, "intake", "--config", cfg, "--addr", "127.0.0.1:0")
+	ls, err := fixtures.Lines("team-sales.ndjson")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequest(http.MethodPost, url+"/api/v1/lineage", bytes.NewReader(ls[0]))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+iss.Workload(t, "team-sales", "saravus"))
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("POST: %d", res.StatusCode)
+	}
+	s, err := postgres.Open(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	g, err := s.Graph(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Jobs) != 1 || g.Jobs[0].Team != "team-sales" || !strings.HasPrefix(g.Jobs[0].Name, "gold-revenue") {
+		t.Fatalf("jobs in Postgres: %+v", g.Jobs)
+	}
+	res, err = http.Get(url + "/readyz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("readyz: %d", res.StatusCode)
+	}
+}
