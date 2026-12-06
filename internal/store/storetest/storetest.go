@@ -241,6 +241,15 @@ func anOlderEventArrivingLaterOverwritesNothing(t *testing.T, s store.Store) {
 		r.Datasets[0].Team, r.Datasets[0].Topic = team, topic
 		return r
 	}
+	// only gives r's run a parent, or with parent 0 a nominal start.
+	only := func(r store.Record, parent int) store.Record {
+		if parent == 0 {
+			r.Run.NominalStart = ptr(r.Time)
+		} else {
+			r.Run.Parent = parentID(parent)
+		}
+		return r
+	}
 	recordAll(t, s, []store.Record{
 		ev("a", At(5, 10, 0, 0), stream, 90, lineage.Start, 91, "team-ingest", false),
 		ev("b", At(5, 10, 15, 0), stream, 90, lineage.Running, 94, "team-sales", false),
@@ -248,6 +257,17 @@ func anOlderEventArrivingLaterOverwritesNothing(t *testing.T, s store.Store) {
 		ev("d", At(5, 9, 30, 0), spark, 90, lineage.Start, 93, "team-sales", false),
 		ev("e", At(5, 11, 0, 0), board, 92, lineage.Running, 0, "team-ops", true),
 		ev("f", At(5, 10, 30, 0), stream, 92, lineage.Start, 92, "team-sales", false),
+		// Run 95 carries only a nominal start, run 96 only a parent, the
+		// newer event first.
+		only(ev("g", At(5, 10, 0, 0), spark, 95, lineage.Running, 0, "team-sales", false), 0),
+		only(ev("h", At(5, 9, 0, 0), spark, 95, lineage.Running, 0, "team-sales", false), 0),
+		only(ev("i", At(5, 10, 0, 0), spark, 96, lineage.Running, 0, "team-sales", false), 97),
+		only(ev("j", At(5, 9, 0, 0), spark, 96, lineage.Running, 0, "team-sales", false), 98),
+		// Runs 88 and 89 get the same, the older event first.
+		only(ev("k", At(5, 9, 0, 0), spark, 88, lineage.Running, 0, "team-sales", false), 0),
+		only(ev("l", At(5, 10, 0, 0), spark, 88, lineage.Running, 0, "team-sales", false), 0),
+		only(ev("m", At(5, 9, 0, 0), spark, 89, lineage.Running, 0, "team-sales", false), 86),
+		only(ev("n", At(5, 10, 0, 0), spark, 89, lineage.Running, 0, "team-sales", false), 87),
 	})
 
 	sn := snap(t, s)
@@ -258,6 +278,10 @@ func anOlderEventArrivingLaterOverwritesNothing(t *testing.T, s store.Store) {
 	equal(t, "runs", sn.Runs[Spark.String()], []store.Run{
 		{ID: RunID(92), Job: Spark, Parent: parentID(92), Start: ptr(At(5, 10, 30, 0)), NominalStart: ptr(At(5, 10, 30, 0))},
 		{ID: RunID(90), Job: Spark, Parent: parentID(94), Start: ptr(At(5, 9, 0, 0)), NominalStart: ptr(At(5, 10, 15, 0))},
+		{ID: RunID(96), Job: Spark, Parent: parentID(97)},
+		{ID: RunID(95), Job: Spark, NominalStart: ptr(At(5, 10, 0, 0))},
+		{ID: RunID(89), Job: Spark, Parent: parentID(87)},
+		{ID: RunID(88), Job: Spark, NominalStart: ptr(At(5, 10, 0, 0))},
 	})
 }
 
