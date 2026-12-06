@@ -119,7 +119,7 @@ func (c Config) validate() error {
 		switch {
 		case err != nil || u.Host == "":
 			add("%s: issuer %q is not a URL", at, s.Issuer)
-		case u.Scheme != "https" && !loopback(u.Hostname()):
+		case !Secure(u):
 			add("%s: issuer %q must use https", at, s.Issuer)
 		}
 		if seen[s.Issuer] {
@@ -134,6 +134,15 @@ func (c Config) validate() error {
 		}
 		if s.Kind == "workload" && s.GroupsClaim != "" {
 			add("%s: groupsClaim applies to people only", at)
+		}
+		if s.JWKSURL != "" {
+			u, err := url.Parse(s.JWKSURL)
+			switch {
+			case err != nil || u.Host == "":
+				add("%s: jwksURL %q is not a URL", at, s.JWKSURL)
+			case !Secure(u):
+				add("%s: jwksURL %q must use https", at, s.JWKSURL)
+			}
 		}
 		if s.JWKSURL != "" && s.JWKSFile != "" {
 			add("%s: give jwksURL or jwksFile, not both", at)
@@ -166,9 +175,15 @@ func (c Config) validate() error {
 	return errors.Join(errs...)
 }
 
-func loopback(host string) bool {
+// Secure reports whether keys may be fetched from u: over https, or over
+// http to this machine.
+func Secure(u *url.URL) bool {
+	if u.Scheme == "https" {
+		return true
+	}
+	host := u.Hostname()
 	ip := net.ParseIP(host)
-	return host == "localhost" || (ip != nil && ip.IsLoopback())
+	return u.Scheme == "http" && (host == "localhost" || (ip != nil && ip.IsLoopback()))
 }
 
 // DatabaseURL returns the Postgres URL from the environment.

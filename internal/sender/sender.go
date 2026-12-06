@@ -70,7 +70,7 @@ type Verifier struct {
 func New(cfgs []config.Sender) (*Verifier, error) {
 	v := &Verifier{issuers: map[string]*issuer{}}
 	for _, c := range cfgs {
-		client := &http.Client{Timeout: 5 * time.Second}
+		client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: secureRedirects}
 		if c.CAFile != "" {
 			pem, err := os.ReadFile(c.CAFile)
 			if err != nil {
