@@ -3,8 +3,12 @@
 saravus shows the journey of data through a lakehouse, live, from a
 dashboard or a table back to its sources. Each hop on that journey shows
 its current state and the evidence behind it. This document describes
-what exists today: one Go binary that serves a journey API and a web
-interface over scripted journeys.
+what exists today: one Go binary beside one Postgres database. The
+binary has three serving commands: `intake` receives OpenLineage events
+and records them, `web` serves the journey API and the interface over
+what was recorded, and `demo` serves the same interface over scripted
+journeys with no database. A fourth command, `replay`, sends events from
+files to intake.
 
 The decisions behind these parts are in [docs/adr](adr/README.md).
 
@@ -16,11 +20,51 @@ builds the interface first, then the binary into `bin/`. A binary built
 without the interface answers every page with status 503 and a message
 saying how to build it.
 
-It has two commands today:
+Its commands, the first two of which are the roles
+[ADR-0001](adr/0001-one-go-binary.md) describes:
 
-- `saravus version` prints the version, commit and build date.
+- `saravus intake` receives OpenLineage events and records them in
+  Postgres.
+- `saravus web` serves the interface and the journey API over the
+  journeys recorded in Postgres.
 - `saravus demo` serves the interface and the API over scripted journeys,
   with no cluster and no database.
+- `saravus replay` sends OpenLineage events from files, or standard
+  input, to intake.
+- `saravus version` prints the version, commit and build date.
+
+`intake` and `web` read the database URL from `SARAVUS_DATABASE_URL` and
+bring the schema up to date at start. `web` shows every team's names to
+whoever can reach it, so it listens on loopback by default, like the
+other serving commands. Each serving command answers `GET /healthz` with
+`ok` while the process runs, and `GET /readyz` with `ok`, or for
+`intake` and `web` with 503 while the store cannot be reached.
+
+`saravus intake` takes these flags:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--config` | none, required | the configuration file |
+| `--addr` | `127.0.0.1:8081` | address to listen on |
+
+`saravus web` takes these flags:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--addr` | `127.0.0.1:8080` | address to listen on |
+| `--refresh` | `15s` | how often open views are refreshed when no event arrives |
+| `--alive-every` | `10s` | how often a live stream says it is still there |
+
+`saravus replay` takes these flags, and the files to send as arguments:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--target` | none, required | intake's base URL |
+| `--token-file` | none, required | a file holding the sender's token, read again before each event |
+
+`replay` reads `.json` files as one event each and `.ndjson` files as
+one event per line, `-` as standard input, sends them one at a time, and
+stops at the first event intake refuses.
 
 `saravus demo` takes these flags:
 
@@ -31,14 +75,11 @@ It has two commands today:
 | `--advance` | `true` | move along the timeline, looping |
 | `--advance-every` | `4` | refreshes per timeline step |
 | `--refresh` | `15s` | how often open views are refreshed |
+| `--alive-every` | `10s` | how often a live stream says it is still there |
 
 The demo holds four scenarios: an incident that fails and recovers on the
 timeline, a large journey with long names, a degraded journey with
 missing evidence and a dated known failure, and a table with no lineage.
-
-[ADR-0001](adr/0001-one-go-binary.md) gives the binary two roles chosen
-by subcommand, `intake` and `web`. Neither exists yet; they arrive with
-the OpenLineage intake and the store.
 
 The licences of the packages bundled into the interface's scripts are served
 at `/licenses.md`, a file Vite writes during the build. `NOTICE` reproduces
@@ -48,11 +89,145 @@ notice-check` fails when it no longer matches the module graph. The fonts'
 licence text is not in the binary yet, and joins it with the release
 packaging.
 
+## Intake
+
+`saravus intake` takes one OpenLineage event per request at `POST
+/api/v1/lineage`, the path OpenLineage's HTTP transport uses by default
+([ADR-0004](adr/0004-openlineage-intake.md)). For each request it checks,
+in order:
+
+1. the body is declared as `application/json`;
+2. a bearer token is present and valid (see "Senders and ownership");
+3. the sender is under its rate;
+4. the body arrives within 30 seconds and within the size limit;
+5. the body passes the specification's JSON schema, from spec 2-0-2,
+   embedded and compiled at start with formats asserted;
+6. the sender may send for the event's job.
+
+`internal/lineage` declares the event envelope itself, field for field
+from the schema, and decodes facets with the OpenLineage Go client's
+`pkg/facets` types, which import only the standard library. Each facet
+is decoded on its own: one of an unexpected shape is dropped and logged,
+and the event is kept. A test pins the envelope to the schema, and
+another fails if the binary links the client's event or transport
+packages.
+
+An event is recorded once. Its deduplication key is the run, the
+transition and the event time, or for a job or dataset event the job or
+dataset and the time; a repeat is answered as a success. Event time
+decides, not arrival: a run's outcome is its latest terminal event's,
+and every "last seen" time only grows, so an older event arriving later
+changes nothing newer, and replaying events changes nothing already
+recorded.
+
+The answers:
+
+| Status | When |
+|---|---|
+| 200 | stored, `{"status":"stored"}`, or already stored, `{"status":"duplicate"}` |
+| 400 | the schema refuses the body, or it cannot be read |
+| 401 | the token is missing or invalid |
+| 403 | the sender may not send for the job, or another team owns it |
+| 408 | the body takes longer than 30 seconds to arrive |
+| 409 | the run is already recorded under another job |
+| 413 | the body exceeds `intake.maxEventBytes` |
+| 415 | the body is not declared as JSON |
+| 429 | the sender is above its rate, with `Retry-After` |
+| 500 | the store refused the event for another reason |
+| 503 | the store or the sender's issuer cannot be reached, with `Retry-After` |
+
+Every refusal is a JSON object with an `error` message. The rate is a
+token bucket per sender (`intake.rate.perSecond` and `burst`) held in
+each process, so with two intake replicas a sender may send at up to
+twice the configured rate in all. Once an hour, and at start, intake
+removes what is past retention (see "The store").
+
+## Senders and ownership
+
+Every sender presents a bearer token from a configured issuer, for
+saravus's audience ([ADR-0006](adr/0006-senders-and-ownership.md)).
+`internal/sender` verifies it offline: the signature against the
+issuer's published keys, RS256 or ES256 only, then the issuer, the
+audience and the times. Keys are fetched once and again only when a
+token names a key not yet known, at most every 30 seconds whether the
+fetch succeeds or fails, or read from a file. When an issuer's keys
+cannot be fetched, intake answers 503 rather than 401, so the sender
+retries instead of dropping the event.
+
+A sender is a workload or a person, by its issuer's `kind`, and
+`internal/owner` gives each event a team:
+
+- A workload's token is a Kubernetes ServiceAccount token. Its jobs
+  belong to the team its namespace names through the `workloads`
+  patterns, whatever the event's own job namespace says.
+- A person's job belongs to the team its job namespace names through the
+  `personJobs` patterns, and only if one of the person's groups names the
+  same team through the `people` patterns; otherwise the event is
+  refused.
+- A dataset belongs to the team its `namespace/name` names through the
+  `datasets` patterns. One no pattern names is `unowned`.
+
+A job's team is fixed by its first event. An event for that job from
+another team is refused with 403 and changes nothing, so every edge is a
+claim made by the job's own team.
+
+## Configuration
+
+`intake` reads one YAML file, given with `--config`, once at start
+([ADR-0007](adr/0007-configuration.md)). Unknown keys are refused and
+every error is listed at once. It holds the `senders` (issuer, audience,
+kind, and where to find the keys), the `ownership` patterns and the
+`intake` limits. The database URL is read only from
+`SARAVUS_DATABASE_URL`, so the file can sit in a ConfigMap and the URL in
+a Secret; `web` needs only the URL.
+
+Ownership patterns are regular expressions. A workload's namespace, a
+person's group and a person's job namespace must match a pattern whole; a
+dataset's `namespace/name` matches wherever the pattern finds it, so a
+dataset pattern starts with `^`. The first pattern that matches names the
+team, with `$1` and so on taken from it. An issuer must use https, except
+on a loopback address.
+[docs/saravus.example.yaml](saravus.example.yaml) documents every key,
+and a test loads it.
+
+## The store
+
+`internal/store` defines one `Store` interface with two implementations:
+Postgres (`internal/store/postgres`, pgx over a connection pool) and
+memory (`internal/store/memory`, for tests). One contract suite,
+`internal/store/storetest`, runs against both
+([ADR-0005](adr/0005-the-store.md)).
+
+Postgres holds five tables: `datasets`, `jobs`, `edges` (a job reads or
+writes a dataset), `runs` and `events` (the raw events, with sender and
+team, keyed by the deduplication key). Each event is applied in one
+transaction that inserts its key first, so a repeat, even one sent
+concurrently, changes nothing. Listings order text with `COLLATE "C"`,
+so the order does not depend on the database's locale.
+
+Retention: raw events are kept 14 days, for debugging; runs, and edges
+and nodes not seen again, are kept a year.
+
+Each transaction ends with `pg_notify` on the `saravus_changes` channel.
+`web` holds one connection on `LISTEN` and refreshes open journeys when
+told, and every `--refresh` otherwise.
+
+The migrator is saravus's own: numbered SQL files embedded in the
+binary, applied forward only, each in its own transaction, all under one
+session-level `pg_advisory_lock`, so replicas starting together migrate
+once. A database at a migration newer than the binary knows is refused.
+Errors that mean the database cannot be reached become one "unavailable"
+error, which intake and the journey API answer with 503.
+
 ## The journey API
+
+`web` and `demo` serve the same API and interface; only the source of
+the journeys differs.
 
 | Route | Answer |
 |---|---|
 | `GET /healthz` | `ok` as plain text |
+| `GET /readyz` | `ok`, or 503 while the store cannot be reached |
 | `GET /api/v1/journeys` | the home view: dashboards and end tables, worst first |
 | `GET /api/v1/journeys/{id}` | one journey as JSON |
 | `GET /api/v1/journeys/{id}/live` | the same journey as Server-Sent Events |
@@ -92,6 +267,14 @@ browser gives up because the connect was refused, the client falls back
 to a plain request at once, then after 3 seconds, doubling up to 30
 seconds, until a `journey` event resets the count.
 
+The stream also sends a named `alive` event every `--alive-every` (10
+seconds by default), carrying the time and the interval in whole seconds:
+`{"at":"...","everySeconds":10}` ([ADR-0008](adr/0008-a-quiet-stream-and-an-absent-store.md)).
+The client treats a stream that sends nothing for two and a half
+intervals as stopped, and assumes 10 seconds before the first `alive`
+event. A stream that stopped reads "reconnecting" and is replaced by a
+plain request, as a refused one is.
+
 ### The contract
 
 The types in `internal/journey` are the wire format. Golden files in
@@ -105,9 +288,20 @@ A change to the document fails on one side of the wire until both agree.
 
 The server reads journeys through the `Source` interface in
 `internal/server`: `Journey`, `Summaries`, `History` and `Subscribe`, the
-last of which tells a stream when to refresh. `internal/demo` is the only
-implementation today. The server validates what a source returns before
-answering, so an invalid journey answers 500 and is logged.
+last of which tells a stream when to refresh. `internal/demo` implements
+it for `demo` and `internal/storesrc` for `web`. The server validates
+what a source returns before answering, so an invalid journey answers 500
+and is logged.
+
+`storesrc` draws the recorded jobs, datasets and edges. It computes no
+health yet: every hop is `unknown`, its figure reads "not assessed", and
+what was recorded about it is shown as dated evidence from
+`openlineage`: for a job its latest run and how it ended, with the
+recent runs in the unfolded card; for a dataset the job that last read
+or wrote it. A hop's identifier is `j-` for a job or `d-` for a
+dataset, followed by the first 12 hexadecimal digits of the SHA-256 of
+its namespace and name, so it stays the same across restarts and fits in
+a URL. When the store cannot be reached, every route answers 503.
 
 ## The interface
 
@@ -218,7 +412,13 @@ the last journey viewed in the tab.
   lineage has been reported.
 - **Connection lost:** the journey stays on screen with a banner over the
   canvas, moving no card, giving its observation time, and the live indicator
-  reads "reconnecting" until the next event.
+  reads "reconnecting" until the next event. A stream that falls silent
+  reads the same.
+- **Store unreachable:** the journey stays on screen with a banner saying
+  the store cannot be reached and when the journey was observed, and the
+  page asks again on the same schedule as a refused stream. The live
+  indicator reads "store unavailable" meanwhile. A page with no journey yet
+  says the store cannot be reached.
 - **Failed:** the page gives the message. A layout that fails, or a layout
   worker that does not load, says so in a banner over the canvas.
 - **Missing evidence:** the hop is grey and `unknown`, with the reason in
@@ -228,9 +428,27 @@ the last journey viewed in the tab.
 
 - **Go.** `internal/journey` tests the walk and validation, and pins the
   wire description. `internal/demo` pins the scenarios' JSON in golden
-  files. `internal/server` tests the routes, the stream and its failure
-  event, the headers, and serving the interface. `internal/cli` tests the
-  commands. `go test -race` runs them all.
+  files. `internal/server` tests the routes, the stream, its `alive` and
+  failure events, the headers, and serving the interface. `internal/cli`
+  tests the commands. `go test -race` runs them all.
+- **Intake and the store.** `internal/lineage` pins the envelope to the
+  schema and fails if the binary links the OpenLineage client's event or
+  transport packages. `internal/sender/sendertest` runs an OIDC issuer in
+  process, with discovery, keys and tokens signed with them, so token
+  verification is tested without a network. The contract suite in
+  `internal/store/storetest` runs against the memory store in every test
+  run and against Postgres under the `postgres` build tag. The events in
+  `internal/fixtures/synthetic` were written by hand from the 2-0-2
+  specification; each one, and each of its facets, names that directory
+  as its producer, and a test keeps them so, so they cannot be mistaken
+  for events an engine recorded.
+- **Postgres.** `make test-postgres` starts Postgres in a container pinned
+  by digest, runs the tests tagged `postgres` and removes it; Docker is
+  needed. Beside the contract suite, these test the migrator (twice, under
+  the lock, concurrently, a newer or renamed migration, a failed one
+  leaving nothing), `intake` and `web` as commands against a real
+  database, and replaying the synthetic events twice through intake,
+  which must change nothing the second time. `make check` includes it.
 - **Interface.** Vitest and Testing Library, in jsdom, test the decoder
   against the Go side's golden files, the tokens' values, the silhouettes'
   geometry, the cards and their cues, the layout and anchoring, the live
@@ -241,7 +459,9 @@ the last journey viewed in the tab.
   tab, the keyboard's reach and its focus mark, selecting text in a card,
   the return from full history, the degraded states, a stopped and a refused
   server, a layout worker that does not load, the large journey, ripples and
-  the live dot, and the motion button with data still updating. Screenshots of the incident, folded and unfolded in both
+  the live dot, the motion button with data still updating, a stream that
+  falls silent and recovers, and a store that cannot be reached. Screenshots
+  of the incident, folded and unfolded in both
   themes with reduced motion, must match the approved images exactly,
   with only the live indicator masked.
 
@@ -256,30 +476,37 @@ Four workflows are in `.github/workflows`: `ci.yml`, `codeql.yml`,
 `docs.yml` and `scorecard.yml`, with Dependabot configured beside them.
 `ci.yml` and `docs.yml` together run the same gates as `make check`, split
 into jobs; `ci.yml` adds a vulnerability scan and the Playwright suite in
-the pinned image, where that job also builds the binary.
+the pinned image, where that job also builds the binary. Its `postgres`
+job runs the tests tagged `postgres` against a service container of the
+same image, by digest, as `make test-postgres`.
 
 ## Measured sizes
 
-From one build on 2026-11-05, with Go 1.27.3 and Node 26.12.1 on Linux
+From one build on 2026-12-06, with Go 1.27.4 and Node 26.12.1 on Linux
 x86_64, the binary built by:
 
     CGO_ENABLED=0 go build -trimpath -ldflags '-s -w -X ...'
 
 | What | Bytes |
 |---|---:|
-| `bin/saravus` | 9 818 272 |
-| The built interface, `web/dist/app` | 2 201 500 |
-| Of which `assets/` | 2 166 019 |
+| `bin/saravus` | 15 892 640 |
+| The built interface, `web/dist/app` | 2 202 767 |
+| Of which `assets/` | 2 167 286 |
 | ELK worker script | 1 631 868 |
-| Application JavaScript | 449 128 |
-| Stylesheet | 33 275 |
+| Application JavaScript | 450 364 |
+| Stylesheet | 33 306 |
 | Atkinson Hyperlegible Next, latin, woff2 | 33 996 |
 | Atkinson Hyperlegible Mono, latin, woff2 | 17 752 |
-| Both JavaScript files, each `gzip -9` | 613 701 |
+| Both JavaScript files, each `gzip -9` | 614 010 |
 
 The server does not compress its answers, so a browser fetching directly
 from the binary receives the uncompressed sizes. The gzip figure shows what
 a compressing proxy in front of it would send.
+
+Most of the binary's size beyond the demo's comes from the Postgres
+driver, pgx, and the `golang.org/x/text` it draws in; the JSON schema
+validator, the YAML parser and the JOSE library that verifies tokens
+follow.
 
 The same build's layout time, for the large demo journey at depth 10 (26
 hops, 29 edges) in headless Chromium 156, timed from the message to the ELK
@@ -287,8 +514,8 @@ worker to its answer on one machine:
 
 | Layout | Three runs, milliseconds |
 |---|---:|
-| First after loading the page, in a new worker | 125, 129, 135 |
-| After unfolding one card, in the same worker | 28, 27, 30 |
+| First after loading the page, in a new worker | 128, 131, 137 |
+| After unfolding one card, in the same worker | 28, 28, 29 |
 
 These times come from a single machine, so they give a sense of scale rather
 than a limit. The largest journey timed so far has 26 hops.

@@ -12,7 +12,10 @@
 ## Layout
 
 - `cmd/saravus`: the binary.
-- `internal/`: the Go packages, one concern each.
+- `internal/`: the Go packages, one concern each. Among them,
+  `internal/lineage` parses OpenLineage events, `internal/store` records
+  them, `internal/intake` receives them, and `internal/fixtures` holds
+  synthetic events written from the specification.
 - `web/`: the interface (React, TypeScript, Vite), embedded into the
   binary by `web/embed.go`.
 - `docs/adr/`: decision records; `docs/architecture.md`: how the parts
@@ -23,6 +26,9 @@
 - `make check` runs every gate: formatting, vet, lint, tidiness, the
   attribution file, Go tests, the interface's lint, type check, tests
   and build, and the Markdown lint.
+- `make check` also runs `make test-postgres`, which starts Postgres in
+  a container pinned by digest, runs the tests tagged `postgres`, and
+  removes it. Docker is needed.
 - `make build` builds the interface, then the binary into `bin/`.
 - `make e2e-web` runs the Playwright suite in its pinned container
   image, which is also what CI runs, so screenshots match.
