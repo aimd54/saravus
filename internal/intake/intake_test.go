@@ -356,6 +356,15 @@ func TestARunUnderAnotherJobIsAConflict(t *testing.T) {
 	}
 }
 
+func TestTheBodyTimeoutIsThirtySecondsUnlessSet(t *testing.T) {
+	if got := intake.WithDefaults(intake.Options{}).BodyTimeout; got != 30*time.Second {
+		t.Errorf("default %v, want 30s", got)
+	}
+	if got := intake.WithDefaults(intake.Options{BodyTimeout: time.Second}).BodyTimeout; got != time.Second {
+		t.Errorf("set to 1s, got %v", got)
+	}
+}
+
 func TestASlowBodyIsCutOff(t *testing.T) {
 	r := newRig(t, func(o *intake.Options) { o.BodyTimeout = 200 * time.Millisecond })
 	conn, err := net.Dial("tcp", strings.TrimPrefix(r.url, "http://"))
