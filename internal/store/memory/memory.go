@@ -62,15 +62,15 @@ func usp(t *time.Time) *time.Time {
 func (s *Store) Record(_ context.Context, r store.Record) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.events[r.Key]; ok {
-		return false, nil
-	}
-	t := us(r.Time)
 	if r.Job != nil {
 		if j, ok := s.jobs[r.Job.Ref]; ok && j.Team != r.Team {
 			return false, store.ErrClaimed
 		}
 	}
+	if _, ok := s.events[r.Key]; ok {
+		return false, nil
+	}
+	t := us(r.Time)
 	if r.Run != nil {
 		if run, ok := s.runs[r.Run.ID]; ok && (r.Job == nil || run.Job != r.Job.Ref) {
 			return false, store.ErrRunMoved

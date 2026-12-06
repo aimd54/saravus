@@ -114,7 +114,8 @@ packages.
 
 An event is recorded once. Its deduplication key is the run, the
 transition and the event time, or for a job or dataset event the job or
-dataset and the time; a repeat is answered as a success. Event time
+dataset and the time; a repeat is answered as a success, unless another
+team owns its job. Event time
 decides, not arrival: a run's outcome is its latest terminal event's,
 and every "last seen" time only grows, so an older event arriving later
 changes nothing newer, and replaying events changes nothing already
