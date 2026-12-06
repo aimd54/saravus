@@ -171,7 +171,8 @@ type Pruned struct {
 // Store is where lineage is recorded.
 type Store interface {
 	// Record applies one accepted event. It reports false, changing
-	// nothing, for an event whose Key is already recorded.
+	// nothing, for an event whose Key is already recorded, and
+	// ErrClaimed first for an event whose job another team owns.
 	Record(ctx context.Context, r Record) (bool, error)
 	// Graph returns every dataset, job and edge, each list ordered by
 	// FirstSeen, then namespace, then name.

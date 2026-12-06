@@ -294,6 +294,13 @@ func aClaimedJobRefusesAnotherTeam(t *testing.T, s store.Store) {
 	if _, err := s.Record(ctx, r); !errors.Is(err, store.ErrClaimed) {
 		t.Fatalf("err %v, want ErrClaimed", err)
 	}
+	// A recorded event sent again by another team is refused, not
+	// answered as a duplicate.
+	dup := Sales()[0]
+	dup.Team = "team-elsewhere"
+	if _, err := s.Record(ctx, dup); !errors.Is(err, store.ErrClaimed) {
+		t.Fatalf("a duplicate from another team: err %v, want ErrClaimed", err)
+	}
 	equal(t, "after a refused claim", snap(t, s), before)
 }
 

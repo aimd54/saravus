@@ -167,6 +167,24 @@ func (s *Store) Record(ctx context.Context, r store.Record) (bool, error) {
 	return ok, classify(err)
 }
 
+// claimed reports ErrClaimed when r's job belongs to another team.
+func (s *Store) claimed(ctx context.Context, tx pgx.Tx, r store.Record) error {
+	if r.Job == nil {
+		return nil
+	}
+	var team string
+	err := tx.QueryRow(ctx, `SELECT team FROM jobs WHERE namespace = $1 AND name = $2`, r.Job.Namespace, r.Job.Name).Scan(&team)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return nil
+	case err != nil:
+		return err
+	case team != r.Team:
+		return store.ErrClaimed
+	}
+	return nil
+}
+
 func (s *Store) record(ctx context.Context, r store.Record) (bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -179,7 +197,7 @@ VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (key) DO NOTHING`, r.Key, r.Received
 		return false, err
 	}
 	if tag.RowsAffected() == 0 {
-		return false, nil
+		return false, s.claimed(ctx, tx, r)
 	}
 	for _, d := range r.Datasets {
 		if _, err := tx.Exec(ctx, `INSERT INTO datasets (namespace, name, team, topic, first_seen, last_seen)
