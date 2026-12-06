@@ -56,18 +56,23 @@ type handler struct {
 
 // New returns intake's routes.
 func New(o Options) http.Handler {
-	if o.Now == nil {
-		o.Now = time.Now
-	}
-	if o.BodyTimeout == 0 {
-		o.BodyTimeout = 30 * time.Second
-	}
+	o = o.withDefaults()
 	h := &handler{o: o, limits: newLimits(o.Rate, o.Burst)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/lineage", h.lineage)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { text(w, http.StatusOK, "ok") })
 	mux.HandleFunc("GET /readyz", h.ready)
 	return mux
+}
+
+func (o Options) withDefaults() Options {
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	if o.BodyTimeout == 0 {
+		o.BodyTimeout = 30 * time.Second
+	}
+	return o
 }
 
 const retryAfter = "5"
