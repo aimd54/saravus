@@ -63,8 +63,9 @@ other serving commands. Each serving command answers `GET /healthz` with
 | `--token-file` | none, required | a file holding the sender's token, read again before each event |
 
 `replay` reads `.json` files as one event each and `.ndjson` files as
-one event per line, `-` as standard input, sends them one at a time, and
-stops at the first event intake refuses.
+one event per line, `-` as standard input, and sends them one at a time,
+each request waiting at most a minute. It stops at the first event intake
+refuses or answers with neither `stored` nor `duplicate`.
 
 `saravus demo` takes these flags:
 
