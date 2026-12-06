@@ -227,6 +227,31 @@ func TestReplayWaitsWhenAskedTo(t *testing.T) {
 	}
 }
 
+func TestReplayRefusesAnAnswerThatIsNotStored(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`<html>a proxy's page</html>`))
+	}))
+	defer srv.Close()
+	tok := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(tok, []byte("t"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := replay.Run(ctx, replay.Options{Target: srv.URL, TokenFile: tok}, []replay.Input{{Name: "a.json", R: strings.NewReader("{}")}})
+	if err == nil || !strings.Contains(err.Error(), "a.json:1: 200 with no stored or duplicate status") || res.Stored != 0 {
+		t.Fatalf("%+v, %v", res, err)
+	}
+}
+
+func TestReplaysClientHasATimeout(t *testing.T) {
+	if got := replay.WithDefaults(replay.Options{}).Client.Timeout; got != time.Minute {
+		t.Errorf("timeout %v, want 1m", got)
+	}
+	own := &http.Client{}
+	if got := replay.WithDefaults(replay.Options{Client: own}).Client; got != own {
+		t.Error("a given client is replaced")
+	}
+}
+
 func TestReplayGivesUp(t *testing.T) {
 	var n atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

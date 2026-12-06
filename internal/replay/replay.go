@@ -43,15 +43,7 @@ type Result struct{ Sent, Stored, Duplicates int }
 // Run sends every event of every input in order, and stops at the first
 // event intake refuses.
 func Run(ctx context.Context, o Options, inputs []Input) (Result, error) {
-	if o.Client == nil {
-		o.Client = http.DefaultClient
-	}
-	if o.MaxWait == 0 {
-		o.MaxWait = 30 * time.Second
-	}
-	if o.Attempts == 0 {
-		o.Attempts = 5
-	}
+	o = o.withDefaults()
 	var res Result
 	for _, in := range inputs {
 		events, err := read(in)
@@ -95,6 +87,19 @@ func read(in Input) ([]event, error) {
 	return out, sc.Err()
 }
 
+func (o Options) withDefaults() Options {
+	if o.Client == nil {
+		o.Client = &http.Client{Timeout: time.Minute}
+	}
+	if o.MaxWait == 0 {
+		o.MaxWait = 30 * time.Second
+	}
+	if o.Attempts == 0 {
+		o.Attempts = 5
+	}
+	return o
+}
+
 // send posts one event, waiting out 429 and 503 as intake asks. It
 // reports whether intake had already recorded the event.
 func (o Options) send(ctx context.Context, body []byte) (bool, error) {
@@ -125,8 +130,12 @@ func (o Options) send(ctx context.Context, body []byte) (bool, error) {
 		}
 		_ = json.Unmarshal(b, &answer)
 		switch {
+		case res.StatusCode == http.StatusOK && answer.Status == "stored":
+			return false, nil
+		case res.StatusCode == http.StatusOK && answer.Status == "duplicate":
+			return true, nil
 		case res.StatusCode == http.StatusOK:
-			return answer.Status == "duplicate", nil
+			return false, fmt.Errorf("200 with no stored or duplicate status: %s", strings.TrimSpace(string(b)))
 		case (res.StatusCode == http.StatusTooManyRequests || res.StatusCode == http.StatusServiceUnavailable) && attempt < o.Attempts:
 			wait := time.Second
 			if s, err := strconv.Atoi(res.Header.Get("Retry-After")); err == nil && s >= 0 {
