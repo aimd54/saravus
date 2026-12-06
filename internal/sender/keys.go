@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
+
+	"github.com/aimd54/saravus/internal/config"
 )
 
 var algs = []jose.SignatureAlgorithm{jose.RS256, jose.ES256}
@@ -113,10 +115,24 @@ func (k *keySet) fetch(ctx context.Context) error {
 	return nil
 }
 
+// secureRedirects refuses a redirect to a URL keys may not come from.
+func secureRedirects(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if !config.Secure(req.URL) {
+		return fmt.Errorf("%s: keys must be fetched over https", req.URL)
+	}
+	return nil
+}
+
 func (k *keySet) get(ctx context.Context, url string, v any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
+	}
+	if !config.Secure(req.URL) {
+		return fmt.Errorf("%s: keys must be fetched over https", url)
 	}
 	res, err := k.client.Do(req)
 	if err != nil {

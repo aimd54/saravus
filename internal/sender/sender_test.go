@@ -154,6 +154,23 @@ func TestACancelledRequestDoesNotCountAsAFailedFetch(t *testing.T) {
 	}
 }
 
+func TestKeysAreNotFetchedOverPlainHTTP(t *testing.T) {
+	for name, move := range map[string]func(*sendertest.Issuer){
+		"discovered": func(i *sendertest.Issuer) { i.DiscoverKeysAt("http://keys.internal/keys") },
+		"redirected": func(i *sendertest.Issuer) { i.RedirectKeys("http://keys.internal/keys") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			i := sendertest.NewIssuer(t)
+			move(i)
+			v := verifier(t, workload(i))
+			_, err := v.Verify(ctx, i.Workload(t, "team-sales", "saravus"))
+			if !errors.Is(err, sender.ErrKeys) || !strings.Contains(err.Error(), "keys must be fetched over https") {
+				t.Fatalf("err %v, want ErrKeys refusing plain http", err)
+			}
+		})
+	}
+}
+
 func TestARotatedKeyIsFetched(t *testing.T) {
 	i := sendertest.NewIssuer(t)
 	v := verifier(t, workload(i))

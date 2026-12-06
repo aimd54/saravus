@@ -29,6 +29,9 @@ type Issuer struct {
 	n    int
 	down bool
 	hits int
+
+	jwksURI  string // named by discovery in place of URL/keys
+	redirect string // where URL/keys redirects
 }
 
 // NewIssuer starts an issuer, stopped when the test ends.
@@ -41,10 +44,23 @@ func NewIssuer(t *testing.T) *Issuer {
 		if i.isDown(w) {
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]string{"issuer": i.URL, "jwks_uri": i.URL + "/keys"})
+		i.mu.Lock()
+		jwks := i.jwksURI
+		i.mu.Unlock()
+		if jwks == "" {
+			jwks = i.URL + "/keys"
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"issuer": i.URL, "jwks_uri": jwks})
 	})
-	mux.HandleFunc("GET /keys", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /keys", func(w http.ResponseWriter, r *http.Request) {
 		if i.isDown(w) {
+			return
+		}
+		i.mu.Lock()
+		to := i.redirect
+		i.mu.Unlock()
+		if to != "" {
+			http.Redirect(w, r, to, http.StatusFound)
 			return
 		}
 		_, _ = w.Write(i.JWKS())
@@ -70,6 +86,12 @@ func (i *Issuer) Hits() int { i.mu.Lock(); defer i.mu.Unlock(); return i.hits }
 
 // Down makes discovery and keys answer 503, or answer again.
 func (i *Issuer) Down(down bool) { i.mu.Lock(); i.down = down; i.mu.Unlock() }
+
+// DiscoverKeysAt makes discovery name uri as the key set's address.
+func (i *Issuer) DiscoverKeysAt(uri string) { i.mu.Lock(); i.jwksURI = uri; i.mu.Unlock() }
+
+// RedirectKeys makes the key set's address redirect to to.
+func (i *Issuer) RedirectKeys(to string) { i.mu.Lock(); i.redirect = to; i.mu.Unlock() }
 
 // Rotate replaces the signing key with a new one under a new key ID.
 func (i *Issuer) Rotate() {

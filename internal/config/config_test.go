@@ -4,6 +4,7 @@
 package config_test
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 
@@ -41,6 +42,8 @@ func TestRefused(t *testing.T) {
 		{"senderz: []\n", "field senderz not found"},
 		{"senders:\n  - {issuer: http://sso.internal, audience: a, kind: person}\n", "https"},
 		{"senders:\n  - {issuer: https://a.internal, kind: person}\n", "audience"},
+		{"senders:\n  - {issuer: https://a.internal, audience: a, kind: workload, jwksURL: http://keys.internal/k}\n", "jwksURL \"http://keys.internal/k\" must use https"},
+		{"senders:\n  - {issuer: https://a.internal, audience: a, kind: workload, jwksURL: keys.internal/k}\n", "not a URL"},
 		{"senders:\n  - {issuer: https://a.internal, audience: a, kind: robot}\n", `kind "robot"`},
 		{"senders:\n  - {issuer: https://a.internal, audience: a, kind: workload, groupsClaim: g}\n", "groupsClaim"},
 		{"senders:\n  - {issuer: https://a.internal, audience: a, kind: workload, jwksURL: https://a.internal/k, jwksFile: /k}\n", "both"},
@@ -70,8 +73,37 @@ func TestEveryErrorIsListed(t *testing.T) {
 }
 
 func TestLoopbackIssuersMayUseHTTP(t *testing.T) {
-	if _, err := config.Parse([]byte("senders:\n  - {issuer: http://127.0.0.1:9999, audience: a, kind: workload}\n")); err != nil {
+	if _, err := config.Parse([]byte("senders:\n  - {issuer: http://127.0.0.1:9999, audience: a, kind: workload, jwksURL: http://localhost:9999/k}\n")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSecure(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"https://keys.internal/k":          true,
+		"HTTPS://keys.internal/k":          true,
+		"http://localhost:9999/k":          true,
+		"http://127.0.0.1/k":               true,
+		"http://[::1]/k":                   true,
+		"http://evil.internal@localhost/k": true,
+		"http://keys.internal/k":           false,
+		"HTTP://keys.internal/k":           false,
+		"http://127.0.0.1.nip.io/k":        false,
+		"http://localhost.evil.internal/k": false,
+		"http://localhost@evil.internal/k": false,
+		"http://localhost./k":              false,
+		"http://0.0.0.0/k":                 false,
+		"ws://localhost/k":                 false,
+		"//localhost/k":                    false,
+		"localhost/k":                      false,
+	} {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := config.Secure(u); got != want {
+			t.Errorf("%s: Secure %v, want %v", raw, got, want)
+		}
 	}
 }
 

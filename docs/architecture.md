@@ -185,8 +185,9 @@ Ownership patterns are regular expressions. A workload's namespace, a
 person's group and a person's job namespace must match a pattern whole; a
 dataset's `namespace/name` matches wherever the pattern finds it, so a
 dataset pattern starts with `^`. The first pattern that matches names the
-team, with `$1` and so on taken from it. An issuer must use https, except
-on a loopback address.
+team, with `$1` and so on taken from it. An issuer and its keys must use
+https, except on a loopback address: a `jwksURL`, the key set's address
+from discovery and every redirect while fetching the keys.
 [docs/saravus.example.yaml](saravus.example.yaml) documents every key,
 and a test loads it.
 
