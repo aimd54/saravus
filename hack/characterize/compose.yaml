@@ -89,3 +89,43 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+
+  jobmanager:
+    build: &flink-build
+      context: images/flink
+      additional_contexts:
+        jars: .run/jars/flink
+      args:
+        FLINK_IMAGE: ${FLINK_IMAGE}
+    hostname: jobmanager
+    command: jobmanager
+    # The SQL client submits detached: it sends a job's START, and the
+    # JobManager sends the rest only with detached job tracking on.
+    environment:
+      FLINK_PROPERTIES: &flink-properties |
+        jobmanager.rpc.address: jobmanager
+        taskmanager.numberOfTaskSlots: 2
+        execution.checkpointing.interval: 5s
+        restart-strategy.type: none
+        execution.job-status-changed-listeners: io.openlineage.flink.listener.OpenLineageJobStatusChangedListenerFactory
+        openlineage.job.namespace: team-ingest
+        openlineage.flink.enableDetachedJobTracking: true
+        openlineage.transport.type: composite
+        openlineage.transport.transports.http.type: http
+        openlineage.transport.transports.http.url: http://recorder:5000
+        openlineage.transport.transports.http.endpoint: /flink/api/v1/lineage
+        openlineage.transport.transports.console.type: console
+      # The catalog's properties name s3g; a client built without them
+      # meets a closed port and not Amazon's S3.
+      AWS_ENDPOINT_URL: http://127.0.0.1:1
+    volumes:
+      - ./flink:/harness/flink:ro
+    depends_on: [recorder, polaris, kafka]
+  taskmanager:
+    build: *flink-build
+    hostname: taskmanager
+    command: taskmanager
+    environment:
+      FLINK_PROPERTIES: *flink-properties
+      AWS_ENDPOINT_URL: http://127.0.0.1:1
+    depends_on: [jobmanager]

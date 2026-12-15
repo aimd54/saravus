@@ -73,3 +73,18 @@ at_least_rows() {
 recorded() { find "$RUN/recordings" -maxdepth 1 -name "*-$1.json" | wc -l; }
 
 at_least_recorded() { (($(recorded "$1") >= $2)); }
+
+# run_recorded ENGINE JOB TYPE: whether one run of JOB has both a START and
+# a TYPE event among the bodies ENGINE has sent.
+run_recorded() {
+  python3 -I - "$RUN/recordings" "$@" <<'PY'
+import json, pathlib, sys
+recordings, engine, job, last = sys.argv[1:]
+runs = {}
+for body in pathlib.Path(recordings).glob(f"*-{engine}.json"):
+    event = json.loads(body.read_bytes())
+    if event["job"]["name"] == job:
+        runs.setdefault(event["run"]["runId"], set()).add(event["eventType"])
+sys.exit(not any({"START", last} <= types for types in runs.values()))
+PY
+}
