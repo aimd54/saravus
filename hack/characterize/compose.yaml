@@ -129,3 +129,33 @@ services:
       FLINK_PROPERTIES: *flink-properties
       AWS_ENDPOINT_URL: http://127.0.0.1:1
     depends_on: [jobmanager]
+  airflow:
+    build:
+      context: images/airflow
+      additional_contexts:
+        jars: .run/jars/spark
+      args:
+        SPARK_IMAGE: ${SPARK_IMAGE}
+        AIRFLOW_IMAGE: ${AIRFLOW_IMAGE}
+        AIRFLOW_VERSION: ${AIRFLOW_VERSION}
+        AIRFLOW_OPENLINEAGE_PROVIDER: ${AIRFLOW_OPENLINEAGE_PROVIDER}
+        AIRFLOW_SPARK_PROVIDER: ${AIRFLOW_SPARK_PROVIDER}
+    hostname: airflow
+    command: standalone
+    environment:
+      CHAR_START: ${CHAR_START:-}
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__DAGS_FOLDER: /harness/airflow/dags
+      AIRFLOW__OPENLINEAGE__NAMESPACE: team-sales
+      AIRFLOW__OPENLINEAGE__TRANSPORT: '{"type": "http", "url": "http://recorder:5000", "endpoint": "/airflow/api/v1/lineage"}'
+      AIRFLOW__OPENLINEAGE__SPARK_INJECT_PARENT_JOB_INFO: "True"
+      AIRFLOW__OPENLINEAGE__SPARK_INJECT_TRANSPORT_INFO: "False"
+      # spark-defaults.conf names s3g; a client built without it meets a
+      # closed port and not Amazon's S3.
+      AWS_ENDPOINT_URL: http://127.0.0.1:1
+      AIRFLOW_CONN_SPARK_LOCAL: '{"conn_type": "spark", "host": "local[2]"}'
+    volumes:
+      - ./airflow/dags:/harness/airflow/dags:ro
+      - ./spark:/harness/spark:ro
+      - ./spark/spark-defaults.conf:/opt/spark/conf/spark-defaults.conf:ro
+    depends_on: [recorder, polaris]
