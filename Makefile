@@ -76,7 +76,7 @@ test-postgres: ## Run the store's tests against Postgres in a container
 	POSTGRES_IMAGE='$(POSTGRES_IMAGE)' hack/test-postgres.sh
 
 .PHONY: characterize
-characterize: ## Record what each engine sends (Docker; tens of minutes)
+characterize: ## Record what each engine sends (Docker; a few minutes)
 	hack/characterize/run.sh
 
 .PHONY: check

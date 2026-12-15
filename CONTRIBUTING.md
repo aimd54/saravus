@@ -29,6 +29,13 @@
 - `make check` also runs `make test-postgres`, which starts Postgres in
   a container pinned by digest, runs the tests tagged `postgres`, and
   removes it. Docker is needed.
+- `make characterize` records what Flink, Airflow, Spark and Trino send
+  through OpenLineage, in containers, and replaces the recordings in
+  `internal/fixtures/recorded/` and `docs/characterization.md`. It needs
+  Docker and takes a few minutes, more the first time, when it builds
+  Polaris and downloads the engines. Run it through `mise exec --` after
+  changing any pin in `hack/characterize/pins.env`, and commit the new
+  recordings with the pin: `make check` fails while the two differ.
 - `make build` builds the interface, then the binary into `bin/`.
 - `make e2e-web` runs the Playwright suite in its pinned container
   image, which is also what CI runs, so screenshots match.
