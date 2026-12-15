@@ -1,0 +1,27 @@
+{
+  "engine": "trino",
+  "method": "POST",
+  "path": "/trino/api/v1/lineage",
+  "received": "2026-12-15T16:03:59.565556813Z",
+  "length": 1990,
+  "headers": {
+    "Accept": [
+      "application/json; charset=UTF-8"
+    ],
+    "Accept-Encoding": [
+      "gzip, deflate, x-gzip"
+    ],
+    "Connection": [
+      "keep-alive"
+    ],
+    "Content-Length": [
+      "1990"
+    ],
+    "Content-Type": [
+      "application/json; charset=UTF-8"
+    ],
+    "User-Agent": [
+      "Apache-HttpClient/5.6.5 (Java/25.0.5.1)"
+    ]
+  }
+}

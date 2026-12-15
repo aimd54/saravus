@@ -1,0 +1,27 @@
+{
+  "engine": "airflow",
+  "method": "POST",
+  "path": "/airflow/api/v1/lineage",
+  "received": "2026-12-15T16:02:32.13385199Z",
+  "length": 3511,
+  "headers": {
+    "Accept": [
+      "*/*"
+    ],
+    "Accept-Encoding": [
+      "gzip, deflate"
+    ],
+    "Connection": [
+      "keep-alive"
+    ],
+    "Content-Length": [
+      "3511"
+    ],
+    "Content-Type": [
+      "application/json"
+    ],
+    "User-Agent": [
+      "python-requests/2.34.2"
+    ]
+  }
+}

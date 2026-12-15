@@ -1,0 +1,27 @@
+{
+  "engine": "spark",
+  "method": "POST",
+  "path": "/spark/api/v1/lineage",
+  "received": "2026-12-15T16:03:39.553229003Z",
+  "length": 4276,
+  "headers": {
+    "Accept": [
+      "application/json; charset=UTF-8"
+    ],
+    "Accept-Encoding": [
+      "gzip, deflate, zstd, xz, lzma, lz4-framed, lz4-block, bzip2, pack200, deflate64, x-gzip"
+    ],
+    "Connection": [
+      "keep-alive"
+    ],
+    "Content-Length": [
+      "4276"
+    ],
+    "Content-Type": [
+      "application/json; charset=UTF-8"
+    ],
+    "User-Agent": [
+      "Apache-HttpClient/5.6.5 (Java/21.0.11)"
+    ]
+  }
+}
