@@ -14,3 +14,4 @@ changes only through a new record superseding it.
 | [0006](0006-senders-and-ownership.md) | Senders' tokens and ownership | accepted |
 | [0007](0007-configuration.md) | Configuration in one file, the database URL apart | accepted |
 | [0008](0008-a-quiet-stream-and-an-absent-store.md) | A quiet stream, and a store that cannot be reached | accepted |
+| [0009](0009-recorded-fixtures.md) | Recorded events from a harness, tied to their pins | accepted |
