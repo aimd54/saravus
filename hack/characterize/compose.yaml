@@ -159,3 +159,14 @@ services:
       - ./spark:/harness/spark:ro
       - ./spark/spark-defaults.conf:/opt/spark/conf/spark-defaults.conf:ro
     depends_on: [recorder, polaris]
+  trino:
+    image: ${TRINO_IMAGE}
+    hostname: trino
+    environment:
+      # lake.properties names s3g; a client built without it meets a
+      # closed port and not Amazon's S3.
+      AWS_ENDPOINT_URL: http://127.0.0.1:1
+    volumes:
+      - ./trino/catalog/lake.properties:/etc/trino/catalog/lake.properties:ro
+      - ./trino/event-listener.properties:/etc/trino/event-listener.properties:ro
+    depends_on: [recorder, polaris]
