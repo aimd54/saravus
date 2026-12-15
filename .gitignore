@@ -18,6 +18,7 @@
 !/web/dist/.keep
 /web/test-results/
 /web/playwright-report/
+/hack/characterize/.run/
 
 # Tool state written by mise, except the lock sidecars mise.lock points to
 /.mise/*

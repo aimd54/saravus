@@ -1,0 +1,91 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# The characterization harness: object store, catalog, Kafka, the recorder
+# and the engines, on one private network with a fixed subnet and fixed
+# hostnames. run.sh drives it; every image comes from pins.env. Only
+# Polaris and the recorder are published, on loopback, for the driver.
+name: saravus-char
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.231.7.0/24
+
+x-ozone: &ozone
+  image: ${OZONE_IMAGE}
+  env_file: ozone.env
+
+services:
+  recorder:
+    build:
+      context: ../..
+      dockerfile: hack/characterize/images/recorder/Dockerfile
+      args:
+        GO_IMAGE: ${GO_IMAGE}
+    hostname: recorder
+    user: "${HOST_UID}:${HOST_GID}"
+    command: ["-addr", ":5000", "-dir", "/recordings"]
+    volumes:
+      - ./.run/recordings:/recordings
+    ports:
+      - "127.0.0.1::5000"
+
+  scm:
+    <<: *ozone
+    hostname: scm
+    command: [ozone, scm]
+    environment:
+      ENSURE_SCM_INITIALIZED: /data/metadata/scm/current/VERSION
+  om:
+    <<: *ozone
+    hostname: om
+    command: [ozone, om]
+    environment:
+      ENSURE_OM_INITIALIZED: /data/metadata/om/current/VERSION
+    depends_on: [scm]
+  datanode:
+    <<: *ozone
+    hostname: datanode
+    command: [ozone, datanode]
+    depends_on: [scm]
+  s3g:
+    <<: *ozone
+    hostname: s3g
+    command: [ozone, s3g]
+    depends_on: [om]
+
+  polaris:
+    image: ${POLARIS_IMAGE}
+    hostname: polaris
+    environment:
+      QUARKUS_CONFIG_LOCATIONS: /etc/polaris/application.properties
+      POLARIS_BOOTSTRAP_CREDENTIALS: POLARIS,root,s3cr3t
+      AWS_ACCESS_KEY_ID: characterize
+      AWS_SECRET_ACCESS_KEY: characterize
+      AWS_REGION: us-east-1
+      # The catalog's storage configuration names s3g; a client built
+      # without it meets a closed port and not Amazon's S3.
+      AWS_ENDPOINT_URL: http://127.0.0.1:1
+    volumes:
+      - ./polaris/application.properties:/etc/polaris/application.properties:ro
+    ports:
+      - "127.0.0.1:18181:8181"
+    depends_on: [s3g]
+
+  kafka:
+    image: ${KAFKA_IMAGE}
+    hostname: kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0

@@ -75,6 +75,10 @@ POSTGRES_IMAGE := postgres:18.6-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd
 test-postgres: ## Run the store's tests against Postgres in a container
 	POSTGRES_IMAGE='$(POSTGRES_IMAGE)' hack/test-postgres.sh
 
+.PHONY: characterize
+characterize: ## Record what each engine sends (Docker; tens of minutes)
+	hack/characterize/run.sh
+
 .PHONY: check
 check: fmt-check vet lint tidy-check notice-check test test-postgres web-check web lint-docs ## Every local gate; CI runs the same
 
