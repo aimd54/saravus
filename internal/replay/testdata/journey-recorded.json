@@ -1,0 +1,518 @@
+{
+  "root": "d-2db74d978d52",
+  "direction": "both",
+  "depth": 4,
+  "observedAt": "2026-12-15T18:00:00Z",
+  "hops": [
+    {
+      "id": "d-71e563c12487",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "lake.ingest.orders",
+      "team": "team-ingest",
+      "state": "unknown",
+      "figure": {
+        "text": "not assessed"
+      },
+      "evidence": [
+        {
+          "source": "openlineage",
+          "observedAt": "2026-12-15T16:02:16.372647Z",
+          "summary": "written by ingest-orders-failing"
+        }
+      ],
+      "detail": {
+        "status": "unknown",
+        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "inputs": [
+          "ingest-orders",
+          "ingest-orders-failing"
+        ],
+        "outputs": [
+          "daily_revenue.append_data.lake_gold_revenue"
+        ]
+      }
+    },
+    {
+      "id": "d-9c5012515923",
+      "role": "dataset",
+      "kind": "topic",
+      "kindLabel": "KAFKA TOPIC",
+      "name": "orders",
+      "team": "team-ingest",
+      "state": "unknown",
+      "figure": {
+        "text": "not assessed"
+      },
+      "evidence": [
+        {
+          "source": "openlineage",
+          "observedAt": "2026-12-15T16:02:16.372647Z",
+          "summary": "read by ingest-orders-failing"
+        }
+      ],
+      "detail": {
+        "status": "unknown",
+        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "outputs": [
+          "ingest-orders",
+          "ingest-orders-failing"
+        ]
+      }
+    },
+    {
+      "id": "j-2900353b9f04",
+      "role": "job",
+      "kind": "stream",
+      "kindLabel": "FLINK",
+      "name": "ingest-orders",
+      "team": "team-ingest",
+      "state": "unknown",
+      "figure": {
+        "text": "not assessed"
+      },
+      "evidence": [
+        {
+          "source": "openlineage",
+          "observedAt": "2026-12-15T16:02:10.387554Z",
+          "summary": "run 01a27a70-7603-7c29-88aa-ac86e3a7e5d2 aborted"
+        }
+      ],
+      "detail": {
+        "status": "unknown",
+        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "runs": [
+          {
+            "state": "failed",
+            "durationSeconds": 9
+          }
+        ],
+        "numbers": [
+          {
+            "label": "last run",
+            "value": "01a27a70-7603-7c29-88aa-ac86e3a7e5d2",
+            "machine": true
+          }
+        ],
+        "inputs": [
+          "orders"
+        ],
+        "outputs": [
+          "lake.ingest.orders"
+        ]
+      }
+    },
+    {
+      "id": "j-9a696ff16337",
+      "role": "job",
+      "kind": "stream",
+      "kindLabel": "FLINK",
+      "name": "ingest-orders-failing",
+      "team": "team-ingest",
+      "state": "unknown",
+      "figure": {
+        "text": "not assessed"
+      },
+      "evidence": [
+        {
+          "source": "openlineage",
+          "observedAt": "2026-12-15T16:02:17.01944Z",
+          "summary": "run 01a27a70-b3ef-7144-b3e3-bede5ce3f731 failed"
+        }
+      ],
+      "detail": {
+        "status": "unknown",
+        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "runs": [
+          {
+            "state": "failed",
+            "durationSeconds": 0
+          }
+        ],
+        "numbers": [
+          {
+            "label": "last run",
+            "value": "01a27a70-b3ef-7144-b3e3-bede5ce3f731",
+            "machine": true
+          }
+        ],
+        "inputs": [
+          "orders"
+        ],
+        "outputs": [
+          "lake.ingest.orders"
+        ]
+      }
+    },
+    {
+      "id": "j-43dc2f20413c",
+      "role": "job",
+      "kind": "batch",
+      "kindLabel": "SPARK",
+      "name": "daily_revenue.create_table.gold_revenue",
+      "team": "team-sales",
+      "state": "unknown",
+      "figure": {
+        "text": "not assessed"
+      },
+      "evidence": [
+        {
+          "source": "openlineage",
+          "observedAt": "2026-12-15T16:03:39.477Z",
+          "summary": "run 01a27a71-f90e-7b8b-a938-353b931d5dec completed"
+        }
+      ],
+      "detail": {
+        "status": "unknown",
+        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "runs": [
+          {
+            "state": "ok",
+            "durationSeconds": 0
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 0
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 0
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 0
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 0
+          }
+        ],
+        "numbers": [
+          {
+            "label": "last run",
+            "value": "01a27a71-f90e-7b8b-a938-353b931d5dec",
+            "machine": true
+          }
+        ],
+        "outputs": [
+          "lake.gold.revenue"
+        ]
+      }
+    },
+    {
+      "id": "d-2db74d978d52",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "lake.gold.revenue",
+      "team": "team-sales",
+      "state": "unknown",
+      "figure": {
+        "text": "not assessed"
+      },
+      "evidence": [
+        {
+          "source": "openlineage",
+          "observedAt": "2026-12-15T16:03:41.64Z",
+          "summary": "written by daily_revenue.append_data.lake_gold_revenue"
+        }
+      ],
+      "detail": {
+        "status": "unknown",
+        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "inputs": [
+          "daily_revenue.create_table.gold_revenue",
+          "daily_revenue.append_data.lake_gold_revenue"
+        ],
+        "outputs": [
+          "20261215_160357_00004_izzmi",
+          "20261215_160359_00005_izzmi",
+          "revenue"
+        ]
+      }
+    },
+    {
+      "id": "j-52eda0102f6d",
+      "role": "job",
+      "kind": "batch",
+      "kindLabel": "SPARK",
+      "name": "daily_revenue.append_data.lake_gold_revenue",
+      "team": "team-sales",
+      "state": "unknown",
+      "figure": {
+        "text": "not assessed"
+      },
+      "evidence": [
+        {
+          "source": "openlineage",
+          "observedAt": "2026-12-15T16:03:41.637Z",
+          "summary": "run 01a27a71-fdd8-755d-8d36-dc964b8870ac failed"
+        }
+      ],
+      "detail": {
+        "status": "unknown",
+        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "runs": [
+          {
+            "state": "ok",
+            "durationSeconds": 2
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 2
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 2
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 2
+          },
+          {
+            "state": "failed",
+            "durationSeconds": 1
+          }
+        ],
+        "numbers": [
+          {
+            "label": "last run",
+            "value": "01a27a71-fdd8-755d-8d36-dc964b8870ac",
+            "machine": true
+          }
+        ],
+        "inputs": [
+          "lake.ingest.orders"
+        ],
+        "outputs": [
+          "lake.gold.revenue"
+        ]
+      }
+    },
+    {
+      "id": "j-08b89189f684",
+      "role": "job",
+      "kind": "batch",
+      "kindLabel": "TRINO",
+      "name": "20261215_160357_00004_izzmi",
+      "team": "team-sales",
+      "state": "unknown",
+      "figure": {
+        "text": "not assessed"
+      },
+      "evidence": [
+        {
+          "source": "openlineage",
+          "observedAt": "2026-12-15T16:03:58.682471Z",
+          "summary": "run 01a27a72-4004-7bc5-a204-b85ff23ed64b completed"
+        }
+      ],
+      "detail": {
+        "status": "unknown",
+        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "runs": [
+          {
+            "state": "ok",
+            "durationSeconds": 1
+          }
+        ],
+        "numbers": [
+          {
+            "label": "last run",
+            "value": "01a27a72-4004-7bc5-a204-b85ff23ed64b",
+            "machine": true
+          }
+        ],
+        "inputs": [
+          "lake.gold.revenue"
+        ],
+        "outputs": [
+          "lake.gold.revenue_by_day"
+        ]
+      }
+    },
+    {
+      "id": "d-99748103db1c",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "lake.gold.revenue_by_day",
+      "team": "team-sales",
+      "state": "unknown",
+      "figure": {
+        "text": "not assessed"
+      },
+      "evidence": [
+        {
+          "source": "openlineage",
+          "observedAt": "2026-12-15T16:03:59.716252Z",
+          "summary": "written by 20261215_160359_00005_izzmi"
+        }
+      ],
+      "detail": {
+        "status": "unknown",
+        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "inputs": [
+          "20261215_160357_00004_izzmi",
+          "20261215_160359_00005_izzmi"
+        ]
+      }
+    },
+    {
+      "id": "j-10be6a9074ce",
+      "role": "job",
+      "kind": "batch",
+      "kindLabel": "TRINO",
+      "name": "20261215_160359_00005_izzmi",
+      "team": "team-sales",
+      "state": "unknown",
+      "figure": {
+        "text": "not assessed"
+      },
+      "evidence": [
+        {
+          "source": "openlineage",
+          "observedAt": "2026-12-15T16:03:59.716252Z",
+          "summary": "run 01a27a72-47ca-73be-892d-a85baea2cdf2 failed: Division by zero"
+        }
+      ],
+      "detail": {
+        "status": "unknown",
+        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "runs": [
+          {
+            "state": "failed",
+            "durationSeconds": 0
+          }
+        ],
+        "numbers": [
+          {
+            "label": "last run",
+            "value": "01a27a72-47ca-73be-892d-a85baea2cdf2",
+            "machine": true
+          }
+        ],
+        "inputs": [
+          "lake.gold.revenue"
+        ],
+        "outputs": [
+          "lake.gold.revenue_by_day"
+        ]
+      }
+    },
+    {
+      "id": "j-9bcdcb91593c",
+      "role": "dashboard",
+      "kind": "dashboard",
+      "kindLabel": "DASHBOARD",
+      "name": "revenue",
+      "team": "team-sales",
+      "state": "unknown",
+      "figure": {
+        "text": "not assessed"
+      },
+      "evidence": [
+        {
+          "source": "openlineage",
+          "observedAt": "2026-12-15T17:00:00Z",
+          "summary": "run 01970000-0000-7000-8000-000000000005 completed"
+        }
+      ],
+      "detail": {
+        "status": "unknown",
+        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "runs": [
+          {
+            "state": "ok",
+            "durationSeconds": 0
+          }
+        ],
+        "numbers": [
+          {
+            "label": "last run",
+            "value": "01970000-0000-7000-8000-000000000005",
+            "machine": true
+          }
+        ],
+        "inputs": [
+          "lake.gold.revenue"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "j-2900353b9f04\u003ed-71e563c12487",
+      "from": "j-2900353b9f04",
+      "to": "d-71e563c12487",
+      "flow": "idle"
+    },
+    {
+      "id": "d-9c5012515923\u003ej-2900353b9f04",
+      "from": "d-9c5012515923",
+      "to": "j-2900353b9f04",
+      "flow": "idle"
+    },
+    {
+      "id": "j-9a696ff16337\u003ed-71e563c12487",
+      "from": "j-9a696ff16337",
+      "to": "d-71e563c12487",
+      "flow": "idle"
+    },
+    {
+      "id": "d-9c5012515923\u003ej-9a696ff16337",
+      "from": "d-9c5012515923",
+      "to": "j-9a696ff16337",
+      "flow": "idle"
+    },
+    {
+      "id": "j-43dc2f20413c\u003ed-2db74d978d52",
+      "from": "j-43dc2f20413c",
+      "to": "d-2db74d978d52",
+      "flow": "idle"
+    },
+    {
+      "id": "j-52eda0102f6d\u003ed-2db74d978d52",
+      "from": "j-52eda0102f6d",
+      "to": "d-2db74d978d52",
+      "flow": "idle"
+    },
+    {
+      "id": "d-71e563c12487\u003ej-52eda0102f6d",
+      "from": "d-71e563c12487",
+      "to": "j-52eda0102f6d",
+      "flow": "idle"
+    },
+    {
+      "id": "d-2db74d978d52\u003ej-08b89189f684",
+      "from": "d-2db74d978d52",
+      "to": "j-08b89189f684",
+      "flow": "idle"
+    },
+    {
+      "id": "j-08b89189f684\u003ed-99748103db1c",
+      "from": "j-08b89189f684",
+      "to": "d-99748103db1c",
+      "flow": "idle"
+    },
+    {
+      "id": "d-2db74d978d52\u003ej-10be6a9074ce",
+      "from": "d-2db74d978d52",
+      "to": "j-10be6a9074ce",
+      "flow": "idle"
+    },
+    {
+      "id": "j-10be6a9074ce\u003ed-99748103db1c",
+      "from": "j-10be6a9074ce",
+      "to": "d-99748103db1c",
+      "flow": "idle"
+    },
+    {
+      "id": "d-2db74d978d52\u003ej-9bcdcb91593c",
+      "from": "d-2db74d978d52",
+      "to": "j-9bcdcb91593c",
+      "flow": "idle"
+    }
+  ]
+}

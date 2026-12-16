@@ -4,6 +4,7 @@
 package intake_test
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"github.com/aimd54/saravus/internal/lineage"
 	"github.com/aimd54/saravus/internal/owner"
 	"github.com/aimd54/saravus/internal/store"
+	"github.com/aimd54/saravus/internal/store/storetest"
 )
 
 func recordedEvents(t *testing.T) []recorded.Event {
@@ -227,6 +229,39 @@ func TestTheRecordingThroughIntake(t *testing.T) {
 	}
 	stored, err := r.st.Events(context.Background(), 1000)
 	if err != nil || len(stored) != len(evs) {
-		t.Errorf("%d raw events kept, want %d: %v", len(stored), len(evs), err)
+		t.Fatalf("%d raw events kept, want %d: %v", len(stored), len(evs), err)
+	}
+	if i := slices.IndexFunc(stored, func(e store.Event) bool { return bytes.Equal(e.Raw, first.Body) }); i < 0 ||
+		stored[i].Team != "team-ingest" || stored[i].Sender != r.iss.URL+" system:serviceaccount:team-ingest:sender" ||
+		!stored[i].ReceivedAt.Equal(storetest.At(10, 0, 0, 0)) {
+		t.Error("the first event is not kept byte for byte with its sender and receipt time")
+	}
+}
+
+// The recording sent backwards leaves the same graph and runs: event
+// times, not arrival, decide.
+func TestTheRecordingInReverse(t *testing.T) {
+	state := func(evs []recorded.Event) (store.Graph, map[lineage.Ref][]store.Run) {
+		r := newRig(t)
+		r.sendRecorded(t, evs, "stored")
+		g, runs := graph(t, r.st), map[lineage.Ref][]store.Run{}
+		for _, j := range g.Jobs {
+			rs, err := r.st.Runs(context.Background(), j.Ref, 100)
+			if err != nil || len(rs) == 0 {
+				t.Fatalf("%s: %d runs: %v", j.Ref, len(rs), err)
+			}
+			runs[j.Ref] = rs
+		}
+		return g, runs
+	}
+	evs := recordedEvents(t)
+	g, runs := state(evs)
+	slices.Reverse(evs)
+	rg, rruns := state(evs)
+	if !reflect.DeepEqual(rg, g) {
+		t.Errorf("graph:\n got %+v\nwant %+v", rg, g)
+	}
+	if !reflect.DeepEqual(rruns, runs) {
+		t.Errorf("runs:\n got %+v\nwant %+v", rruns, runs)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"flag"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -21,17 +23,19 @@ import (
 
 	"golang.org/x/time/rate"
 
+	"github.com/aimd54/saravus/internal/alias"
 	"github.com/aimd54/saravus/internal/config"
 	"github.com/aimd54/saravus/internal/fixtures"
+	"github.com/aimd54/saravus/internal/fixtures/recorded"
 	"github.com/aimd54/saravus/internal/intake"
 	"github.com/aimd54/saravus/internal/journey"
+	"github.com/aimd54/saravus/internal/lineage"
 	"github.com/aimd54/saravus/internal/owner"
 	"github.com/aimd54/saravus/internal/replay"
 	"github.com/aimd54/saravus/internal/sender"
 	"github.com/aimd54/saravus/internal/sender/sendertest"
 	"github.com/aimd54/saravus/internal/store"
 	"github.com/aimd54/saravus/internal/store/memory"
-	"github.com/aimd54/saravus/internal/store/storetest"
 	"github.com/aimd54/saravus/internal/storesrc"
 )
 
@@ -50,7 +54,7 @@ func newRig(t *testing.T) *rig { t.Helper(); return newRigOn(t, memory.New()) }
 func newRigOn(t *testing.T, st store.Store) *rig {
 	t.Helper()
 	r := &rig{iss: sendertest.NewIssuer(t), st: st, dir: t.TempDir()}
-	c, err := config.Load("../../docs/saravus.example.yaml")
+	c, err := config.Load("../fixtures/recorded/testdata/saravus.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,11 +62,15 @@ func newRigOn(t *testing.T, st store.Store) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	aliases, err := alias.Compile(c.Datasets.Aliases)
+	if err != nil {
+		t.Fatal(err)
+	}
 	v, err := sender.New([]config.Sender{{Issuer: r.iss.URL, Audience: "saravus", Kind: "workload"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(intake.New(intake.Options{Verifier: v, Owners: rules, Store: r.st,
+	srv := httptest.NewServer(intake.New(intake.Options{Verifier: v, Owners: rules, Aliases: aliases, Store: r.st,
 		Log: slog.New(slog.DiscardHandler), MaxBytes: 1 << 20, Rate: rate.Inf, Burst: 1}))
 	t.Cleanup(srv.Close)
 	r.url = srv.URL
@@ -79,22 +87,49 @@ func (r *rig) tokenFile(t *testing.T, team string) string {
 	return p
 }
 
+// input is a recorded body as a file to replay.
 func input(t *testing.T, name string) replay.Input {
 	t.Helper()
-	b, err := fs.ReadFile(fixtures.FS, name)
+	b, err := recorded.Body(os.DirFS("../fixtures/recorded"), name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return replay.Input{Name: name, R: bytes.NewReader(b)}
+	return replay.Input{Name: name + ".json", R: bytes.NewReader(b)}
 }
 
-func (r *rig) send(t *testing.T, team, name string) replay.Result {
+// send replays one input as team.
+func (r *rig) send(t *testing.T, team string, in replay.Input) replay.Result {
 	t.Helper()
-	res, err := replay.Run(ctx, replay.Options{Target: r.url, TokenFile: r.tokenFile(t, team)}, []replay.Input{input(t, name)})
+	res, err := replay.Run(ctx, replay.Options{Target: r.url, TokenFile: r.tokenFile(t, team)}, []replay.Input{in})
 	if err != nil {
-		t.Fatalf("%s: %v", name, err)
+		t.Fatalf("%s: %v", in.Name, err)
 	}
 	return res
+}
+
+// sendAll replays the recording, each event as its engine's team, then
+// the dashboard's event, and returns the sum.
+func (r *rig) sendAll(t *testing.T) replay.Result {
+	t.Helper()
+	evs, err := recorded.Events(os.DirFS("../fixtures/recorded"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sum replay.Result
+	add := func(res replay.Result) {
+		sum.Sent += res.Sent
+		sum.Stored += res.Stored
+		sum.Duplicates += res.Duplicates
+	}
+	for _, e := range evs {
+		add(r.send(t, recorded.Teams[e.Engine], replay.Input{Name: e.File, R: bytes.NewReader(e.Body)}))
+	}
+	dash, err := fs.ReadFile(fixtures.FS, fixtures.Dashboard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	add(r.send(t, "team-sales", replay.Input{Name: fixtures.Dashboard, R: bytes.NewReader(dash)}))
+	return sum
 }
 
 // snapshot is everything the store holds: the graph, every event as
@@ -126,73 +161,95 @@ func state(t *testing.T, s store.Store) snapshot {
 	return sn
 }
 
-// The whole pipeline: the synthetic events replayed through intake into
-// a store, then drawn by the store source, give the journey its golden
-// file pins; replaying them again changes nothing.
+var update = flag.Bool("update", false, "rewrite the golden file")
+
+// The whole pipeline: the recording replayed through intake into a store,
+// then drawn by the store source, gives the journey the golden file pins;
+// replaying it again changes nothing.
 func TestReplayingTwiceChangesNothing(t *testing.T) { replayTwice(t, memory.New()) }
 
 func replayTwice(t *testing.T, st store.Store) {
 	t.Helper()
 	r := newRigOn(t, st)
-	if got := r.send(t, "team-ingest", "team-ingest.ndjson"); got != (replay.Result{Sent: 2, Stored: 2}) {
-		t.Fatalf("first pass, ingest: %+v", got)
-	}
-	if got := r.send(t, "team-sales", "team-sales.ndjson"); got != (replay.Result{Sent: 9, Stored: 8, Duplicates: 1}) {
-		t.Fatalf("first pass, sales: %+v", got)
+	if got := r.sendAll(t); got != (replay.Result{Sent: 73, Stored: 73}) {
+		t.Fatalf("first pass: %+v", got)
 	}
 	first := state(t, r.st)
-	if !reflect.DeepEqual(first.Graph, storetest.WantGraph()) || len(first.Events) != 10 {
-		t.Fatalf("after the first pass: %d events, graph %+v", len(first.Events), first.Graph)
+	if len(first.Events) != 73 {
+		t.Fatalf("after the first pass: %d events", len(first.Events))
 	}
-	for job, want := range storetest.WantRuns() {
-		for i := range want {
-			want[i].NominalStart = nil // the daily job is Spark's, and only Airflow's nominal time is a schedule
-		}
-		got, err := r.st.Runs(ctx, job, 100)
-		if err != nil || !reflect.DeepEqual(got, want) {
-			t.Fatalf("%s runs: %v %+v", job, err, got)
-		}
+	if got := r.sendAll(t); got != (replay.Result{Sent: 73, Duplicates: 73}) {
+		t.Fatalf("second pass: %+v", got)
 	}
-	if got := r.send(t, "team-ingest", "team-ingest.ndjson"); got != (replay.Result{Sent: 2, Duplicates: 2}) {
-		t.Fatalf("second pass, ingest: %+v", got)
+	if !reflect.DeepEqual(state(t, r.st), first) {
+		t.Fatal("the second pass changed what the store holds")
 	}
-	if got := r.send(t, "team-sales", "team-sales.ndjson"); got != (replay.Result{Sent: 9, Duplicates: 9}) {
-		t.Fatalf("second pass, sales: %+v", got)
-	}
-	second := state(t, r.st)
-	if !reflect.DeepEqual(second.Graph, first.Graph) {
-		t.Fatal("the second pass changed the graph")
-	}
-	if !reflect.DeepEqual(second.Events, first.Events) {
-		t.Fatal("the second pass changed the events")
-	}
-	if !reflect.DeepEqual(second.Runs, first.Runs) {
-		t.Fatal("the second pass changed the runs")
-	}
-	src := storesrc.New(r.st, time.Hour, func() time.Time { return storetest.At(5, 0, 0, 0) })
-	j, err := src.Journey(ctx, storesrc.JobID(storetest.Dash), journey.Upstream, 5)
+
+	// From Kafka to the dashboard and to Trino's table, across four engines.
+	src := storesrc.New(r.st, time.Hour, func() time.Time { return time.Date(2026, 12, 15, 18, 0, 0, 0, time.UTC) })
+	gold := lineage.Ref{Namespace: "iceberg://lakehouse", Name: "lake.gold.revenue"}
+	j, err := src.Journey(ctx, storesrc.DatasetID(gold), journey.Both, 4)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := journey.Validate(j); err != nil {
+		t.Fatal(err)
+	}
+	name := map[string]string{}
+	for _, h := range j.Hops {
+		name[h.ID] = h.KindLabel + " " + h.Name
+	}
+	var edges []string
+	for _, e := range j.Edges {
+		edges = append(edges, name[e.From]+" > "+name[e.To])
+	}
+	slices.Sort(edges)
+	want := []string{
+		"FLINK ingest-orders > ICEBERG TABLE lake.ingest.orders",
+		"FLINK ingest-orders-failing > ICEBERG TABLE lake.ingest.orders",
+		"ICEBERG TABLE lake.gold.revenue > DASHBOARD revenue",
+		"ICEBERG TABLE lake.gold.revenue > TRINO 20261215_160357_00004_izzmi",
+		"ICEBERG TABLE lake.gold.revenue > TRINO 20261215_160359_00005_izzmi",
+		"ICEBERG TABLE lake.ingest.orders > SPARK daily_revenue.append_data.lake_gold_revenue",
+		"KAFKA TOPIC orders > FLINK ingest-orders",
+		"KAFKA TOPIC orders > FLINK ingest-orders-failing",
+		"SPARK daily_revenue.append_data.lake_gold_revenue > ICEBERG TABLE lake.gold.revenue",
+		"SPARK daily_revenue.create_table.gold_revenue > ICEBERG TABLE lake.gold.revenue",
+		"TRINO 20261215_160357_00004_izzmi > ICEBERG TABLE lake.gold.revenue_by_day",
+		"TRINO 20261215_160359_00005_izzmi > ICEBERG TABLE lake.gold.revenue_by_day",
+	}
+	if !slices.Equal(edges, want) {
+		t.Fatalf("edges:\n got %s\nwant %s", strings.Join(edges, "\n     "), strings.Join(want, "\n     "))
 	}
 	got, err := json.MarshalIndent(j, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := os.ReadFile("../storesrc/testdata/journey-dashboard.json")
-	if err != nil {
-		t.Fatal(err)
+	got = append(got, '\n')
+	golden := filepath.Join("testdata", "journey-recorded.json")
+	if *update {
+		if err := os.MkdirAll("testdata", 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(golden, got, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if !bytes.Equal(append(got, '\n'), want) {
-		t.Fatal("the journey drawn from replayed events differs from the store source's golden file")
+	pinned, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatalf("%v (run go test ./internal/replay -update)", err)
+	}
+	if !bytes.Equal(got, pinned) {
+		t.Fatal("the journey differs from testdata/journey-recorded.json; if the change is intended, run go test ./internal/replay -update and review the diff")
 	}
 }
 
 func TestReplayStopsAtTheFirstRefusal(t *testing.T) {
 	r := newRig(t)
-	r.send(t, "team-ingest", "team-ingest.ndjson")
+	r.send(t, "team-ingest", input(t, "0001-flink"))
 	res, err := replay.Run(ctx, replay.Options{Target: r.url, TokenFile: r.tokenFile(t, "team-sales")},
-		[]replay.Input{input(t, "other-team.json"), input(t, "team-sales.ndjson")})
-	if err == nil || !strings.Contains(err.Error(), "other-team.json:1: 403") || !strings.Contains(err.Error(), "another team") {
+		[]replay.Input{input(t, "0002-flink"), input(t, "0007-spark")})
+	if err == nil || !strings.Contains(err.Error(), "0002-flink.json:1: 403") || !strings.Contains(err.Error(), "another team") {
 		t.Fatalf("err %v", err)
 	}
 	if res != (replay.Result{Sent: 1}) {

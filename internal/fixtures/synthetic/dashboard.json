@@ -1,0 +1,28 @@
+{
+  "eventTime": "2026-12-15T17:00:00Z",
+  "producer": "https://github.com/aimd54/saravus/tree/main/internal/fixtures/synthetic",
+  "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+  "eventType": "COMPLETE",
+  "run": {
+    "runId": "01970000-0000-7000-8000-000000000005"
+  },
+  "job": {
+    "namespace": "team-sales",
+    "name": "revenue",
+    "facets": {
+      "jobType": {
+        "_producer": "https://github.com/aimd54/saravus/tree/main/internal/fixtures/synthetic",
+        "_schemaURL": "https://openlineage.io/spec/facets/2-0-4/JobTypeJobFacet.json#/$defs/JobTypeJobFacet",
+        "processingType": "BATCH",
+        "integration": "SUPERSET",
+        "jobType": "DASHBOARD"
+      }
+    }
+  },
+  "inputs": [
+    {
+      "namespace": "iceberg://lakehouse",
+      "name": "lake.gold.revenue"
+    }
+  ]
+}

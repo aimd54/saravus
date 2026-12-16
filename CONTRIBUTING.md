@@ -15,7 +15,7 @@
 - `internal/`: the Go packages, one concern each. Among them,
   `internal/lineage` parses OpenLineage events, `internal/store` records
   them, `internal/intake` receives them, and `internal/fixtures` holds
-  synthetic events written from the specification.
+  the events engines were recorded sending, and a few written by hand.
 - `web/`: the interface (React, TypeScript, Vite), embedded into the
   binary by `web/embed.go`.
 - `docs/adr/`: decision records; `docs/architecture.md`: how the parts

@@ -25,7 +25,7 @@ func At(day, h, m, s int) time.Time { return time.Date(2026, 11, day, h, m, s, 0
 
 func ptr[T any](v T) *T { return &v }
 
-// RunID is the synthetic run n.
+// RunID is the ID of run n.
 func RunID(n int) string { return fmt.Sprintf("01970000-0000-7000-8000-%012d", n) }
 
 // parentID is the Airflow task run above the daily job's run n.
@@ -61,7 +61,7 @@ var (
 
 func run(n int, typ lineage.Type) *store.RunUpdate { return &store.RunUpdate{ID: RunID(n), Type: typ} }
 
-// Sales returns the synthetic events as records, in file order: the
+// Sales returns a small history, written by hand as records: the
 // stream job's two, then the daily job's and the dashboard's nine,
 // including a repeat (key "s4" twice) and an older ABORT after a FAIL.
 func Sales() []store.Record {

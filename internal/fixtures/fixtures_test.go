@@ -6,10 +6,13 @@ package fixtures_test
 import (
 	"encoding/json"
 	"io/fs"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/aimd54/saravus/internal/fixtures"
+	"github.com/aimd54/saravus/internal/fixtures/recorded"
 	"github.com/aimd54/saravus/internal/lineage"
 )
 
@@ -30,49 +33,69 @@ func producers(v any, out *[]string) {
 	}
 }
 
-func TestEverySyntheticEventIsMarkedAndValid(t *testing.T) {
-	n := 0
-	err := fs.WalkDir(fixtures.FS, ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || strings.HasPrefix(path, "rejected/") || strings.HasSuffix(path, ".md") {
-			return err
-		}
-		var events [][]byte
-		if strings.HasSuffix(path, ".ndjson") {
-			events, err = fixtures.Lines(path)
-		} else {
-			var b []byte
-			b, err = fs.ReadFile(fixtures.FS, path)
-			events = [][]byte{b}
-		}
-		if err != nil {
-			return err
-		}
-		for i, b := range events {
-			if _, err := lineage.Parse(b); err != nil {
-				t.Errorf("%s:%d: %v", path, i+1, err)
-			}
-			var doc any
-			if err := json.Unmarshal(b, &doc); err != nil {
-				return err
-			}
-			var ps []string
-			producers(doc, &ps)
-			if len(ps) == 0 {
-				t.Errorf("%s:%d: no producer", path, i+1)
-			}
-			for _, p := range ps {
-				if p != fixtures.Producer {
-					t.Errorf("%s:%d: producer %q is not the synthetic one", path, i+1, p)
-				}
-			}
-			n++
-		}
-		return nil
-	})
+// producersOf checks that body is a valid event and returns the producers
+// it and its facets name.
+func producersOf(t *testing.T, name string, body []byte) []string {
+	t.Helper()
+	if _, err := lineage.Parse(body); err != nil {
+		t.Errorf("%s: %v", name, err)
+	}
+	var doc any
+	if err := json.Unmarshal(body, &doc); err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	var ps []string
+	producers(doc, &ps)
+	if len(ps) == 0 {
+		t.Errorf("%s: no producer", name)
+	}
+	return ps
+}
+
+func TestTheDashboardsEventIsMarkedAndValid(t *testing.T) {
+	entries, err := fs.ReadDir(fixtures.FS, ".")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 12 {
-		t.Fatalf("%d synthetic events, want 12", n)
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if !slices.Equal(names, []string{"README.md", fixtures.Dashboard, "rejected"}) {
+		t.Fatalf("synthetic holds %v", names)
+	}
+	b, err := fs.ReadFile(fixtures.FS, fixtures.Dashboard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range producersOf(t, fixtures.Dashboard, b) {
+		if p != fixtures.Producer {
+			t.Errorf("producer %q is not the synthetic one", p)
+		}
+	}
+}
+
+func TestEveryRecordedEventNamesItsEngine(t *testing.T) {
+	evs, err := recorded.Events(os.DirFS("recorded"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix := map[string]string{
+		"airflow": "https://github.com/apache/airflow/tree/providers-openlineage/",
+		"flink":   "https://github.com/OpenLineage/OpenLineage/tree/",
+		"spark":   "https://github.com/OpenLineage/OpenLineage/tree/",
+		"trino":   "https://github.com/trinodb/trino/plugin/trino-openlineage",
+	}
+	seen := map[string]int{}
+	for _, e := range evs {
+		for _, p := range producersOf(t, e.File, e.Body) {
+			if prefix[e.Engine] == "" || !strings.HasPrefix(p, prefix[e.Engine]) {
+				t.Errorf("%s: producer %q is not %s's", e.File, p, e.Engine)
+			}
+		}
+		seen[e.Engine]++
+	}
+	if len(seen) != len(recorded.Engines) {
+		t.Fatalf("events by engine: %v", seen)
 	}
 }

@@ -1,40 +1,25 @@
 // Copyright The saravus Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package fixtures holds synthetic OpenLineage events, written from the
-// specification for tests. Every event and facet names Producer, so a
-// recorded event is never mistaken for one of these.
+// Package fixtures holds OpenLineage events written by hand from the
+// specification, for what no engine was recorded sending: a dashboard,
+// and events the schema refuses. The dashboard's event and its facets
+// name Producer, so it is never mistaken for a recorded one.
 package fixtures
 
 import (
-	"bufio"
-	"bytes"
 	"embed"
 	"io/fs"
 )
 
-// Producer is the producer every synthetic event and facet names.
+// Producer is the producer the synthetic event and its facets name.
 const Producer = "https://github.com/aimd54/saravus/tree/main/internal/fixtures/synthetic"
+
+// Dashboard is the file of the dashboard's event.
+const Dashboard = "dashboard.json"
 
 //go:embed synthetic
 var embedded embed.FS
 
 // FS holds the events, rooted at the synthetic directory.
 var FS, _ = fs.Sub(embedded, "synthetic")
-
-// Lines returns the events of one NDJSON file, in file order.
-func Lines(name string) ([][]byte, error) {
-	b, err := fs.ReadFile(FS, name)
-	if err != nil {
-		return nil, err
-	}
-	var out [][]byte
-	sc := bufio.NewScanner(bytes.NewReader(b))
-	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
-	for sc.Scan() {
-		if line := bytes.TrimSpace(sc.Bytes()); len(line) > 0 {
-			out = append(out, bytes.Clone(line))
-		}
-	}
-	return out, sc.Err()
-}

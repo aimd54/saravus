@@ -13,12 +13,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/aimd54/saravus/internal/fixtures"
+	"github.com/aimd54/saravus/internal/fixtures/recorded"
 	"github.com/aimd54/saravus/internal/sender/sendertest"
 	"github.com/aimd54/saravus/internal/store/postgres"
 	"github.com/aimd54/saravus/internal/store/postgres/pgtest"
@@ -75,11 +74,11 @@ ownership:
 		t.Fatal(err)
 	}
 	url := start(t, "intake", "--config", cfg, "--addr", "127.0.0.1:0")
-	ls, err := fixtures.Lines("team-sales.ndjson")
+	ev, err := recorded.Body(os.DirFS("../fixtures/recorded"), "0007-spark")
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, _ := http.NewRequest(http.MethodPost, url+"/api/v1/lineage", bytes.NewReader(ls[0]))
+	req, _ := http.NewRequest(http.MethodPost, url+"/api/v1/lineage", bytes.NewReader(ev))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+iss.Workload(t, "team-sales", "saravus"))
 	res, err := http.DefaultClient.Do(req)
@@ -99,7 +98,7 @@ ownership:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(g.Jobs) != 1 || g.Jobs[0].Team != "team-sales" || !strings.HasPrefix(g.Jobs[0].Name, "gold-revenue") {
+	if len(g.Jobs) != 1 || g.Jobs[0].Team != "team-sales" || g.Jobs[0].Name != "daily_revenue" {
 		t.Fatalf("jobs in Postgres: %+v", g.Jobs)
 	}
 	res, err = http.Get(url + "/readyz")

@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"strings"
 	"sync"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/aimd54/saravus/internal/config"
 	"github.com/aimd54/saravus/internal/fixtures"
+	"github.com/aimd54/saravus/internal/fixtures/recorded"
 	"github.com/aimd54/saravus/internal/intake"
 	"github.com/aimd54/saravus/internal/owner"
 	"github.com/aimd54/saravus/internal/sender"
@@ -102,13 +104,14 @@ func (r *rig) post(t *testing.T, token string, body []byte) (int, http.Header, s
 	return res.StatusCode, res.Header, string(b)
 }
 
-func lines(t *testing.T, name string) [][]byte {
+// body returns a recorded body, as in "0007-spark".
+func body(t *testing.T, name string) []byte {
 	t.Helper()
-	ls, err := fixtures.Lines(name)
+	b, err := recorded.Body(os.DirFS("../fixtures/recorded"), name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ls
+	return b
 }
 
 func file(t *testing.T, name string) []byte {
@@ -129,65 +132,15 @@ func graph(t *testing.T, s store.Store) store.Graph {
 	return g
 }
 
-// The events, sent as their teams, leave exactly what the hand-written
-// records leave: intake's reading of the events is the store suite's.
-func TestTheSyntheticEventsAreRecorded(t *testing.T) {
-	r := newRig(t)
-	send := func(team, name string, wantDuplicate int) {
-		for i, b := range lines(t, name) {
-			code, _, body := r.post(t, r.token(t, team), b)
-			want := `{"status":"stored"}`
-			if i == wantDuplicate {
-				want = `{"status":"duplicate"}`
-			}
-			if code != http.StatusOK || strings.TrimSpace(body) != want {
-				t.Fatalf("%s line %d: %d %s, want 200 %s", name, i+1, code, body, want)
-			}
-		}
-	}
-	send("team-ingest", "team-ingest.ndjson", -1)
-	send("team-sales", "team-sales.ndjson", 6) // line 7 repeats line 4
-	if got, want := graph(t, r.st), storetest.WantGraph(); !reflect.DeepEqual(got, want) {
-		t.Fatalf("graph:\n got %+v\nwant %+v", got, want)
-	}
-	for job, want := range storetest.WantRuns() {
-		for i := range want {
-			want[i].NominalStart = nil // the daily job is Spark's, and only Airflow's nominal time is a schedule
-		}
-		got, err := r.st.Runs(context.Background(), job, 100)
-		if err != nil || !reflect.DeepEqual(got, want) {
-			t.Fatalf("%s runs: %v\n got %+v\nwant %+v", job, err, got, want)
-		}
-	}
-	evs, err := r.st.Events(context.Background(), 100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(evs) != 10 {
-		t.Fatalf("%d raw events, want 10", len(evs))
-	}
-	first := lines(t, "team-ingest.ndjson")[0]
-	found := false
-	for _, e := range evs {
-		if bytes.Equal(e.Raw, first) {
-			found = e.Team == "team-ingest" && e.Sender == r.iss.URL+" system:serviceaccount:team-ingest:sender" &&
-				e.ReceivedAt.Equal(storetest.At(10, 0, 0, 0))
-		}
-	}
-	if !found {
-		t.Fatal("the first event is not kept byte for byte with its sender and receipt time")
-	}
-}
-
 func TestAnotherTeamsJobIsRefused(t *testing.T) {
 	r := newRig(t)
-	if code, _, body := r.post(t, r.token(t, "team-ingest"), lines(t, "team-ingest.ndjson")[0]); code != http.StatusOK {
-		t.Fatalf("%d %s", code, body)
+	if code, _, answer := r.post(t, r.token(t, "team-ingest"), body(t, "0001-flink")); code != http.StatusOK {
+		t.Fatalf("%d %s", code, answer)
 	}
 	before := graph(t, r.st)
-	code, _, body := r.post(t, r.token(t, "team-sales"), file(t, "other-team.json"))
-	if code != http.StatusForbidden || !strings.Contains(body, "another team") {
-		t.Fatalf("%d %s, want 403", code, body)
+	code, _, answer := r.post(t, r.token(t, "team-sales"), body(t, "0002-flink"))
+	if code != http.StatusForbidden || !strings.Contains(answer, "another team") {
+		t.Fatalf("%d %s, want 403", code, answer)
 	}
 	if !reflect.DeepEqual(graph(t, r.st), before) {
 		t.Fatal("a refused event changed the graph")
@@ -200,7 +153,7 @@ func TestAnotherTeamsJobIsRefused(t *testing.T) {
 func personEvent(t *testing.T, jobNamespace string) []byte {
 	t.Helper()
 	var doc map[string]any
-	if err := json.Unmarshal(file(t, "other-team.json"), &doc); err != nil {
+	if err := json.Unmarshal(body(t, "0009-spark"), &doc); err != nil {
 		t.Fatal(err)
 	}
 	doc["job"] = map[string]any{"namespace": jobNamespace, "name": "notebook"}
@@ -214,16 +167,16 @@ func personEvent(t *testing.T, jobNamespace string) []byte {
 func TestAPersonSendsForTheirTeamOnly(t *testing.T) {
 	r := newRig(t)
 	member := r.people.Person(t, "alice", []string{"/team-sales"}, "saravus")
-	if code, _, body := r.post(t, member, personEvent(t, "team-sales")); code != http.StatusOK {
-		t.Fatalf("a member: %d %s", code, body)
+	if code, _, answer := r.post(t, member, personEvent(t, "team-sales")); code != http.StatusOK {
+		t.Fatalf("a member: %d %s", code, answer)
 	}
 	g := graph(t, r.st)
 	if len(g.Jobs) != 1 || g.Jobs[0].Team != "team-sales" || g.Jobs[0].Name != "notebook" {
 		t.Fatalf("jobs %+v", g.Jobs)
 	}
 	outsider := r.people.Person(t, "bob", []string{"/team-ingest"}, "saravus")
-	if code, _, body := r.post(t, outsider, personEvent(t, "team-sales")); code != http.StatusForbidden {
-		t.Fatalf("not a member: %d %s", code, body)
+	if code, _, answer := r.post(t, outsider, personEvent(t, "team-sales")); code != http.StatusForbidden {
+		t.Fatalf("not a member: %d %s", code, answer)
 	}
 }
 
@@ -234,9 +187,9 @@ func TestMalformedEventsAreRefusedAndLogged(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		code, _, body := r.post(t, r.token(t, "team-sales"), file(t, "rejected/"+e.Name()))
-		if code != http.StatusBadRequest || !strings.Contains(body, "not an OpenLineage event") {
-			t.Errorf("%s: %d %s, want 400", e.Name(), code, body)
+		code, _, answer := r.post(t, r.token(t, "team-sales"), file(t, "rejected/"+e.Name()))
+		if code != http.StatusBadRequest || !strings.Contains(answer, "not an OpenLineage event") {
+			t.Errorf("%s: %d %s, want 400", e.Name(), code, answer)
 		}
 	}
 	if n := strings.Count(r.logs.String(), `"level":"WARN","msg":"event refused"`); n != len(entries) {
@@ -249,7 +202,7 @@ func TestMalformedEventsAreRefusedAndLogged(t *testing.T) {
 
 func TestRequestErrors(t *testing.T) {
 	r := newRig(t, func(o *intake.Options) { o.MaxBytes = 200 })
-	ev := lines(t, "team-sales.ndjson")[0]
+	ev := body(t, "0007-spark")
 	small := file(t, "rejected/not-an-object.json")
 	code, h, _ := r.post(t, "", small)
 	if code != http.StatusUnauthorized || !strings.HasPrefix(h.Get("WWW-Authenticate"), "Bearer") {
@@ -285,7 +238,7 @@ func TestRequestErrors(t *testing.T) {
 func TestUnreachableKeysAnswer503(t *testing.T) {
 	r := newRig(t)
 	r.iss.Down(true)
-	code, h, _ := r.post(t, r.token(t, "team-sales"), lines(t, "team-sales.ndjson")[0])
+	code, h, _ := r.post(t, r.token(t, "team-sales"), body(t, "0007-spark"))
 	if code != http.StatusServiceUnavailable || h.Get("Retry-After") != "5" {
 		t.Fatalf("%d, Retry-After %q", code, h.Get("Retry-After"))
 	}
@@ -298,9 +251,9 @@ func (down) Ping(context.Context) error                         { return store.E
 
 func TestAStoreThatCannotBeReached(t *testing.T) {
 	r := newRig(t, func(o *intake.Options) { o.Store = down{memory.New()} })
-	code, h, body := r.post(t, r.token(t, "team-sales"), lines(t, "team-sales.ndjson")[0])
-	if code != http.StatusServiceUnavailable || h.Get("Retry-After") != "5" || !strings.Contains(body, "store") {
-		t.Fatalf("record: %d %q %s", code, h.Get("Retry-After"), body)
+	code, h, answer := r.post(t, r.token(t, "team-sales"), body(t, "0007-spark"))
+	if code != http.StatusServiceUnavailable || h.Get("Retry-After") != "5" || !strings.Contains(answer, "store") {
+		t.Fatalf("record: %d %q %s", code, h.Get("Retry-After"), answer)
 	}
 	res, err := http.Get(r.url + "/readyz")
 	if err != nil {
@@ -324,10 +277,10 @@ func TestAStoreThatCannotBeReached(t *testing.T) {
 
 func TestTheRateIsPerSender(t *testing.T) {
 	r := newRig(t, func(o *intake.Options) { o.Rate, o.Burst = rate.Every(time.Hour), 2 })
-	sales, ev := r.token(t, "team-sales"), lines(t, "team-sales.ndjson")
+	sales, ev := r.token(t, "team-sales"), [][]byte{body(t, "0007-spark"), body(t, "0008-spark"), body(t, "0009-spark")}
 	for i := range 2 {
-		if code, _, body := r.post(t, sales, ev[i]); code != http.StatusOK {
-			t.Fatalf("event %d: %d %s", i, code, body)
+		if code, _, answer := r.post(t, sales, ev[i]); code != http.StatusOK {
+			t.Fatalf("event %d: %d %s", i, code, answer)
 		}
 	}
 	// Another token for the same sender shares its bucket.
@@ -341,21 +294,20 @@ func TestTheRateIsPerSender(t *testing.T) {
 	if code != http.StatusTooManyRequests || h.Get("Retry-After") == "" || h.Get("Retry-After") == "0" {
 		t.Fatalf("third: %d, Retry-After %q", code, h.Get("Retry-After"))
 	}
-	if code, _, body := r.post(t, r.token(t, "team-ingest"), lines(t, "team-ingest.ndjson")[0]); code != http.StatusOK {
-		t.Fatalf("another sender: %d %s", code, body)
+	if code, _, answer := r.post(t, r.token(t, "team-ingest"), body(t, "0001-flink")); code != http.StatusOK {
+		t.Fatalf("another sender: %d %s", code, answer)
 	}
 }
 
 func TestARunUnderAnotherJobIsAConflict(t *testing.T) {
 	r := newRig(t)
 	sales := r.token(t, "team-sales")
-	ev := lines(t, "team-sales.ndjson")
-	if code, _, _ := r.post(t, sales, ev[0]); code != http.StatusOK {
+	if code, _, _ := r.post(t, sales, body(t, "0007-spark")); code != http.StatusOK {
 		t.Fatal(code)
 	}
-	moved := strings.Replace(string(ev[8]), "01970000-0000-7000-8000-000000000005", "01970000-0000-7000-8000-000000000002", 1)
-	if code, _, body := r.post(t, sales, []byte(moved)); code != http.StatusConflict {
-		t.Fatalf("%d %s, want 409", code, body)
+	moved := strings.Replace(string(body(t, "0009-spark")), "01a27a71-1b7c-70ec-b594-a1c3d4b1e349", "01a27a71-1313-7b01-87bb-f0872e10c5f2", 1)
+	if code, _, answer := r.post(t, sales, []byte(moved)); code != http.StatusConflict {
+		t.Fatalf("%d %s, want 409", code, answer)
 	}
 }
 
@@ -396,13 +348,13 @@ func TestASlowBodyIsCutOff(t *testing.T) {
 }
 
 func TestTheSizeLimitIsExact(t *testing.T) {
-	ev := lines(t, "team-sales.ndjson")[0]
+	ev := body(t, "0007-spark")
 	r := newRig(t, func(o *intake.Options) { o.MaxBytes = int64(len(ev)) })
-	if code, _, body := r.post(t, r.token(t, "team-sales"), ev); code != http.StatusOK {
-		t.Fatalf("at the limit: %d %s", code, body)
+	if code, _, answer := r.post(t, r.token(t, "team-sales"), ev); code != http.StatusOK {
+		t.Fatalf("at the limit: %d %s", code, answer)
 	}
 	over := append(append([]byte{}, ev...), ' ')
-	if code, _, body := r.post(t, r.token(t, "team-sales"), over); code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("one byte over: %d %s", code, body)
+	if code, _, answer := r.post(t, r.token(t, "team-sales"), over); code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("one byte over: %d %s", code, answer)
 	}
 }

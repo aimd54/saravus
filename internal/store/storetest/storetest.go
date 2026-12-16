@@ -24,7 +24,7 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		name string
 		f    func(t *testing.T, s store.Store)
 	}{
-		{"RecordsTheSyntheticEvents", recordsTheSyntheticEvents},
+		{"RecordsASmallHistory", recordsASmallHistory},
 		{"ARepeatIsRecordedOnce", aRepeatIsRecordedOnce},
 		{"ConcurrentRepeatsAreRecordedOnce", concurrentRepeatsAreRecordedOnce},
 		{"OrderDoesNotMatter", orderDoesNotMatter},
@@ -101,12 +101,12 @@ var wantSparkRuns = []store.Run{
 		Outcome: store.Completed, NominalStart: ptr(At(2, 2, 0, 0)), Rows: ptr(int64(48211))},
 }
 
-// WantGraph is the graph the synthetic events leave behind.
+// WantGraph is the graph Sales leaves behind.
 func WantGraph() store.Graph {
 	return store.Graph{Datasets: slices.Clone(wantDatasets), Jobs: slices.Clone(wantJobs), Edges: slices.Clone(wantEdges)}
 }
 
-// WantRuns are the runs they leave behind, by job, newest first.
+// WantRuns are the runs it leaves behind, by job, newest first.
 func WantRuns() map[lineage.Ref][]store.Run {
 	return map[lineage.Ref][]store.Run{
 		Flink: {{ID: RunID(1), Job: Flink, Start: ptr(At(1, 0, 0, 0))}},
@@ -153,7 +153,7 @@ func equal(t *testing.T, what string, got, want any) {
 	}
 }
 
-func recordsTheSyntheticEvents(t *testing.T, s store.Store) {
+func recordsASmallHistory(t *testing.T, s store.Store) {
 	if n := recordAll(t, s, Sales()); n != 10 {
 		t.Fatalf("%d events stored, want 10 (11 sent, one a repeat)", n)
 	}

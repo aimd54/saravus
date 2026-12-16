@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/aimd54/saravus/internal/fixtures"
+	"github.com/aimd54/saravus/internal/fixtures/recorded"
 	"github.com/aimd54/saravus/internal/lineage"
 )
 
@@ -31,69 +32,64 @@ func TestSchemaIsTheRecordedFile(t *testing.T) {
 	}
 }
 
-func lines(t *testing.T, name string) [][]byte {
+// body returns a recorded body, as in "0007-spark".
+func body(t *testing.T, name string) []byte {
 	t.Helper()
-	ls, err := fixtures.Lines(name)
+	b, err := recorded.Body(os.DirFS("../fixtures/recorded"), name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ls) == 0 {
-		t.Fatalf("%s holds no events", name)
+	return b
+}
+
+func parse(t *testing.T, name string) lineage.Event {
+	t.Helper()
+	e, err := lineage.Parse(body(t, name))
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
 	}
-	return ls
+	return e
 }
 
 func TestParseRunEvent(t *testing.T) {
-	ls := lines(t, "team-sales.ndjson")
-	e, err := lineage.Parse(ls[3]) // the FAIL of R3
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := time.Date(2026, 11, 3, 2, 9, 30, 0, time.UTC)
+	e := parse(t, "0072-trino")
+	want := time.Date(2026, 12, 15, 16, 3, 59, 716252387, time.UTC)
 	if e.Kind != lineage.KindRun || e.Type != lineage.Fail || !e.Time.Equal(want) {
 		t.Fatalf("kind %q type %q time %v", e.Kind, e.Type, e.Time)
 	}
-	if e.RunID != "01970000-0000-7000-8000-000000000003" {
+	if e.RunID != "01a27a72-47ca-73be-892d-a85baea2cdf2" {
 		t.Fatalf("run id %q", e.RunID)
 	}
-	if e.Job.Ref != (lineage.Ref{Namespace: "team-sales", Name: "gold-revenue-daily"}) {
+	if e.Job.Ref != (lineage.Ref{Namespace: "team-sales", Name: "20261215_160359_00005_izzmi"}) {
 		t.Fatalf("job %+v", e.Job.Ref)
 	}
-	if e.RunFacets.ErrorMessageRunFacet == nil || e.RunFacets.ErrorMessageRunFacet.Message != "Table not found: ingest.orders_v2" {
+	if e.RunFacets.ErrorMessageRunFacet == nil || e.RunFacets.ErrorMessageRunFacet.Message != "Division by zero" {
 		t.Fatalf("error message facet %+v", e.RunFacets.ErrorMessageRunFacet)
 	}
-	if len(e.Inputs) != 1 || e.Inputs[0].String() != "iceberg://polaris.internal/ingest/ingest.orders" {
+	if len(e.Inputs) != 1 || e.Inputs[0].String() != "trino://trino:8080/lake.gold.revenue" {
 		t.Fatalf("inputs %+v", e.Inputs)
 	}
-	if len(e.Outputs) != 1 || e.Outputs[0].String() != "iceberg://polaris.internal/sales/gold.revenue" {
+	if len(e.Outputs) != 1 || e.Outputs[0].String() != "trino://trino:8080/lake.gold.revenue_by_day" {
 		t.Fatalf("outputs %+v", e.Outputs)
 	}
 	jt := e.Job.Facets.JobTypeJobFacet
-	if jt == nil || jt.ProcessingType != "BATCH" || jt.Integration != "SPARK" {
+	if jt == nil || jt.ProcessingType != "BATCH" || jt.Integration != "TRINO" {
 		t.Fatalf("job type %+v", jt)
 	}
 }
 
 func TestParseReadsOutputStatisticsAndParent(t *testing.T) {
-	ls := lines(t, "team-sales.ndjson")
-	done, err := lineage.Parse(ls[1])
-	if err != nil {
-		t.Fatal(err)
-	}
+	done := parse(t, "0014-spark")
 	st := done.Outputs[0].OutputFacets.OutputStatisticsOutputDatasetFacet
-	if st == nil || st.RowCount == nil || *st.RowCount != 48211 {
+	if st == nil || st.RowCount == nil || *st.RowCount != 1 {
 		t.Fatalf("output statistics %+v", st)
 	}
-	start, err := lineage.Parse(ls[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := start.RunFacets.ParentRunFacet
-	if p == nil || p.Run.RunID != "01970000-0000-7000-9000-000000000002" {
+	p := done.RunFacets.ParentRunFacet
+	if p == nil || p.Run.RunID != "01a27a71-1313-7b01-87bb-f0872e10c5f2" {
 		t.Fatalf("parent %+v", p)
 	}
-	n := start.RunFacets.NominalTimeRunFacet
-	if n == nil || !n.NominalStartTime.Equal(time.Date(2026, 11, 2, 2, 0, 0, 0, time.UTC)) {
+	n := parse(t, "0006-airflow").RunFacets.NominalTimeRunFacet
+	if n == nil || !n.NominalStartTime.Equal(time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)) {
 		t.Fatalf("nominal time %+v", n)
 	}
 }
@@ -124,9 +120,8 @@ func TestParseRefusesWhatTheSchemaRefuses(t *testing.T) {
 }
 
 func TestParseDropsAFacetOfTheWrongShape(t *testing.T) {
-	ls := lines(t, "team-sales.ndjson")
 	var doc map[string]any
-	if err := json.Unmarshal(ls[2], &doc); err != nil { // the START of R3
+	if err := json.Unmarshal(body(t, "0006-airflow"), &doc); err != nil {
 		t.Fatal(err)
 	}
 	// Still a valid facet for the schema (an object with _producer and
@@ -144,7 +139,7 @@ func TestParseDropsAFacetOfTheWrongShape(t *testing.T) {
 	if e.RunFacets.NominalTimeRunFacet != nil {
 		t.Fatal("the bad facet was kept")
 	}
-	if p := e.RunFacets.ParentRunFacet; p == nil || p.Run.RunID != "01970000-0000-7000-9000-000000000003" {
+	if p := e.RunFacets.ParentRunFacet; p == nil || p.Run.RunID != "01a26cb3-0000-78a0-88ad-d9e6564dae73" {
 		t.Fatalf("the good facet beside it was lost: %+v", p)
 	}
 	if !slices.Equal(e.Dropped, []string{"run.nominalTime"}) {
@@ -153,28 +148,26 @@ func TestParseDropsAFacetOfTheWrongShape(t *testing.T) {
 }
 
 func TestKeyIsTheRunTypeAndTime(t *testing.T) {
-	ls := lines(t, "team-sales.ndjson")
-	parse := func(i int) lineage.Event {
-		e, err := lineage.Parse(ls[i])
+	fail := parse(t, "0067-airflow")
+	if fail.Type != lineage.Fail || fail.Key() != parse(t, "0067-airflow").Key() {
+		t.Fatal("an exact repeat has another key")
+	}
+	changed := func(from, to string) lineage.Event {
+		old := string(body(t, "0067-airflow"))
+		if strings.Count(old, from) != 1 {
+			t.Fatalf("%q occurs %d times", from, strings.Count(old, from))
+		}
+		e, err := lineage.Parse([]byte(strings.Replace(old, from, to, 1)))
 		if err != nil {
 			t.Fatal(err)
 		}
 		return e
 	}
-	fail, again, abort := parse(3), parse(6), parse(7)
-	if fail.Key() != again.Key() {
-		t.Fatal("an exact repeat has another key")
-	}
-	if fail.Key() == abort.Key() {
+	if changed(`"FAIL"`, `"ABORT"`).Key() == fail.Key() {
 		t.Fatal("another type of the same run shares the key")
 	}
 	// The same instant written in another zone is the same event.
-	shifted := strings.Replace(string(ls[3]), `"2026-11-03T02:09:30Z"`, `"2026-11-03T03:09:30+01:00"`, 1)
-	e, err := lineage.Parse([]byte(shifted))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if e.Key() != fail.Key() {
+	if changed(`"eventTime": "2026-12-15T16:03:41.870376+00:00"`, `"eventTime": "2026-12-15T17:03:41.870376+01:00"`).Key() != fail.Key() {
 		t.Fatal("the same instant in another zone has another key")
 	}
 }

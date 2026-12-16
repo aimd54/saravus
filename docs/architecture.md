@@ -453,17 +453,24 @@ the last journey viewed in the tab.
   process, with discovery, keys and tokens signed with them, so token
   verification is tested without a network. The contract suite in
   `internal/store/storetest` runs against the memory store in every test
-  run and against Postgres under the `postgres` build tag. The events in
-  `internal/fixtures/synthetic` were written by hand from the 2-0-2
-  specification; each one, and each of its facets, names that directory
-  as its producer, and a test keeps them so, so they cannot be mistaken
-  for events an engine recorded.
+  run and against Postgres under the `postgres` build tag.
+- **Recorded events.** `internal/fixtures/recorded` holds what unmodified
+  engines sent, recorded by `make characterize`
+  ([ADR-0009](adr/0009-recorded-fixtures.md)) and described in
+  [docs/characterization.md](characterization.md). Intake's tests send
+  every recorded event, in order and in reverse, and check the jobs,
+  edges, owners and outcomes it leaves; `internal/replay` pins the
+  journey drawn from them, from Kafka to a dashboard, in a golden file.
+  `internal/fixtures/synthetic` holds what no engine was recorded
+  sending, written by hand from the 2-0-2 specification: a dashboard's
+  event, which names that directory as its producer, and events the
+  schema refuses.
 - **Postgres.** `make test-postgres` starts Postgres in a container pinned
   by digest, runs the tests tagged `postgres` and removes it; Docker is
   needed. Beside the contract suite, these test the migrator (twice, under
   the lock, concurrently, a newer or renamed migration, a failed one
   leaving nothing), `intake` and `web` as commands against a real
-  database, and replaying the synthetic events twice through intake,
+  database, and replaying the recorded events twice through intake,
   which must change nothing the second time. `make check` includes it.
 - **Interface.** Vitest and Testing Library, in jsdom, test the decoder
   against the Go side's golden files, the tokens' values, the silhouettes'

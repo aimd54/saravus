@@ -103,6 +103,11 @@ func Events(fsys fs.FS) ([]Event, error) {
 	return out, nil
 }
 
+// Body returns the recorded body name, as in "0001-flink".
+func Body(fsys fs.FS, name string) ([]byte, error) {
+	return fs.ReadFile(fsys, path.Join("http", name+".json"))
+}
+
 // Terminal reports whether the event ends its run.
 func (e RunEvent) Terminal() bool {
 	switch e.EventType {
