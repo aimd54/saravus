@@ -1,0 +1,28 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# The ownership patterns and aliases for the names in the recording. Tests
+# add the senders.
+ownership:
+  workloads:
+    - match: ^team-([a-z0-9-]+)$
+      team: team-$1
+  datasets:
+    - match: ^(kafka://kafka:9092/|iceberg://lakehouse/lake\.ingest\.)
+      team: team-ingest
+    - match: ^iceberg://lakehouse/lake\.gold\.
+      team: team-sales
+
+datasets:
+  aliases:
+    # Flink gives the catalog's name and no namespace.
+    - match: /lake\.([^.]+)\.([^.]+)
+      namespace: iceberg://lakehouse
+      name: lake.$1.$2
+    # Spark gives the table's location in the warehouse.
+    - match: s3://warehouse/lake/([^/]+)/([^/]+)
+      namespace: iceberg://lakehouse
+      name: lake.$1.$2
+    - match: trino://trino:8080/lake\.([^.]+)\.([^.]+)
+      namespace: iceberg://lakehouse
+      name: lake.$1.$2

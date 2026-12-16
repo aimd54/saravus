@@ -16,3 +16,4 @@ changes only through a new record superseding it.
 | [0008](0008-a-quiet-stream-and-an-absent-store.md) | A quiet stream, and a store that cannot be reached | accepted |
 | [0009](0009-recorded-fixtures.md) | Recorded events from a harness, tied to their pins | accepted |
 | [0010](0010-a-failed-run-stays-failed.md) | A failed run stays failed | accepted |
+| [0011](0011-dataset-aliases.md) | Configured aliases give a table one name | accepted |

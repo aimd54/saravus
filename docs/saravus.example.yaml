@@ -45,6 +45,29 @@ ownership:
       team: team-$1
     - match: ^iceberg://[^/]+/([a-z0-9-]+)/
       team: team-$1
+    - match: ^iceberg://lakehouse/lake\.ingest\.
+      team: team-ingest
+    - match: ^iceberg://lakehouse/lake\.gold\.
+      team: team-sales
+
+# Engines name one table in different ways. The first alias whose match
+# covers a dataset's whole namespace/name gives it another namespace and
+# name, with $1 and so on taken from the match; a dataset none covers
+# keeps its own. The dataset patterns above see the name given here.
+datasets:
+  aliases:
+    # Flink: the catalog's name, and an empty namespace.
+    - match: /lake\.([^.]+)\.([^.]+)
+      namespace: iceberg://lakehouse
+      name: lake.$1.$2
+    # Spark: the table's location in the warehouse.
+    - match: s3://warehouse/lake/([^/]+)/([^/]+)
+      namespace: iceberg://lakehouse
+      name: lake.$1.$2
+    # Trino: its own address.
+    - match: trino://trino\.internal:8080/lake\.([^.]+)\.([^.]+)
+      namespace: iceberg://lakehouse
+      name: lake.$1.$2
 
 intake:
   maxEventBytes: 1048576

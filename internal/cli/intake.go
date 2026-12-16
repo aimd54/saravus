@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/time/rate"
 
+	"github.com/aimd54/saravus/internal/alias"
 	"github.com/aimd54/saravus/internal/config"
 	"github.com/aimd54/saravus/internal/intake"
 	"github.com/aimd54/saravus/internal/owner"
@@ -40,6 +41,10 @@ func newIntakeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			aliases, err := alias.Compile(cfg.Datasets.Aliases)
+			if err != nil {
+				return err
+			}
 			url, err := config.DatabaseURL()
 			if err != nil {
 				return err
@@ -56,7 +61,7 @@ func newIntakeCmd() *cobra.Command {
 			log := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), nil))
 			go prune(ctx, st, log)
 			return serve(ctx, cmd, "intake", addr, intake.New(intake.Options{
-				Verifier: v, Owners: rules, Store: st, Log: log, MaxBytes: cfg.Intake.MaxEventBytes,
+				Verifier: v, Owners: rules, Aliases: aliases, Store: st, Log: log, MaxBytes: cfg.Intake.MaxEventBytes,
 				Rate: rate.Limit(cfg.Intake.Rate.PerSecond), Burst: cfg.Intake.Rate.Burst,
 			}))
 		},

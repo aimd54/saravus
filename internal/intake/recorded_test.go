@@ -12,8 +12,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aimd54/saravus/internal/alias"
+	"github.com/aimd54/saravus/internal/config"
 	"github.com/aimd54/saravus/internal/fixtures/recorded"
+	"github.com/aimd54/saravus/internal/intake"
 	"github.com/aimd54/saravus/internal/lineage"
+	"github.com/aimd54/saravus/internal/owner"
 	"github.com/aimd54/saravus/internal/store"
 )
 
@@ -82,7 +86,18 @@ func outcomes(t *testing.T, s store.Store, job lineage.Ref) map[store.Outcome]in
 // The recording, each event sent as its engine's team, leaves the jobs,
 // edges and outcomes the harness's scenario produced.
 func TestTheRecordingThroughIntake(t *testing.T) {
-	r := newRig(t)
+	c, err := config.Load("../fixtures/recorded/testdata/saravus.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := newRig(t, func(o *intake.Options) {
+		if o.Owners, err = owner.Compile(c.Ownership); err != nil {
+			t.Fatal(err)
+		}
+		if o.Aliases, err = alias.Compile(c.Datasets.Aliases); err != nil {
+			t.Fatal(err)
+		}
+	})
 	evs := recordedEvents(t)
 	r.sendRecorded(t, evs, "stored")
 	g := graph(t, r.st)
@@ -105,21 +120,33 @@ func TestTheRecordingThroughIntake(t *testing.T) {
 	}
 	created, failed := queries[0].Name, queries[1].Name
 	want := []string{
-		appendJob.Name + " reads s3://warehouse/lake/ingest/orders",
-		appendJob.Name + " writes s3://warehouse/lake/gold/revenue",
-		createJob.Name + " writes s3://warehouse/lake/gold/revenue",
+		appendJob.Name + " reads iceberg://lakehouse/lake.ingest.orders",
+		appendJob.Name + " writes iceberg://lakehouse/lake.gold.revenue",
+		createJob.Name + " writes iceberg://lakehouse/lake.gold.revenue",
 		ingestJob.Name + " reads kafka://kafka:9092/orders",
-		ingestJob.Name + " writes /lake.ingest.orders",
+		ingestJob.Name + " writes iceberg://lakehouse/lake.ingest.orders",
 		failedJob.Name + " reads kafka://kafka:9092/orders",
-		failedJob.Name + " writes /lake.ingest.orders",
-		created + " reads trino://trino:8080/lake.gold.revenue",
-		created + " writes trino://trino:8080/lake.gold.revenue_by_day",
-		failed + " reads trino://trino:8080/lake.gold.revenue",
-		failed + " writes trino://trino:8080/lake.gold.revenue_by_day",
+		failedJob.Name + " writes iceberg://lakehouse/lake.ingest.orders",
+		created + " reads iceberg://lakehouse/lake.gold.revenue",
+		created + " writes iceberg://lakehouse/lake.gold.revenue_by_day",
+		failed + " reads iceberg://lakehouse/lake.gold.revenue",
+		failed + " writes iceberg://lakehouse/lake.gold.revenue_by_day",
 	}
 	slices.Sort(want)
 	if got := edgeNames(g); !slices.Equal(got, want) {
 		t.Errorf("edges:\n got %s\nwant %s", strings.Join(got, "\n     "), strings.Join(want, "\n     "))
+	}
+	owners := map[string]string{}
+	for _, d := range g.Datasets {
+		owners[d.String()] = d.Team
+	}
+	if want := map[string]string{
+		"kafka://kafka:9092/orders":                    "team-ingest",
+		"iceberg://lakehouse/lake.ingest.orders":       "team-ingest",
+		"iceberg://lakehouse/lake.gold.revenue":        "team-sales",
+		"iceberg://lakehouse/lake.gold.revenue_by_day": "team-sales",
+	}; !reflect.DeepEqual(owners, want) {
+		t.Errorf("datasets %v, want %v", owners, want)
 	}
 	for job, want := range map[lineage.Ref]map[store.Outcome]int{
 		ingestJob:  {store.Aborted: 1},

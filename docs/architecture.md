@@ -172,7 +172,8 @@ A sender is a workload or a person, by its issuer's `kind`, and
   same team through the `people` patterns; otherwise the event is
   refused.
 - A dataset belongs to the team its `namespace/name` names through the
-  `datasets` patterns. One no pattern names is `unowned`.
+  `datasets` patterns, after its alias is applied. One no pattern names
+  is `unowned`.
 
 A job's team is fixed by its first event. An event for that job from
 another team is refused with 403 and changes nothing, so every edge is a
@@ -183,7 +184,8 @@ claim made by the job's own team.
 `intake` reads one YAML file, given with `--config`, once at start
 ([ADR-0007](adr/0007-configuration.md)). Unknown keys are refused and
 every error is listed at once. It holds the `senders` (issuer, audience,
-kind, and where to find the keys), the `ownership` patterns and the
+kind, and where to find the keys), the `ownership` patterns, the
+`datasets` aliases and the
 `intake` limits. The database URL is read only from
 `SARAVUS_DATABASE_URL`, so the file can sit in a ConfigMap and the URL in
 a Secret; `web` needs only the URL.
@@ -195,6 +197,12 @@ dataset pattern starts with `^`. The first pattern that matches names the
 team, with `$1` and so on taken from it. An issuer and its keys must use
 https, except on a loopback address: a `jwksURL`, the key set's address
 from discovery and every redirect while fetching the keys.
+
+Engines name one table in different ways, so `datasets.aliases` gives
+each of those names the same one, at intake
+([ADR-0011](adr/0011-dataset-aliases.md)). An alias must match a
+dataset's `namespace/name` whole, and the first that matches decides. A
+changed alias applies to events received afterwards.
 [docs/saravus.example.yaml](saravus.example.yaml) documents every key,
 and a test loads it.
 

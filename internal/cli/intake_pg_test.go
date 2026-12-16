@@ -111,3 +111,51 @@ ownership:
 		t.Fatalf("readyz: %d", res.StatusCode)
 	}
 }
+
+// The command applies the configuration's aliases, before ownership.
+func TestIntakeAppliesAliases(t *testing.T) {
+	db := pgtest.NewDB(t)
+	t.Setenv("SARAVUS_DATABASE_URL", db)
+	iss := sendertest.NewIssuer(t)
+	rules, err := os.ReadFile("../fixtures/recorded/testdata/saravus.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := filepath.Join(t.TempDir(), "saravus.yaml")
+	senders := fmt.Appendf(nil, "\nsenders:\n  - {issuer: %q, audience: saravus, kind: workload}\n", iss.URL)
+	if err := os.WriteFile(cfg, append(rules, senders...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	url := start(t, "intake", "--config", cfg, "--addr", "127.0.0.1:0")
+	ev, err := os.ReadFile("../fixtures/recorded/http/0001-flink.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequest(http.MethodPost, url+"/api/v1/lineage", bytes.NewReader(ev))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+iss.Workload(t, "team-ingest", "saravus"))
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("POST: %d", res.StatusCode)
+	}
+	s, err := postgres.Open(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	g, err := s.Graph(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	teams := map[string]string{}
+	for _, d := range g.Datasets {
+		teams[d.String()] = d.Team
+	}
+	if len(teams) != 2 || teams["iceberg://lakehouse/lake.ingest.orders"] != "team-ingest" || teams["kafka://kafka:9092/orders"] != "team-ingest" {
+		t.Fatalf("datasets in Postgres: %v", teams)
+	}
+}

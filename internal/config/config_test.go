@@ -4,6 +4,7 @@
 package config_test
 
 import (
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -19,8 +20,11 @@ func TestTheExampleLoads(t *testing.T) {
 	if len(c.Senders) != 2 || c.Senders[0].Kind != "workload" || c.Senders[1].GroupsClaim != "groups" {
 		t.Fatalf("senders %+v", c.Senders)
 	}
-	if len(c.Ownership.Datasets) != 2 || c.Ownership.Datasets[1].Team != "team-$1" {
+	if len(c.Ownership.Datasets) != 4 || c.Ownership.Datasets[1].Team != "team-$1" {
 		t.Fatalf("datasets %+v", c.Ownership.Datasets)
+	}
+	if len(c.Datasets.Aliases) != 3 || c.Datasets.Aliases[1].Name != "lake.$1.$2" {
+		t.Fatalf("aliases %+v", c.Datasets.Aliases)
 	}
 	if c.Intake.MaxEventBytes != 1<<20 || c.Intake.Rate.PerSecond != 20 || c.Intake.Rate.Burst != 100 {
 		t.Fatalf("intake %+v", c.Intake)
@@ -115,5 +119,33 @@ func TestDatabaseURL(t *testing.T) {
 	t.Setenv(config.DatabaseEnv, "postgres://db.internal/saravus")
 	if u, err := config.DatabaseURL(); err != nil || u != "postgres://db.internal/saravus" {
 		t.Fatalf("%q, %v", u, err)
+	}
+}
+
+func TestAnAliasNamesGroupsItsMatchHas(t *testing.T) {
+	for _, tc := range []struct{ match, namespace, name, want string }{
+		{`a/(.+)`, "n", "x.$1", ""},
+		{`a/(?P<table>.+)`, "n", "x.${table}", ""},
+		{`a/(.+)`, "n", "${1}_x", ""},
+		{`a/(.+)`, "n", "$$2", ""},
+		{`a/(.+)`, "n", "$1_x", `no group "1_x"`},
+		{`a/(.+)`, "n$2", "x", `no group "2"`},
+		{`a/(.+)`, "n", "${table}", `no group "table"`},
+		{`a/(`, "n", "x", "missing closing )"},
+		{`a/(.+)`, "", "x", "are required"},
+		{`a/(.+)`, "n", "", "are required"},
+		{"", "n", "x", "are required"},
+	} {
+		y := fmt.Sprintf("datasets:\n  aliases:\n    - {match: '%s', namespace: '%s', name: '%s'}\n", tc.match, tc.namespace, tc.name)
+		_, err := config.Parse([]byte(y))
+		if tc.want == "" {
+			if err != nil {
+				t.Errorf("%s: %v", y, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), "datasets.aliases[0]") || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err %v, want %q", y, err, tc.want)
+		}
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -28,6 +29,7 @@ const DatabaseEnv = "SARAVUS_DATABASE_URL"
 type Config struct {
 	Senders   []Sender  `yaml:"senders"`
 	Ownership Ownership `yaml:"ownership"`
+	Datasets  Datasets  `yaml:"datasets"`
 	Intake    Intake    `yaml:"intake"`
 }
 
@@ -54,6 +56,19 @@ type Ownership struct {
 	People     []Pattern `yaml:"people"`
 	PersonJobs []Pattern `yaml:"personJobs"`
 	Datasets   []Pattern `yaml:"datasets"`
+}
+
+// Datasets holds the rules that name datasets.
+type Datasets struct {
+	Aliases []Alias `yaml:"aliases"`
+}
+
+// Alias gives every dataset whose namespace/name it matches another
+// namespace and name, which may hold $1 and so on from the match.
+type Alias struct {
+	Match     string `yaml:"match"`
+	Namespace string `yaml:"namespace"`
+	Name      string `yaml:"name"`
 }
 
 // Intake holds intake's limits.
@@ -161,6 +176,22 @@ func (c Config) validate() error {
 			}
 		}
 	}
+	for i, a := range c.Datasets.Aliases {
+		at := fmt.Sprintf("datasets.aliases[%d]", i)
+		if a.Match == "" || a.Namespace == "" || a.Name == "" {
+			add("%s: match, namespace and name are required", at)
+		}
+		re, err := regexp.Compile(a.Match)
+		if err != nil {
+			add("%s: %v", at, err)
+			continue
+		}
+		for _, g := range append(groups(a.Namespace), groups(a.Name)...) {
+			if n, err := strconv.Atoi(g); (err == nil && n > re.NumSubexp()) || (err != nil && re.SubexpIndex(g) < 0) {
+				add("%s: match has no group %q (write ${1}_x for group 1 followed by _x)", at, g)
+			}
+		}
+	}
 	if c.Intake.MaxEventBytes < 1 || c.Intake.MaxEventBytes > maxEventBytes {
 		add("intake.maxEventBytes %d: from 1 to %d", c.Intake.MaxEventBytes, maxEventBytes)
 	}
@@ -173,6 +204,21 @@ func (c Config) validate() error {
 	// The patterns come from a map, so sort for a stable message.
 	slices.SortStableFunc(errs, func(a, b error) int { return cmp.Compare(a.Error(), b.Error()) })
 	return errors.Join(errs...)
+}
+
+var groupRef = regexp.MustCompile(`\$\$|\$(\w+)|\$\{(\w+)\}`)
+
+// groups lists the groups a replacement names, as regexp.Expand reads it:
+// $name takes the longest run of letters, digits and underscores, and $$
+// is a dollar sign.
+func groups(template string) []string {
+	var out []string
+	for _, m := range groupRef.FindAllStringSubmatch(template, -1) {
+		if g := m[1] + m[2]; g != "" {
+			out = append(out, g)
+		}
+	}
+	return out
 }
 
 // Secure reports whether keys may be fetched from u: over https, or over

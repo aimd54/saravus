@@ -26,12 +26,14 @@ func (h *handler) record(s sender.Sender, e lineage.Event, raw []byte) (store.Re
 		return r, err
 	}
 	r.Job = &store.JobClaim{Ref: e.Job.Ref, Kind: kind(e.Job), Integration: integration(e.Job)}
-	for _, d := range e.Inputs {
-		r.Datasets = append(r.Datasets, h.dataset(d.Ref))
+	for _, in := range e.Inputs {
+		d := h.dataset(in.Ref)
+		r.Datasets = append(r.Datasets, d)
 		r.Edges = append(r.Edges, store.EdgeClaim{Dataset: d.Ref, Access: store.Reads})
 	}
-	for _, d := range e.Outputs {
-		r.Datasets = append(r.Datasets, h.dataset(d.Ref))
+	for _, out := range e.Outputs {
+		d := h.dataset(out.Ref)
+		r.Datasets = append(r.Datasets, d)
 		r.Edges = append(r.Edges, store.EdgeClaim{Dataset: d.Ref, Access: store.Writes})
 	}
 	if e.Kind == lineage.KindRun {
@@ -40,7 +42,9 @@ func (h *handler) record(s sender.Sender, e lineage.Event, raw []byte) (store.Re
 	return r, nil
 }
 
+// dataset names a dataset by its alias, which also decides its team.
 func (h *handler) dataset(ref lineage.Ref) store.Dataset {
+	ref = h.o.Aliases.Resolve(ref)
 	return store.Dataset{Ref: ref, Team: h.o.Owners.DatasetTeam(ref), Topic: strings.HasPrefix(ref.Namespace, "kafka://")}
 }
 

@@ -23,6 +23,7 @@ import (
 
 	"golang.org/x/time/rate"
 
+	"github.com/aimd54/saravus/internal/alias"
 	"github.com/aimd54/saravus/internal/lineage"
 	"github.com/aimd54/saravus/internal/owner"
 	"github.com/aimd54/saravus/internal/sender"
@@ -38,6 +39,7 @@ type Verifier interface {
 type Options struct {
 	Verifier Verifier
 	Owners   owner.Rules
+	Aliases  alias.Rules
 	Store    store.Store
 	Log      *slog.Logger
 	MaxBytes int64
