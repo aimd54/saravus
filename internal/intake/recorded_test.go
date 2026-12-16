@@ -1,0 +1,160 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package intake_test
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/aimd54/saravus/internal/fixtures/recorded"
+	"github.com/aimd54/saravus/internal/lineage"
+	"github.com/aimd54/saravus/internal/store"
+)
+
+func recordedEvents(t *testing.T) []recorded.Event {
+	t.Helper()
+	evs, err := recorded.Events(os.DirFS("../fixtures/recorded"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) == 0 {
+		t.Fatal("the recording holds no event")
+	}
+	return evs
+}
+
+// sendRecorded posts each event as its engine's team and checks that
+// intake answers with status.
+func (r *rig) sendRecorded(t *testing.T, evs []recorded.Event, status string) {
+	t.Helper()
+	for _, e := range evs {
+		code, _, body := r.post(t, r.token(t, recorded.Teams[e.Engine]), e.Body)
+		if code != http.StatusOK || strings.TrimSpace(body) != `{"status":"`+status+`"}` {
+			t.Fatalf("%s: %d %s, want 200 %s", e.File, code, body, status)
+		}
+	}
+}
+
+// edgeNames lists a graph's edges as "job access dataset", sorted.
+func edgeNames(g store.Graph) []string {
+	var out []string
+	for _, e := range g.Edges {
+		out = append(out, e.Job.Name+" "+string(e.Access)+" "+e.Dataset.String())
+	}
+	slices.Sort(out)
+	return out
+}
+
+var (
+	ingestJob = lineage.Ref{Namespace: "team-ingest", Name: "ingest-orders"}
+	failedJob = lineage.Ref{Namespace: "team-ingest", Name: "ingest-orders-failing"}
+	dagJob    = lineage.Ref{Namespace: "team-sales", Name: "daily_revenue"}
+	taskJob   = lineage.Ref{Namespace: "team-sales", Name: "daily_revenue.compute_revenue"}
+	createJob = lineage.Ref{Namespace: "team-sales", Name: "daily_revenue.create_table.gold_revenue"}
+	appendJob = lineage.Ref{Namespace: "team-sales", Name: "daily_revenue.append_data.lake_gold_revenue"}
+)
+
+const (
+	trinoPrefix = "team-sales/2" // Trino names a job by its query's ID, which starts with the year
+)
+
+// outcomes counts a job's runs by how they ended.
+func outcomes(t *testing.T, s store.Store, job lineage.Ref) map[store.Outcome]int {
+	t.Helper()
+	rs, err := s.Runs(context.Background(), job, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[store.Outcome]int{}
+	for _, r := range rs {
+		out[r.Outcome]++
+	}
+	return out
+}
+
+// The recording, each event sent as its engine's team, leaves the jobs,
+// edges and outcomes the harness's scenario produced.
+func TestTheRecordingThroughIntake(t *testing.T) {
+	r := newRig(t)
+	evs := recordedEvents(t)
+	r.sendRecorded(t, evs, "stored")
+	g := graph(t, r.st)
+
+	teams := map[string]string{}
+	var queries []lineage.Ref
+	for _, j := range g.Jobs {
+		teams[j.String()] = j.Team
+		if strings.HasPrefix(j.String(), trinoPrefix) {
+			queries = append(queries, j.Ref)
+		}
+	}
+	if len(g.Jobs) != 8 || len(queries) != 2 {
+		t.Fatalf("%d jobs, %d of them queries; want 8 and 2: %v", len(g.Jobs), len(queries), teams)
+	}
+	for job, team := range teams {
+		if want, _, _ := strings.Cut(job, "/"); team != want {
+			t.Errorf("%s belongs to %s", job, team)
+		}
+	}
+	created, failed := queries[0].Name, queries[1].Name
+	want := []string{
+		appendJob.Name + " reads s3://warehouse/lake/ingest/orders",
+		appendJob.Name + " writes s3://warehouse/lake/gold/revenue",
+		createJob.Name + " writes s3://warehouse/lake/gold/revenue",
+		ingestJob.Name + " reads kafka://kafka:9092/orders",
+		ingestJob.Name + " writes /lake.ingest.orders",
+		failedJob.Name + " reads kafka://kafka:9092/orders",
+		failedJob.Name + " writes /lake.ingest.orders",
+		created + " reads trino://trino:8080/lake.gold.revenue",
+		created + " writes trino://trino:8080/lake.gold.revenue_by_day",
+		failed + " reads trino://trino:8080/lake.gold.revenue",
+		failed + " writes trino://trino:8080/lake.gold.revenue_by_day",
+	}
+	slices.Sort(want)
+	if got := edgeNames(g); !slices.Equal(got, want) {
+		t.Errorf("edges:\n got %s\nwant %s", strings.Join(got, "\n     "), strings.Join(want, "\n     "))
+	}
+	for job, want := range map[lineage.Ref]map[store.Outcome]int{
+		ingestJob:  {store.Aborted: 1},
+		failedJob:  {store.Failed: 1},
+		dagJob:     {store.Completed: 9, store.Failed: 1}, // five DAG runs and five Spark applications
+		taskJob:    {store.Completed: 4, store.Failed: 1},
+		createJob:  {store.Completed: 5},
+		queries[0]: {store.Completed: 1},
+		queries[1]: {store.Failed: 1},
+	} {
+		if got := outcomes(t, r.st, job); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: outcomes %v, want %v", job, got, want)
+		}
+	}
+
+	r.sendRecorded(t, evs, "duplicate")
+	if !reflect.DeepEqual(graph(t, r.st), g) {
+		t.Error("sending the recording again changed the graph")
+	}
+
+	// Refused: another team's job, and a token for another audience.
+	first := evs[0]
+	if first.Engine != "flink" {
+		t.Fatalf("the first event is %s's, want flink's", first.Engine)
+	}
+	if code, _, body := r.post(t, r.token(t, "team-sales"), first.Body); code != http.StatusForbidden || !strings.Contains(body, "another team") {
+		t.Errorf("flink's event from team-sales: %d %s, want 403", code, body)
+	}
+	if code, _, body := r.post(t, r.iss.Workload(t, "team-ingest", "catalog"), first.Body); code != http.StatusUnauthorized {
+		t.Errorf("a token for another audience: %d %s, want 401", code, body)
+	}
+	if !reflect.DeepEqual(graph(t, r.st), g) {
+		t.Error("a refused event changed the graph")
+	}
+	stored, err := r.st.Events(context.Background(), 1000)
+	if err != nil || len(stored) != len(evs) {
+		t.Errorf("%d raw events kept, want %d: %v", len(stored), len(evs), err)
+	}
+}

@@ -18,6 +18,9 @@ import (
 // Engines are the senders the harness records, by their path segment.
 var Engines = []string{"airflow", "flink", "spark", "trino"}
 
+// Teams names the team each engine sends as in the harness.
+var Teams = map[string]string{"airflow": "team-sales", "flink": "team-ingest", "spark": "team-sales", "trino": "team-sales"}
+
 // Event is one recorded request body, decoded as an OpenLineage run event.
 type Event struct {
 	Seq    int
