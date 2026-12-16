@@ -62,6 +62,7 @@ var (
 
 const (
 	trinoPrefix = "team-sales/2" // Trino names a job by its query's ID, which starts with the year
+	failedRun   = "01a27a71-fdd8-755d-8d36-dc964b8870ac"
 )
 
 // outcomes counts a job's runs by how they ended.
@@ -126,12 +127,56 @@ func TestTheRecordingThroughIntake(t *testing.T) {
 		dagJob:     {store.Completed: 9, store.Failed: 1}, // five DAG runs and five Spark applications
 		taskJob:    {store.Completed: 4, store.Failed: 1},
 		createJob:  {store.Completed: 5},
+		appendJob:  {store.Completed: 4, store.Failed: 1}, // Spark follows the failed run's FAIL with a COMPLETE
 		queries[0]: {store.Completed: 1},
 		queries[1]: {store.Failed: 1},
 	} {
 		if got := outcomes(t, r.st, job); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: outcomes %v, want %v", job, got, want)
 		}
+	}
+
+	appends, err := r.st.Runs(context.Background(), appendJob, 100)
+	if err != nil || len(appends) != 5 || appends[0].ID != failedRun || appends[0].Outcome != store.Failed {
+		t.Errorf("the newest append is not the failed run %s: %v %+v", failedRun, err, appends)
+	}
+
+	// Flink's ABORT and FAIL carry no job type.
+	type described struct {
+		Kind        store.JobKind
+		Integration string
+	}
+	for _, j := range g.Jobs {
+		want := described{store.Batch, "SPARK"}
+		switch j.Ref {
+		case ingestJob, failedJob:
+			want = described{store.Stream, "FLINK"}
+		case dagJob, taskJob:
+			want = described{store.Batch, "AIRFLOW"}
+		case queries[0], queries[1]:
+			want = described{store.Batch, "TRINO"}
+		}
+		if got := (described{j.Kind, j.Integration}); got != want {
+			t.Errorf("%s: %+v, want %+v", j.Ref, got, want)
+		}
+	}
+
+	// Only Airflow's scheduled runs have a schedule: three runs of the DAG
+	// and three of its task. Trino's nominal time is the query's own.
+	scheduled := map[lineage.Ref]int{}
+	for _, j := range g.Jobs {
+		rs, err := r.st.Runs(context.Background(), j.Ref, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, run := range rs {
+			if run.NominalStart != nil {
+				scheduled[j.Ref]++
+			}
+		}
+	}
+	if want := map[lineage.Ref]int{dagJob: 3, taskJob: 3}; !reflect.DeepEqual(scheduled, want) {
+		t.Errorf("runs with a schedule: %v, want %v", scheduled, want)
 	}
 
 	r.sendRecorded(t, evs, "duplicate")

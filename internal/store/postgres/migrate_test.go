@@ -7,6 +7,7 @@ package postgres
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -56,7 +57,7 @@ func TestMigrateTwiceIsANoop(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := conn(t, url)
-	if vs := versions(t, c); len(vs) != 1 || vs[0] != "1 init" {
+	if vs := versions(t, c); !slices.Equal(vs, []string{"1 init", "2 job_kind_at"}) {
 		t.Fatalf("versions %v", vs)
 	}
 	for _, table := range []string{"datasets", "jobs", "edges", "runs", "events"} {
@@ -127,7 +128,7 @@ func TestMigrateConcurrently(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if vs := versions(t, conn(t, url)); len(vs) != 1 {
+	if vs := versions(t, conn(t, url)); len(vs) != 2 {
 		t.Fatalf("versions %v", vs)
 	}
 }

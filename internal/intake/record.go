@@ -35,7 +35,7 @@ func (h *handler) record(s sender.Sender, e lineage.Event, raw []byte) (store.Re
 		r.Edges = append(r.Edges, store.EdgeClaim{Dataset: d.Ref, Access: store.Writes})
 	}
 	if e.Kind == lineage.KindRun {
-		r.Run = run(e)
+		r.Run = run(e, r.Job.Integration)
 	}
 	return r, nil
 }
@@ -45,12 +45,13 @@ func (h *handler) dataset(ref lineage.Ref) store.Dataset {
 }
 
 // kind reads the job type facet: a dashboard by its job type, a stream by
-// its processing type, a batch job otherwise.
+// its processing type, a batch job otherwise. It is empty when the event
+// gives no job type.
 func kind(j lineage.Job) store.JobKind {
 	jt := j.Facets.JobTypeJobFacet
 	switch {
 	case jt == nil:
-		return store.Batch
+		return ""
 	case jt.JobType != nil && strings.EqualFold(*jt.JobType, "DASHBOARD"):
 		return store.Dashboard
 	case strings.EqualFold(jt.ProcessingType, "STREAMING"):
@@ -66,7 +67,9 @@ func integration(j lineage.Job) string {
 	return ""
 }
 
-func run(e lineage.Event) *store.RunUpdate {
+// run reads what the event says about its run. Only Airflow's nominal
+// time is a schedule: Trino's is the query's own start and end.
+func run(e lineage.Event, integration string) *store.RunUpdate {
 	u := &store.RunUpdate{ID: e.RunID, Type: e.Type}
 	f := e.RunFacets
 	if f.ParentRunFacet != nil {
@@ -75,7 +78,7 @@ func run(e lineage.Event) *store.RunUpdate {
 	if f.ErrorMessageRunFacet != nil && e.Type == lineage.Fail {
 		u.Error = f.ErrorMessageRunFacet.Message
 	}
-	if f.NominalTimeRunFacet != nil {
+	if f.NominalTimeRunFacet != nil && integration == "AIRFLOW" {
 		t := f.NominalTimeRunFacet.NominalStartTime
 		u.NominalStart = &t
 	}

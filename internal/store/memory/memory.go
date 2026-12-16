@@ -17,6 +17,13 @@ import (
 	"github.com/aimd54/saravus/internal/store"
 )
 
+// recordedJob is a recorded job with the time of the event its kind and
+// integration come from, zero when no event gave them.
+type recordedJob struct {
+	store.Job
+	kindAt time.Time
+}
+
 // recordedRun is a recorded run with the event times its parent and nominal
 // start came from.
 type recordedRun struct {
@@ -34,7 +41,7 @@ type Store struct {
 	mu       sync.Mutex
 	events   map[string]store.Event
 	datasets map[lineage.Ref]*store.Dataset
-	jobs     map[lineage.Ref]*store.Job
+	jobs     map[lineage.Ref]*recordedJob
 	edges    map[edgeKey]*store.Edge
 	runs     map[string]*recordedRun
 	subs     map[chan struct{}]struct{}
@@ -44,7 +51,7 @@ type Store struct {
 func New() *Store {
 	return &Store{
 		events: map[string]store.Event{}, datasets: map[lineage.Ref]*store.Dataset{},
-		jobs: map[lineage.Ref]*store.Job{}, edges: map[edgeKey]*store.Edge{},
+		jobs: map[lineage.Ref]*recordedJob{}, edges: map[edgeKey]*store.Edge{},
 		runs: map[string]*recordedRun{}, subs: map[chan struct{}]struct{}{},
 	}
 }
@@ -91,11 +98,11 @@ func (s *Store) Record(_ context.Context, r store.Record) (bool, error) {
 	if r.Job != nil {
 		j, ok := s.jobs[r.Job.Ref]
 		if !ok {
-			j = &store.Job{Ref: r.Job.Ref, Team: r.Team, Kind: r.Job.Kind, Integration: r.Job.Integration, FirstSeen: t, LastSeen: t}
+			j = &recordedJob{Job: store.Job{Ref: r.Job.Ref, Team: r.Team, Kind: store.Batch, FirstSeen: t, LastSeen: t}}
 			s.jobs[r.Job.Ref] = j
 		}
-		if !t.Before(j.LastSeen) {
-			j.Kind, j.Integration = r.Job.Kind, r.Job.Integration
+		if r.Job.Kind != "" && !t.Before(j.kindAt) {
+			j.Kind, j.Integration, j.kindAt = r.Job.Kind, r.Job.Integration, t
 		}
 		j.FirstSeen, j.LastSeen = minT(j.FirstSeen, t), maxT(j.LastSeen, t)
 		for _, e := range r.Edges {
@@ -139,15 +146,24 @@ func (s *Store) applyRun(job lineage.Ref, u store.RunUpdate, t time.Time) {
 			run.Start = &t
 		}
 	case lineage.Complete, lineage.Fail, lineage.Abort:
-		if run.End == nil || t.After(*run.End) {
-			run.End = &t
-			run.Outcome = map[lineage.Type]store.Outcome{lineage.Complete: store.Completed, lineage.Fail: store.Failed, lineage.Abort: store.Aborted}[u.Type]
-			run.Error = u.Error
-			if u.Rows != nil {
-				run.Rows = u.Rows
-			}
+		outcome := map[lineage.Type]store.Outcome{lineage.Complete: store.Completed, lineage.Fail: store.Failed, lineage.Abort: store.Aborted}[u.Type]
+		if ends(outcome, t, run.Run) {
+			run.End, run.Outcome, run.Error, run.Rows = &t, outcome, u.Error, u.Rows
 		}
 	}
+}
+
+// ends reports whether an outcome at t replaces run's: a failed or
+// aborted run is never completed afterwards, and otherwise the later
+// event counts.
+func ends(outcome store.Outcome, t time.Time, run store.Run) bool {
+	if run.End == nil {
+		return true
+	}
+	if was, is := run.Outcome == store.Completed, outcome == store.Completed; was != is {
+		return was
+	}
+	return t.After(*run.End)
 }
 
 func minT(a, b time.Time) time.Time {
@@ -179,7 +195,7 @@ func (s *Store) Graph(context.Context) (store.Graph, error) {
 		g.Datasets = append(g.Datasets, *d)
 	}
 	for _, j := range s.jobs {
-		g.Jobs = append(g.Jobs, *j)
+		g.Jobs = append(g.Jobs, j.Job)
 	}
 	for _, e := range s.edges {
 		g.Edges = append(g.Edges, *e)

@@ -7,6 +7,7 @@
 package postgres
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -213,14 +214,20 @@ ON CONFLICT (namespace, name) DO UPDATE SET
 	}
 	if r.Job != nil {
 		var team string
-		if err := tx.QueryRow(ctx, `INSERT INTO jobs (namespace, name, team, kind, integration, first_seen, last_seen)
-VALUES ($1, $2, $3, $4, $5, $6, $6)
+		// An event that gives no job type has no kind_at; greatest ignores a NULL.
+		var kindAt *time.Time
+		if r.Job.Kind != "" {
+			kindAt = &r.Time
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO jobs (namespace, name, team, kind, integration, kind_at, first_seen, last_seen)
+VALUES ($1, $2, $3, $4, $5, $7, $6, $6)
 ON CONFLICT (namespace, name) DO UPDATE SET
-  kind = CASE WHEN excluded.last_seen >= jobs.last_seen THEN excluded.kind ELSE jobs.kind END,
-  integration = CASE WHEN excluded.last_seen >= jobs.last_seen THEN excluded.integration ELSE jobs.integration END,
+  kind = CASE WHEN excluded.kind_at >= coalesce(jobs.kind_at, '-infinity') THEN excluded.kind ELSE jobs.kind END,
+  integration = CASE WHEN excluded.kind_at >= coalesce(jobs.kind_at, '-infinity') THEN excluded.integration ELSE jobs.integration END,
+  kind_at = greatest(jobs.kind_at, excluded.kind_at),
   first_seen = least(jobs.first_seen, excluded.first_seen),
   last_seen = greatest(jobs.last_seen, excluded.last_seen)
-RETURNING team`, r.Job.Namespace, r.Job.Name, r.Team, string(r.Job.Kind), r.Job.Integration, r.Time).Scan(&team); err != nil {
+RETURNING team`, r.Job.Namespace, r.Job.Name, r.Team, string(cmp.Or(r.Job.Kind, store.Batch)), r.Job.Integration, r.Time, kindAt).Scan(&team); err != nil {
 			return false, err
 		}
 		if team != r.Team {
@@ -276,8 +283,11 @@ WHERE id = $1`, u.ID, u.Parent, u.NominalStart, t); err != nil {
 		_, err := tx.Exec(ctx, `UPDATE runs SET started_at = least(started_at, $2) WHERE id = $1`, u.ID, t)
 		return err
 	case lineage.Complete, lineage.Fail, lineage.Abort:
-		_, err := tx.Exec(ctx, `UPDATE runs SET ended_at = $2, outcome = $3, error = $4, output_rows = coalesce($5, output_rows)
-WHERE id = $1 AND (ended_at IS NULL OR ended_at < $2)`, u.ID, t, string(outcomes[u.Type]), u.Error, u.Rows)
+		// A failed or aborted run is never completed afterwards; otherwise
+		// the later event counts.
+		_, err := tx.Exec(ctx, `UPDATE runs SET ended_at = $2, outcome = $3, error = $4, output_rows = $5
+WHERE id = $1 AND (ended_at IS NULL OR
+  CASE WHEN (outcome = 'complete') <> ($3 = 'complete') THEN outcome = 'complete' ELSE ended_at < $2 END)`, u.ID, t, string(outcomes[u.Type]), u.Error, u.Rows)
 		return err
 	}
 	return nil

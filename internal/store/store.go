@@ -7,9 +7,10 @@
 // the contract suite in storetest.
 //
 // Recording follows event time, never arrival: a run's outcome is its
-// latest terminal event's, and every LastSeen is the latest event time
-// seen. An older event arriving later changes nothing it would undo, and
-// recording the same events again, in any order, gives the same rows.
+// latest FAIL or ABORT, or without one its latest COMPLETE, and every
+// LastSeen is the latest event time seen. An older event arriving later
+// changes nothing it would undo, and recording the same events again, in
+// any order, gives the same rows.
 package store
 
 import (
@@ -87,7 +88,9 @@ type Record struct {
 	Run *RunUpdate
 }
 
-// JobClaim is the job an event names, as described by that event.
+// JobClaim is the job an event names, as described by that event. Kind
+// and Integration are empty when the event gives no job type, and the job
+// then keeps what it had: a batch job until an event says otherwise.
 type JobClaim struct {
 	lineage.Ref
 	Kind        JobKind
@@ -134,7 +137,9 @@ type Edge struct {
 	FirstSeen, LastSeen time.Time
 }
 
-// Run is a recorded run. End is its latest terminal event's time.
+// Run is a recorded run. Outcome, End, Error and Rows come from the same
+// terminal event: the latest FAIL or ABORT, or without one the latest
+// COMPLETE.
 type Run struct {
 	ID           string
 	Job          lineage.Ref

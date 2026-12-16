@@ -116,11 +116,16 @@ packages.
 An event is recorded once. Its deduplication key is the run, the
 transition and the event time, or for a job or dataset event the job or
 dataset and the time; a repeat is answered as a success, unless another
-team owns its job. Event time
-decides, not arrival: a run's outcome is its latest terminal event's,
-and every "last seen" time only grows, so an older event arriving later
-changes nothing newer, and replaying events changes nothing already
-recorded.
+team owns its job. Event time decides, not arrival: every "last seen"
+time only grows, so an older event arriving later changes nothing newer,
+and replaying events changes nothing already recorded.
+
+A run's outcome is its latest FAIL or ABORT, or without one its latest
+COMPLETE, since Spark follows a failed write's FAIL with a COMPLETE
+([ADR-0010](adr/0010-a-failed-run-stays-failed.md)). An event without a
+job type leaves the job's kind and integration as they were: Flink gives
+them on START only. A nominal time is kept as the run's schedule only
+from Airflow; Trino's is the query's own start and end.
 
 The answers:
 

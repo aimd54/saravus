@@ -29,6 +29,8 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"ConcurrentRepeatsAreRecordedOnce", concurrentRepeatsAreRecordedOnce},
 		{"OrderDoesNotMatter", orderDoesNotMatter},
 		{"AnOlderEventArrivingLaterOverwritesNothing", anOlderEventArrivingLaterOverwritesNothing},
+		{"AFailedRunStaysFailed", aFailedRunStaysFailed},
+		{"AnEventWithoutAJobTypeKeepsTheKind", anEventWithoutAJobTypeKeepsTheKind},
 		{"AClaimedJobRefusesAnotherTeam", aClaimedJobRefusesAnotherTeam},
 		{"ARunStaysWithItsJob", aRunStaysWithItsJob},
 		{"ChangesAreSignalled", changesAreSignalled},
@@ -283,6 +285,104 @@ func anOlderEventArrivingLaterOverwritesNothing(t *testing.T, s store.Store) {
 		{ID: RunID(89), Job: Spark, Parent: parentID(87)},
 		{ID: RunID(88), Job: Spark, NominalStart: ptr(At(5, 10, 0, 0))},
 	})
+}
+
+// permutations returns every order of rs.
+func permutations(rs []store.Record) [][]store.Record {
+	if len(rs) <= 1 {
+		return [][]store.Record{slices.Clone(rs)}
+	}
+	var out [][]store.Record
+	for i := range rs {
+		rest := slices.Delete(slices.Clone(rs), i, i+1)
+		for _, p := range permutations(rest) {
+			out = append(out, append([]store.Record{rs[i]}, p...))
+		}
+	}
+	return out
+}
+
+// A COMPLETE of a run that failed or was aborted changes nothing, in any
+// order of arrival; between a FAIL and an ABORT the later one counts.
+func aFailedRunStaysFailed(t *testing.T, s store.Store) {
+	end := func(key string, sec, n int, typ lineage.Type) store.Record {
+		u := run(n, typ)
+		switch typ {
+		case lineage.Complete:
+			u.Rows = ptr(int64(7))
+		case lineage.Fail:
+			u.Error = "division by zero"
+		}
+		return rec(key, At(5, 9, 0, sec), "team-sales", spark, u, in, gold)
+	}
+	for i, order := range permutations([]store.Record{
+		end("start", 0, 0, lineage.Start), end("fail", 10, 0, lineage.Fail), end("complete", 11, 0, lineage.Complete),
+	}) {
+		n := 70 + i
+		for j := range order {
+			u := *order[j].Run
+			u.ID = RunID(n)
+			order[j].Run, order[j].Key = &u, order[j].Key+RunID(n)
+		}
+		recordAll(t, s, order)
+	}
+	rs, err := s.Runs(ctx, Spark, 100)
+	if err != nil || len(rs) != 6 {
+		t.Fatalf("%d runs, want 6: %v", len(rs), err)
+	}
+	for _, r := range rs {
+		equal(t, "a run that failed, then completed", r, store.Run{ID: r.ID, Job: Spark, Start: ptr(At(5, 9, 0, 0)), End: ptr(At(5, 9, 0, 10)),
+			Outcome: store.Failed, Error: "division by zero"})
+	}
+
+	recordAll(t, s, []store.Record{
+		end("f1", 20, 80, lineage.Fail), end("a1", 21, 80, lineage.Abort),
+		end("a2", 21, 81, lineage.Abort), end("f2", 20, 81, lineage.Fail),
+		end("c3", 20, 82, lineage.Complete), end("a3", 19, 82, lineage.Abort),
+	})
+	ended := map[string]store.Run{}
+	rs, err = s.Runs(ctx, Spark, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rs {
+		ended[r.ID] = r
+	}
+	for n, sec := range map[int]int{80: 21, 81: 21, 82: 19} {
+		equal(t, "a run that was aborted", ended[RunID(n)], store.Run{ID: RunID(n), Job: Spark, End: ptr(At(5, 9, 0, sec)), Outcome: store.Aborted})
+	}
+}
+
+// An event that gives no job type leaves the job's kind and integration
+// as the latest event giving one set them, in any order of arrival. A job
+// no event describes is a batch job.
+func anEventWithoutAJobTypeKeepsTheKind(t *testing.T, s store.Store) {
+	for i, order := range permutations([]store.Record{
+		rec("batch", At(5, 9, 0, 0), "team-sales", spark, nil, nil, nil),
+		rec("stream", At(5, 9, 1, 0), "team-sales", store.JobClaim{Kind: store.Stream, Integration: "FLINK"}, nil, nil, nil),
+		rec("silent", At(5, 9, 2, 0), "team-sales", store.JobClaim{}, nil, nil, nil),
+	}) {
+		job := lineage.Ref{Namespace: "team-sales", Name: RunID(i)}
+		for j := range order {
+			claim := *order[j].Job
+			claim.Ref = job
+			order[j].Job, order[j].Key = &claim, order[j].Key+job.Name
+		}
+		recordAll(t, s, order)
+	}
+	recordAll(t, s, []store.Record{rec("alone", At(5, 9, 0, 0), "team-sales", store.JobClaim{Ref: Dash}, nil, nil, nil)})
+	g, err := s.Graph(ctx)
+	if err != nil || len(g.Jobs) != 7 {
+		t.Fatalf("%d jobs, want 7: %v", len(g.Jobs), err)
+	}
+	for _, j := range g.Jobs {
+		want := store.Job{Ref: j.Ref, Team: "team-sales", Kind: store.Stream, Integration: "FLINK", FirstSeen: At(5, 9, 0, 0), LastSeen: At(5, 9, 2, 0)}
+		if j.Ref == Dash {
+			want.Kind, want.Integration, want.LastSeen = store.Batch, "", At(5, 9, 0, 0)
+		}
+		facts := func(j store.Job) []any { return []any{j.Team, j.Kind, j.Integration, j.FirstSeen, j.LastSeen} }
+		equal(t, j.String(), facts(j), facts(want))
+	}
 }
 
 func aClaimedJobRefusesAnotherTeam(t *testing.T, s store.Store) {
