@@ -511,14 +511,14 @@ same image, by digest, as `make test-postgres`.
 
 ## Measured sizes
 
-From one build on 2026-12-06, with Go 1.27.4 and Node 26.12.1 on Linux
+From one build on 2026-12-16, with Go 1.27.4 and Node 26.12.1 on Linux
 x86_64, the binary built by:
 
     CGO_ENABLED=0 go build -trimpath -ldflags '-s -w -X ...'
 
 | What | Bytes |
 |---|---:|
-| `bin/saravus` | 15 892 640 |
+| `bin/saravus` | 15 913 120 |
 | The built interface, `web/dist/app` | 2 202 767 |
 | Of which `assets/` | 2 167 286 |
 | ELK worker script | 1 631 868 |
@@ -537,9 +537,10 @@ driver, pgx, and the `golang.org/x/text` it draws in; the JSON schema
 validator, the YAML parser and the JOSE library that verifies tokens
 follow.
 
-The same build's layout time, for the large demo journey at depth 10 (26
-hops, 29 edges) in headless Chromium 156, timed from the message to the ELK
-worker to its answer on one machine:
+Layout time, measured on 2026-12-06 with an interface of the same sizes,
+for the large demo journey at depth 10 (26 hops, 29 edges) in headless
+Chromium 156, timed from the message to the ELK worker to its answer on
+one machine:
 
 | Layout | Three runs, milliseconds |
 |---|---:|
