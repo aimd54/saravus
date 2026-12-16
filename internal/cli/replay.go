@@ -16,7 +16,7 @@ func newReplayCmd() *cobra.Command {
 	var o replay.Options
 	cmd := &cobra.Command{
 		Use:   "replay FILE...",
-		Short: "Send events again to an intake, from .json or .ndjson files (- for standard input)",
+		Short: "Send events again to an intake, from .json, .ndjson or .log files (- for standard input)",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var inputs []replay.Input
@@ -33,7 +33,11 @@ func newReplayCmd() *cobra.Command {
 				inputs = append(inputs, replay.Input{Name: name, R: f})
 			}
 			res, err := replay.Run(cmd.Context(), o, inputs)
-			fmt.Fprintf(cmd.OutOrStdout(), "sent %d, stored %d, already recorded %d\n", res.Sent, res.Stored, res.Duplicates)
+			fmt.Fprintf(cmd.OutOrStdout(), "sent %d, stored %d, already recorded %d", res.Sent, res.Stored, res.Duplicates)
+			if res.Skipped > 0 {
+				fmt.Fprintf(cmd.OutOrStdout(), ", log lines without an event %d", res.Skipped)
+			}
+			fmt.Fprintln(cmd.OutOrStdout())
 			return err
 		},
 	}

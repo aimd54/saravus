@@ -37,8 +37,9 @@ type Input struct {
 	R    io.Reader
 }
 
-// Result counts what was sent and how intake answered.
-type Result struct{ Sent, Stored, Duplicates int }
+// Result counts what was sent and how intake answered. Skipped counts a
+// log's lines that hold no event.
+type Result struct{ Sent, Stored, Duplicates, Skipped int }
 
 // Run sends every event of every input in order, and stops at the first
 // event intake refuses.
@@ -46,10 +47,11 @@ func Run(ctx context.Context, o Options, inputs []Input) (Result, error) {
 	o = o.withDefaults()
 	var res Result
 	for _, in := range inputs {
-		events, err := read(in)
+		events, skipped, err := read(in)
 		if err != nil {
 			return res, fmt.Errorf("%s: %w", in.Name, err)
 		}
+		res.Skipped += skipped
 		for _, ev := range events {
 			res.Sent++
 			dup, err := o.send(ctx, ev.body)
@@ -71,20 +73,66 @@ type event struct {
 	body []byte
 }
 
-func read(in Input) ([]event, error) {
-	if in.Name != "-" && !strings.HasSuffix(in.Name, ".ndjson") {
+// read returns an input's events by its name: a .ndjson file or standard
+// input holds one per line, a .log file one per line that has one, and any
+// other file is one event. It also counts a log's other lines.
+func read(in Input) ([]event, int, error) {
+	log := strings.HasSuffix(in.Name, ".log")
+	if in.Name != "-" && !log && !strings.HasSuffix(in.Name, ".ndjson") {
 		b, err := io.ReadAll(in.R)
-		return []event{{1, b}}, err
+		return []event{{1, b}}, 0, err
 	}
 	var out []event
+	skipped := 0
 	sc := bufio.NewScanner(in.R)
 	sc.Buffer(make([]byte, 0, 64*1024), 16<<20)
 	for n := 1; sc.Scan(); n++ {
-		if line := bytes.TrimSpace(sc.Bytes()); len(line) > 0 {
-			out = append(out, event{n, bytes.Clone(line)})
+		line := bytes.TrimSpace(sc.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+		if log {
+			body, err := logged(line)
+			if err != nil {
+				return nil, 0, fmt.Errorf("line %d: %w", n, err)
+			}
+			if body == nil {
+				skipped++
+				continue
+			}
+			line = body
+		}
+		out = append(out, event{n, bytes.Clone(line)})
+	}
+	if err := sc.Err(); err != nil {
+		return nil, 0, err
+	}
+	if log && len(out) == 0 {
+		return nil, 0, errors.New("no line holds an event")
+	}
+	return out, skipped, nil
+}
+
+// logged returns the event that ends a log line, as OpenLineage's console
+// transport writes it after the logger's own prefix, or nil when the line
+// holds none. A line with part of an event is an error.
+func logged(line []byte) ([]byte, error) {
+	if !bytes.Contains(line, []byte(`"eventTime"`)) {
+		return nil, nil
+	}
+	for at := 0; ; at++ {
+		i := bytes.IndexByte(line[at:], '{')
+		if i < 0 {
+			return nil, errors.New("an event is cut short")
+		}
+		at += i
+		var e struct {
+			EventTime string `json:"eventTime"`
+		}
+		if json.Unmarshal(line[at:], &e) == nil && e.EventTime != "" {
+			return line[at:], nil
 		}
 	}
-	return out, sc.Err()
 }
 
 func (o Options) withDefaults() Options {

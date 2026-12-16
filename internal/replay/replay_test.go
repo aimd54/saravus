@@ -257,6 +257,66 @@ func TestReplayStopsAtTheFirstRefusal(t *testing.T) {
 	}
 }
 
+// flinkLog is the recorded log with lines around its events, as in a
+// JobManager's whole log.
+func flinkLog(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile("../fixtures/recorded/log/flink.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "2026-12-15 16:02:00,000 INFO  org.example.Started [] - options {parallelism=1}\n\n" + string(b) +
+		"2026-12-15 16:02:18,000 INFO  org.example.Stopped [] - done\n"
+}
+
+// A log replayed after the events that started its runs leaves the store
+// as the recorded requests do: the log holds only the events that end a
+// run.
+func TestReplayReadsALog(t *testing.T) {
+	outcome := func(ends ...replay.Input) (store.Graph, map[string][]store.Run) {
+		r := newRig(t)
+		r.send(t, "team-ingest", input(t, "0001-flink"))
+		r.send(t, "team-ingest", input(t, "0003-flink"))
+		var sum replay.Result
+		for _, in := range ends {
+			res := r.send(t, "team-ingest", in)
+			sum.Stored += res.Stored
+			sum.Skipped += res.Skipped
+		}
+		if sum.Stored != 2 || (len(ends) == 1 && sum.Skipped != 2) {
+			t.Fatalf("stored and skipped: %+v", sum)
+		}
+		s := state(t, r.st)
+		return s.Graph, s.Runs
+	}
+	graph, runs := outcome(input(t, "0002-flink"), input(t, "0004-flink"))
+	logGraph, logRuns := outcome(replay.Input{Name: "flink.log", R: strings.NewReader(flinkLog(t))})
+	if !reflect.DeepEqual(logGraph, graph) {
+		t.Errorf("graph:\n got %+v\nwant %+v", logGraph, graph)
+	}
+	if !reflect.DeepEqual(logRuns, runs) {
+		t.Errorf("runs:\n got %+v\nwant %+v", logRuns, runs)
+	}
+	if got := runs["team-ingest/ingest-orders"]; len(got) != 1 || got[0].Outcome != store.Aborted {
+		t.Errorf("ingest-orders: %+v", got)
+	}
+}
+
+func TestReplayRefusesALogItCannotRead(t *testing.T) {
+	r := newRig(t)
+	whole := flinkLog(t)
+	for name, tc := range map[string]struct{ log, want string }{
+		"cut short": {whole[:strings.LastIndex(whole, "}")], "flink.log: line 4: an event is cut short"},
+		"no event":  {"a line\nanother {}\n", "flink.log: no line holds an event"},
+	} {
+		res, err := replay.Run(ctx, replay.Options{Target: r.url, TokenFile: r.tokenFile(t, "team-ingest")},
+			[]replay.Input{{Name: "flink.log", R: strings.NewReader(tc.log)}})
+		if err == nil || err.Error() != tc.want || res != (replay.Result{}) {
+			t.Errorf("%s: %+v, %v; want %q and nothing sent", name, res, err, tc.want)
+		}
+	}
+}
+
 func stored(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write([]byte(`{"status":"stored"}`))

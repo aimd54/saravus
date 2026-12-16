@@ -52,3 +52,22 @@ func TestReplayReadsStandardInput(t *testing.T) {
 		t.Fatalf("output %q", got)
 	}
 }
+
+func TestReplayReportsALogsOtherLines(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"stored"}`))
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	tok, log := filepath.Join(dir, "token"), filepath.Join(dir, "flink.log")
+	for name, content := range map[string]string{tok: "t", log: "started\nINFO - {\"eventTime\":\"2026-12-15T16:02:10Z\"}\nstopped\n"} {
+		if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out, errb bytes.Buffer
+	code := Execute(context.Background(), []string{"replay", "--target", srv.URL, "--token-file", tok, log}, &out, &errb)
+	if got := strings.TrimSpace(out.String()); code != 0 || got != "sent 1, stored 1, already recorded 0, log lines without an event 2" {
+		t.Fatalf("exit %d, output %q, errors %q", code, got, errb.String())
+	}
+}

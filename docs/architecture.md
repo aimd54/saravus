@@ -65,7 +65,13 @@ other serving commands. Each serving command answers `GET /healthz` with
 `replay` reads `.json` files as one event each and `.ndjson` files as
 one event per line, `-` as standard input, and sends them one at a time,
 each request waiting at most a minute. It stops at the first event intake
-refuses or answers with neither `stored` nor `duplicate`.
+refuses or answers with neither `stored` nor `duplicate`. From a `.log`
+file it takes the event that ends a line, as OpenLineage's console
+transport writes it, and counts the lines without one; a log with no
+event, or with part of one, is refused before any of it is sent. Flink's
+JobManager logs only the events that end a run: the SQL client sends
+START and logs it elsewhere. Replaying that log therefore restores how
+runs ended, not what they read and wrote.
 
 `saravus demo` takes these flags:
 
