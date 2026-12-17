@@ -1,0 +1,1 @@
+{"error":{"message":"Table does not exist: ingest.nothing","type":"NoSuchTableException","code":404}}

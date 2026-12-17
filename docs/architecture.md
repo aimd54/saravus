@@ -512,6 +512,9 @@ the last journey viewed in the tab.
   when the clocks change. One test goes through every kind of job, number
   of runs and outcome, and checks that a hop is `ok` only on evidence.
   `internal/storesrc` plays an incident from the failure to the recovery.
+- **Recorded answers.** `internal/fixtures/answers` holds what
+  VictoriaMetrics, vmalert and Polaris answered while a Flink job ran,
+  recorded by `make characterize-answers`. A test ties it to its pins.
 - **Postgres.** `make test-postgres` starts Postgres in a container pinned
   by digest, runs the tests tagged `postgres` and removes it; Docker is
   needed. Beside the contract suite, these test the migrator (twice, under

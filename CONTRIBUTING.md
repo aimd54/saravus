@@ -36,6 +36,10 @@
   Polaris and downloads the engines. Run it through `mise exec --` after
   changing any pin in `hack/characterize/pins.env`, and commit the new
   recordings with the pin: `make check` fails while the two differ.
+- `make characterize-answers` records what VictoriaMetrics, vmalert and
+  Polaris answer while a Flink job runs, and replaces
+  `internal/fixtures/answers/`. Run it too after changing a pin in
+  `hack/characterize/pins.env` or `hack/characterize/answers/pins.env`.
 - `make build` builds the interface, then the binary into `bin/`.
 - `make e2e-web` runs the Playwright suite in its pinned container
   image, which is also what CI runs, so screenshots match.

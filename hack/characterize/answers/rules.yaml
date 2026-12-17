@@ -1,0 +1,24 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# One alert that fires at once, one that stays pending, one that never
+# matches.
+groups:
+  - name: streams
+    rules:
+      - alert: StreamCheckpointed
+        expr: max by (stream_job) (flink_jobmanager_job_numberOfCompletedCheckpoints) > 0
+        labels:
+          team: team-ingest
+          severity: warning
+        annotations:
+          summary: "{{ $labels.stream_job }} has completed a checkpoint"
+      - alert: StreamStillCheckpointed
+        expr: max by (stream_job) (flink_jobmanager_job_numberOfCompletedCheckpoints) > 0
+        for: 1h
+        labels:
+          team: team-ingest
+      - alert: StreamFailed
+        expr: max by (stream_job) (flink_jobmanager_job_numRestarts) > 1000
+        labels:
+          team: team-ingest

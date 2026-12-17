@@ -32,6 +32,7 @@ func main() {
 	pinsFile := fl.String("pins", "", "pins.env (write)")
 	platform := fl.String("platform", "", "platform and tool versions (write)")
 	date := fl.String("date", "", "recording date, YYYY-MM-DD (write)")
+	wantEvents := fl.Bool("events", true, "require a complete recording of every engine's events (write)")
 	var search needles
 	fl.Var(&search, "needle", "a value to search for (scrub); repeat")
 	_ = fl.Parse(os.Args[2:])
@@ -51,15 +52,17 @@ func main() {
 		if err != nil {
 			fail(err.Error())
 		}
-		events, err := recorded.Events(fsys)
-		if err != nil {
-			fail(err.Error())
-		}
-		if errs := recorded.Complete(events); len(errs) > 0 {
-			for _, e := range errs {
-				fmt.Fprintln(os.Stderr, "incomplete:", e)
+		var events []recorded.Event
+		if *wantEvents {
+			if events, err = recorded.Events(fsys); err != nil {
+				fail(err.Error())
 			}
-			os.Exit(1)
+			if errs := recorded.Complete(events); len(errs) > 0 {
+				for _, e := range errs {
+					fmt.Fprintln(os.Stderr, "incomplete:", e)
+				}
+				os.Exit(1)
+			}
 		}
 		files, err := recorded.Hashes(fsys)
 		if err != nil {

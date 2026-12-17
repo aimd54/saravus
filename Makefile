@@ -79,6 +79,10 @@ test-postgres: ## Run the store's tests against Postgres in a container
 characterize: ## Record what each engine sends (Docker; a few minutes)
 	hack/characterize/run.sh
 
+.PHONY: characterize-answers
+characterize-answers: ## Record what a metrics API and a catalog answer (Docker; a few minutes)
+	hack/characterize/answers/run.sh
+
 .PHONY: check
 check: fmt-check vet lint tidy-check notice-check test test-postgres web-check web lint-docs ## Every local gate; CI runs the same
 

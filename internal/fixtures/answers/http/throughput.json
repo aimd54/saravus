@@ -1,0 +1,1 @@
+{"status":"success","data":{"resultType":"vector","result":[{"metric":{"stream_job":"ingest_orders"},"value":[1797523112,"1.1666666666666667"]}]},"stats":{"seriesFetched": "4","executionTimeMsec":0}}

@@ -1,0 +1,14 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Flink names a job in the label job_name; stream_job is the label rules
+# and queries select by.
+scrape_configs:
+  - job_name: flink
+    scrape_interval: 5s
+    static_configs:
+      - targets: [jobmanager:9249, taskmanager:9249]
+    metric_relabel_configs:
+      - source_labels: [job_name]
+        regex: (.+)
+        target_label: stream_job

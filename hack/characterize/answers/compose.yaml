@@ -1,0 +1,41 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Laid over ../compose.yaml by run.sh: Flink reports its metrics for
+# VictoriaMetrics to scrape, and vmalert writes alert states back to it.
+# VictoriaMetrics is published on loopback, for the driver.
+services:
+  jobmanager:
+    environment:
+      FLINK_PROPERTIES: &flink-properties |
+        jobmanager.rpc.address: jobmanager
+        taskmanager.numberOfTaskSlots: 2
+        execution.checkpointing.interval: 5s
+        restart-strategy.type: none
+        metrics.reporters: prom
+        metrics.reporter.prom.factory.class: org.apache.flink.metrics.prometheus.PrometheusReporterFactory
+        metrics.reporter.prom.port: 9249
+  taskmanager:
+    environment:
+      FLINK_PROPERTIES: *flink-properties
+
+  victoriametrics:
+    image: ${VICTORIAMETRICS_IMAGE}
+    hostname: victoriametrics
+    command: [-promscrape.config=/harness/scrape.yaml, -search.latencyOffset=0s]
+    volumes:
+      - ./answers/scrape.yaml:/harness/scrape.yaml:ro
+    ports:
+      - "127.0.0.1::8428"
+  vmalert:
+    image: ${VMALERT_IMAGE}
+    hostname: vmalert
+    command:
+      - -rule=/harness/rules.yaml
+      - -datasource.url=http://victoriametrics:8428
+      - -remoteWrite.url=http://victoriametrics:8428
+      - -notifier.blackhole
+      - -evaluationInterval=5s
+    volumes:
+      - ./answers/rules.yaml:/harness/rules.yaml:ro
+    depends_on: [victoriametrics]
