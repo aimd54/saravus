@@ -555,22 +555,22 @@ same image, by digest, as `make test-postgres`.
 
 ## Measured sizes
 
-From one build on 2026-12-16, with Go 1.27.4 and Node 26.12.1 on Linux
+From one build on 2026-12-17, with Go 1.27.4 and Node 26.12.1 on Linux
 x86_64, the binary built by:
 
     CGO_ENABLED=0 go build -trimpath -ldflags '-s -w -X ...'
 
 | What | Bytes |
 |---|---:|
-| `bin/saravus` | 15 913 120 |
-| The built interface, `web/dist/app` | 2 202 767 |
-| Of which `assets/` | 2 167 286 |
+| `bin/saravus` | 15 999 136 |
+| The built interface, `web/dist/app` | 2 202 804 |
+| Of which `assets/` | 2 167 323 |
 | ELK worker script | 1 631 868 |
-| Application JavaScript | 450 364 |
-| Stylesheet | 33 306 |
+| Application JavaScript | 450 378 |
+| Stylesheet | 33 329 |
 | Atkinson Hyperlegible Next, latin, woff2 | 33 996 |
 | Atkinson Hyperlegible Mono, latin, woff2 | 17 752 |
-| Both JavaScript files, each `gzip -9` | 614 010 |
+| Both JavaScript files, each `gzip -9` | 614 011 |
 
 The server does not compress its answers, so a browser fetching directly
 from the binary receives the uncompressed sizes. The gzip figure shows what
@@ -581,8 +581,8 @@ driver, pgx, and the `golang.org/x/text` it draws in; the JSON schema
 validator, the YAML parser and the JOSE library that verifies tokens
 follow.
 
-Layout time, measured on 2026-12-06 with an interface of the same sizes,
-for the large demo journey at depth 10 (26 hops, 29 edges) in headless
+Layout time, measured on 2026-12-06 with an interface within 40 bytes of
+this size, for the large demo journey at depth 10 (26 hops, 29 edges) in headless
 Chromium 156, timed from the message to the ELK worker to its answer on
 one machine:
 
