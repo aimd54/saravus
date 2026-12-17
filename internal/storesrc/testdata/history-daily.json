@@ -8,7 +8,7 @@
     "team": "team-sales",
     "state": "unknown",
     "figure": {
-      "text": "not assessed"
+      "text": "no cadence"
     },
     "evidence": [
       {
@@ -18,8 +18,8 @@
       }
     ],
     "detail": {
-      "status": "unknown",
-      "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+      "status": "Completed at 4 Nov 02:11 UTC",
+      "reason": "2 runs completed, and a cadence takes 5",
       "runs": [
         {
           "state": "ok",
@@ -34,6 +34,7 @@
           "durationSeconds": 660
         }
       ],
+      "cadence": "none learned: 2 runs completed, and a cadence takes 5",
       "numbers": [
         {
           "label": "last run",

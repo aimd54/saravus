@@ -8,9 +8,10 @@
       "kindLabel": "DASHBOARD",
       "name": "revenue",
       "team": "team-sales",
-      "state": "unknown",
+      "state": "ok",
       "figure": {
-        "text": "not assessed"
+        "text": "viewed",
+        "since": "2026-11-04T08:30:00Z"
       }
     }
   ]

@@ -74,3 +74,16 @@ intake:
   rate:
     perSecond: 20
     burst: 100
+
+# How hops are judged; web reads this section.
+health:
+  # Where a schedule keeps its hour when the clocks change, and the zone
+  # cards show times in.
+  timeZone: Europe/Paris
+  # A run is late past its expected end by more than this many median
+  # absolute deviations, and never by less than minTolerance.
+  deviations: 3
+  minTolerance: 10m
+  # An edge is drawn until it has gone unseen for this long, or for twice
+  # its job's interval when that is longer.
+  fadeAfter: 168h

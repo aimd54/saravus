@@ -13,7 +13,7 @@
       "team": "team-ingest",
       "state": "unknown",
       "figure": {
-        "text": "not assessed"
+        "text": "no write"
       },
       "evidence": [
         {
@@ -23,8 +23,8 @@
         }
       ],
       "detail": {
-        "status": "unknown",
-        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "status": "Unknown",
+        "reason": "no run that writes it has completed",
         "inputs": [
           "ingest-orders"
         ],
@@ -42,7 +42,7 @@
       "team": "team-ingest",
       "state": "unknown",
       "figure": {
-        "text": "not assessed"
+        "text": "no metrics"
       },
       "evidence": [
         {
@@ -52,8 +52,8 @@
         }
       ],
       "detail": {
-        "status": "unknown",
-        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "status": "Unknown",
+        "reason": "a topic is judged by its consumers' lag, and no metrics are read",
         "outputs": [
           "ingest-orders"
         ]
@@ -68,7 +68,7 @@
       "team": "team-ingest",
       "state": "unknown",
       "figure": {
-        "text": "not assessed"
+        "text": "no metrics"
       },
       "evidence": [
         {
@@ -78,8 +78,8 @@
         }
       ],
       "detail": {
-        "status": "unknown",
-        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "status": "Started, with no end recorded",
+        "reason": "a stream is judged by its metrics, and none are read",
         "runs": [
           {
             "state": "unknown",
@@ -110,7 +110,8 @@
       "team": "team-sales",
       "state": "unknown",
       "figure": {
-        "text": "not assessed"
+        "text": "written",
+        "since": "2026-11-04T02:11:00Z"
       },
       "evidence": [
         {
@@ -120,8 +121,8 @@
         }
       ],
       "detail": {
-        "status": "unknown",
-        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "status": "Written at 4 Nov 02:11 UTC by gold-revenue-daily",
+        "reason": "no job writing it has a cadence, so nothing says when the next write is due",
         "inputs": [
           "gold-revenue-daily"
         ],
@@ -139,7 +140,7 @@
       "team": "team-sales",
       "state": "unknown",
       "figure": {
-        "text": "not assessed"
+        "text": "no cadence"
       },
       "evidence": [
         {
@@ -149,8 +150,8 @@
         }
       ],
       "detail": {
-        "status": "unknown",
-        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "status": "Completed at 4 Nov 02:11 UTC",
+        "reason": "2 runs completed, and a cadence takes 5",
         "runs": [
           {
             "state": "ok",
@@ -165,6 +166,7 @@
             "durationSeconds": 660
           }
         ],
+        "cadence": "none learned: 2 runs completed, and a cadence takes 5",
         "numbers": [
           {
             "label": "last run",
@@ -191,9 +193,10 @@
       "kindLabel": "DASHBOARD",
       "name": "revenue",
       "team": "team-sales",
-      "state": "unknown",
+      "state": "ok",
       "figure": {
-        "text": "not assessed"
+        "text": "viewed",
+        "since": "2026-11-04T08:30:00Z"
       },
       "evidence": [
         {
@@ -203,8 +206,7 @@
         }
       ],
       "detail": {
-        "status": "unknown",
-        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "status": "Viewed at 4 Nov 08:30 UTC",
         "runs": [
           {
             "state": "ok",

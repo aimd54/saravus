@@ -9,6 +9,8 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -50,7 +52,13 @@ func TestWebServesRecordedJourneysAndSaysWhenTheStoreGoes(t *testing.T) {
 		}
 	}
 	st.Close()
-	url := start(t, "web", "--addr", "127.0.0.1:0")
+	// The history is of 2026-11, and is drawn whole only while its edges
+	// have not faded, which the file decides.
+	cfgPath := filepath.Join(t.TempDir(), "saravus.yaml")
+	if err := os.WriteFile(cfgPath, []byte("health: {fadeAfter: 876000h}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	url := start(t, "web", "--addr", "127.0.0.1:0", "--config", cfgPath)
 	dash := storesrc.JobID(storetest.Dash)
 	if code, body := fetch(t, url+"/api/v1/journeys"); code != http.StatusOK || !strings.Contains(body, `"id":"`+dash+`"`) {
 		t.Fatalf("summaries: %d %s", code, body)

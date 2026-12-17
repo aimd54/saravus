@@ -17,3 +17,4 @@ changes only through a new record superseding it.
 | [0009](0009-recorded-fixtures.md) | Recorded events from a harness, tied to their pins | accepted |
 | [0010](0010-a-failed-run-stays-failed.md) | A failed run stays failed | accepted |
 | [0011](0011-dataset-aliases.md) | Configured aliases give a table one name | accepted |
+| [0012](0012-health-judged-on-read.md) | Health is judged on read, from a job's outermost runs | accepted |

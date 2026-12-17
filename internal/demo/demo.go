@@ -151,22 +151,9 @@ func (d *Demo) Summaries(_ context.Context) (journey.Summaries, error) {
 		}
 	}
 	slices.SortStableFunc(s.Journeys, func(a, b journey.Summary) int {
-		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(a.Name, b.Name))
+		return cmp.Or(cmp.Compare(a.Rank(), b.Rank()), cmp.Compare(a.Name, b.Name))
 	})
 	return s, nil
-}
-
-// rank orders summaries from the worst. A summary whose own state is ok or
-// unknown but which sits downstream of a late or failed hop ranks just after
-// the late ones.
-func rank(s journey.Summary) int {
-	switch {
-	case s.State == journey.StateFailed || s.State == journey.StateLate:
-		return journey.Severity(s.State)
-	case s.AtRisk != nil:
-		return 2
-	}
-	return journey.Severity(s.State) + 1
 }
 
 // History is a hop's full history: 90 runs for a batch job, none otherwise.

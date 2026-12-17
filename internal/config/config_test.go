@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aimd54/saravus/internal/config"
 )
@@ -29,6 +30,9 @@ func TestTheExampleLoads(t *testing.T) {
 	if c.Intake.MaxEventBytes != 1<<20 || c.Intake.Rate.PerSecond != 20 || c.Intake.Rate.Burst != 100 {
 		t.Fatalf("intake %+v", c.Intake)
 	}
+	if c.Health != (config.Health{TimeZone: "Europe/Paris", Deviations: 3, MinTolerance: 10 * time.Minute, FadeAfter: 7 * 24 * time.Hour}) {
+		t.Fatalf("health %+v", c.Health)
+	}
 }
 
 func TestDefaults(t *testing.T) {
@@ -38,6 +42,9 @@ func TestDefaults(t *testing.T) {
 	}
 	if c.Senders[0].GroupsClaim != "groups" || c.Intake.MaxEventBytes != 1<<20 || c.Intake.Rate.PerSecond != 20 || c.Intake.Rate.Burst != 100 {
 		t.Fatalf("defaults %+v", c)
+	}
+	if c.Health != (config.Health{TimeZone: "UTC", Deviations: 3, MinTolerance: 10 * time.Minute, FadeAfter: 7 * 24 * time.Hour}) {
+		t.Fatalf("health defaults %+v", c.Health)
 	}
 }
 
@@ -56,6 +63,10 @@ func TestRefused(t *testing.T) {
 		{"ownership:\n  workloads:\n    - {match: '^x$'}\n", "team"},
 		{"intake:\n  maxEventBytes: 99999999\n", "maxEventBytes"},
 		{"intake:\n  rate: {perSecond: -1}\n", "perSecond"},
+		{"health: {timeZone: Mars/Olympus}\n", "health.timeZone"},
+		{"health: {deviations: -1}\n", "health.deviations"},
+		{"health: {minTolerance: -1m}\n", "health.minTolerance"},
+		{"health: {fadeAfter: -1h}\n", "health.fadeAfter"},
 	} {
 		_, err := config.Parse([]byte(tc.yaml))
 		if err == nil || !strings.Contains(err.Error(), tc.want) {

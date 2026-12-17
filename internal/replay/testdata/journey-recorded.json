@@ -13,7 +13,7 @@
       "team": "team-ingest",
       "state": "unknown",
       "figure": {
-        "text": "not assessed"
+        "text": "no write"
       },
       "evidence": [
         {
@@ -22,9 +22,12 @@
           "summary": "written by ingest-orders-failing"
         }
       ],
+      "atRisk": {
+        "cause": "j-2900353b9f04"
+      },
       "detail": {
-        "status": "unknown",
-        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "status": "Unknown",
+        "reason": "no run that writes it has completed",
         "inputs": [
           "ingest-orders",
           "ingest-orders-failing"
@@ -43,7 +46,7 @@
       "team": "team-ingest",
       "state": "unknown",
       "figure": {
-        "text": "not assessed"
+        "text": "no metrics"
       },
       "evidence": [
         {
@@ -53,8 +56,8 @@
         }
       ],
       "detail": {
-        "status": "unknown",
-        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "status": "Unknown",
+        "reason": "a topic is judged by its consumers' lag, and no metrics are read",
         "outputs": [
           "ingest-orders",
           "ingest-orders-failing"
@@ -68,9 +71,9 @@
       "kindLabel": "FLINK",
       "name": "ingest-orders",
       "team": "team-ingest",
-      "state": "unknown",
+      "state": "failed",
       "figure": {
-        "text": "not assessed"
+        "text": "16:02"
       },
       "evidence": [
         {
@@ -80,8 +83,8 @@
         }
       ],
       "detail": {
-        "status": "unknown",
-        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "status": "Aborted at 15 Dec 16:02 UTC",
+        "reason": "its run gave no error message",
         "runs": [
           {
             "state": "failed",
@@ -110,9 +113,9 @@
       "kindLabel": "FLINK",
       "name": "ingest-orders-failing",
       "team": "team-ingest",
-      "state": "unknown",
+      "state": "failed",
       "figure": {
-        "text": "not assessed"
+        "text": "16:02"
       },
       "evidence": [
         {
@@ -122,8 +125,8 @@
         }
       ],
       "detail": {
-        "status": "unknown",
-        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "status": "Failed at 15 Dec 16:02 UTC",
+        "reason": "its run gave no error message",
         "runs": [
           {
             "state": "failed",
@@ -154,7 +157,7 @@
       "team": "team-sales",
       "state": "unknown",
       "figure": {
-        "text": "not assessed"
+        "text": "no cadence"
       },
       "evidence": [
         {
@@ -164,8 +167,8 @@
         }
       ],
       "detail": {
-        "status": "unknown",
-        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "status": "Completed at 15 Dec 16:03 UTC",
+        "reason": "3 scheduled runs completed, and a cadence takes 5",
         "runs": [
           {
             "state": "ok",
@@ -188,6 +191,7 @@
             "durationSeconds": 0
           }
         ],
+        "cadence": "none learned: 3 scheduled runs completed, and a cadence takes 5",
         "numbers": [
           {
             "label": "last run",
@@ -209,7 +213,8 @@
       "team": "team-sales",
       "state": "unknown",
       "figure": {
-        "text": "not assessed"
+        "text": "written",
+        "since": "2026-12-15T16:03:28.316Z"
       },
       "evidence": [
         {
@@ -218,9 +223,12 @@
           "summary": "written by daily_revenue.append_data.lake_gold_revenue"
         }
       ],
+      "atRisk": {
+        "cause": "j-2900353b9f04"
+      },
       "detail": {
-        "status": "unknown",
-        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "status": "Written at 15 Dec 16:03 UTC by daily_revenue.append_data.lake_gold_revenue",
+        "reason": "no job writing it has a cadence, so nothing says when the next write is due",
         "inputs": [
           "daily_revenue.create_table.gold_revenue",
           "daily_revenue.append_data.lake_gold_revenue"
@@ -239,20 +247,23 @@
       "kindLabel": "SPARK",
       "name": "daily_revenue.append_data.lake_gold_revenue",
       "team": "team-sales",
-      "state": "unknown",
+      "state": "failed",
       "figure": {
-        "text": "not assessed"
+        "text": "16:03"
       },
       "evidence": [
         {
           "source": "openlineage",
           "observedAt": "2026-12-15T16:03:41.637Z",
-          "summary": "run 01a27a71-fdd8-755d-8d36-dc964b8870ac failed"
+          "summary": "run 01a27a71-fdd8-755d-8d36-dc964b8870ac failed: pyspark.errors.exceptions.captured.SparkRuntimeException: [USER_RAISED_EXCEPTION] deliberate failure SQLSTATE: P0001"
         }
       ],
+      "atRisk": {
+        "cause": "j-2900353b9f04"
+      },
       "detail": {
-        "status": "unknown",
-        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "status": "Failed at 15 Dec 16:03 UTC",
+        "reason": "pyspark.errors.exceptions.captured.SparkRuntimeException: [USER_RAISED_EXCEPTION] deliberate failure SQLSTATE: P0001",
         "runs": [
           {
             "state": "ok",
@@ -275,6 +286,7 @@
             "durationSeconds": 1
           }
         ],
+        "cadence": "none learned: 4 runs completed, and a cadence takes 5",
         "numbers": [
           {
             "label": "last run",
@@ -299,7 +311,7 @@
       "team": "team-sales",
       "state": "unknown",
       "figure": {
-        "text": "not assessed"
+        "text": "no cadence"
       },
       "evidence": [
         {
@@ -308,15 +320,19 @@
           "summary": "run 01a27a72-4004-7bc5-a204-b85ff23ed64b completed"
         }
       ],
+      "atRisk": {
+        "cause": "j-2900353b9f04"
+      },
       "detail": {
-        "status": "unknown",
-        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "status": "Completed at 15 Dec 16:03 UTC",
+        "reason": "1 run completed, and a cadence takes 5",
         "runs": [
           {
             "state": "ok",
             "durationSeconds": 1
           }
         ],
+        "cadence": "none learned: 1 run completed, and a cadence takes 5",
         "numbers": [
           {
             "label": "last run",
@@ -341,7 +357,8 @@
       "team": "team-sales",
       "state": "unknown",
       "figure": {
-        "text": "not assessed"
+        "text": "written",
+        "since": "2026-12-15T16:03:58.682471Z"
       },
       "evidence": [
         {
@@ -350,9 +367,12 @@
           "summary": "written by 20261215_160359_00005_izzmi"
         }
       ],
+      "atRisk": {
+        "cause": "j-2900353b9f04"
+      },
       "detail": {
-        "status": "unknown",
-        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "status": "Written at 15 Dec 16:03 UTC by 20261215_160357_00004_izzmi",
+        "reason": "no job writing it has a cadence, so nothing says when the next write is due",
         "inputs": [
           "20261215_160357_00004_izzmi",
           "20261215_160359_00005_izzmi"
@@ -366,9 +386,9 @@
       "kindLabel": "TRINO",
       "name": "20261215_160359_00005_izzmi",
       "team": "team-sales",
-      "state": "unknown",
+      "state": "failed",
       "figure": {
-        "text": "not assessed"
+        "text": "16:03"
       },
       "evidence": [
         {
@@ -377,15 +397,19 @@
           "summary": "run 01a27a72-47ca-73be-892d-a85baea2cdf2 failed: Division by zero"
         }
       ],
+      "atRisk": {
+        "cause": "j-2900353b9f04"
+      },
       "detail": {
-        "status": "unknown",
-        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "status": "Failed at 15 Dec 16:03 UTC",
+        "reason": "Division by zero",
         "runs": [
           {
             "state": "failed",
             "durationSeconds": 0
           }
         ],
+        "cadence": "none learned: 0 runs completed, and a cadence takes 5",
         "numbers": [
           {
             "label": "last run",
@@ -408,9 +432,10 @@
       "kindLabel": "DASHBOARD",
       "name": "revenue",
       "team": "team-sales",
-      "state": "unknown",
+      "state": "ok",
       "figure": {
-        "text": "not assessed"
+        "text": "viewed",
+        "since": "2026-12-15T17:00:00Z"
       },
       "evidence": [
         {
@@ -419,9 +444,11 @@
           "summary": "run 01970000-0000-7000-8000-000000000005 completed"
         }
       ],
+      "atRisk": {
+        "cause": "j-2900353b9f04"
+      },
       "detail": {
-        "status": "unknown",
-        "reason": "saravus does not compute health yet: the evidence below is what it has recorded.",
+        "status": "Viewed at 15 Dec 17:00 UTC",
         "runs": [
           {
             "state": "ok",
@@ -446,7 +473,7 @@
       "id": "j-2900353b9f04\u003ed-71e563c12487",
       "from": "j-2900353b9f04",
       "to": "d-71e563c12487",
-      "flow": "idle"
+      "flow": "missing"
     },
     {
       "id": "d-9c5012515923\u003ej-2900353b9f04",
@@ -458,7 +485,7 @@
       "id": "j-9a696ff16337\u003ed-71e563c12487",
       "from": "j-9a696ff16337",
       "to": "d-71e563c12487",
-      "flow": "idle"
+      "flow": "missing"
     },
     {
       "id": "d-9c5012515923\u003ej-9a696ff16337",
@@ -476,7 +503,7 @@
       "id": "j-52eda0102f6d\u003ed-2db74d978d52",
       "from": "j-52eda0102f6d",
       "to": "d-2db74d978d52",
-      "flow": "idle"
+      "flow": "missing"
     },
     {
       "id": "d-71e563c12487\u003ej-52eda0102f6d",
@@ -506,13 +533,13 @@
       "id": "j-10be6a9074ce\u003ed-99748103db1c",
       "from": "j-10be6a9074ce",
       "to": "d-99748103db1c",
-      "flow": "idle"
+      "flow": "missing"
     },
     {
       "id": "d-2db74d978d52\u003ej-9bcdcb91593c",
       "from": "d-2db74d978d52",
       "to": "j-9bcdcb91593c",
-      "flow": "idle"
+      "flow": "flowing"
     }
   ]
 }

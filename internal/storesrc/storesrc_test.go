@@ -9,12 +9,14 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
+	"github.com/aimd54/saravus/internal/health"
 	"github.com/aimd54/saravus/internal/journey"
 	"github.com/aimd54/saravus/internal/lineage"
 	"github.com/aimd54/saravus/internal/store"
@@ -35,7 +37,7 @@ func recorded(t *testing.T) *storesrc.Source {
 			t.Fatal(err)
 		}
 	}
-	return storesrc.New(st, time.Hour, func() time.Time { return storetest.At(5, 0, 0, 0) })
+	return storesrc.New(st, health.Defaults(), time.Hour, func() time.Time { return storetest.At(5, 0, 0, 0) })
 }
 
 func golden(t *testing.T, name string, v any) {
@@ -64,23 +66,19 @@ func golden(t *testing.T, name string, v any) {
 	}
 }
 
-// Nothing recorded is judged: every hop is unknown with the same figure,
-// none at risk, every edge idle. Checked here in code as well as by the
-// golden files, so a regenerated file cannot hide a state.
-func unjudged(t *testing.T, hops []journey.Hop, edges []journey.Edge) {
+// judged checks every hop's state and figure by name, in code as well as by
+// the golden files, so a regenerated file cannot hide a state.
+func judged(t *testing.T, hops []journey.Hop, want map[string]string) {
 	t.Helper()
+	got := map[string]string{}
 	for _, h := range hops {
-		if h.State != journey.StateUnknown || h.AtRisk != nil || h.Figure == nil || h.Figure.Text != "not assessed" {
-			t.Errorf("hop %s: state %q, at risk %v, figure %+v", h.ID, h.State, h.AtRisk, h.Figure)
-		}
-		if h.Detail == nil || h.Detail.Status != "unknown" || !strings.Contains(h.Detail.Reason, "does not compute health") {
-			t.Errorf("hop %s: detail %+v", h.ID, h.Detail)
+		got[h.KindLabel+" "+h.Name] = string(h.State) + " " + h.Figure.Text
+		if h.State != journey.StateOK && h.Detail.Reason == "" {
+			t.Errorf("%s is %s without a reason", h.Name, h.State)
 		}
 	}
-	for _, e := range edges {
-		if e.Flow != journey.FlowIdle {
-			t.Errorf("edge %s: flow %q", e.ID, e.Flow)
-		}
+	if !maps.Equal(got, want) {
+		t.Errorf("states:\n got %v\nwant %v", got, want)
 	}
 }
 
@@ -98,7 +96,12 @@ func TestTheDashboardsJourney(t *testing.T) {
 	if len(j.Hops) != 6 || len(j.Edges) != 5 {
 		t.Fatalf("%d hops, %d edges", len(j.Hops), len(j.Edges))
 	}
-	unjudged(t, j.Hops, j.Edges)
+	// Three nights are too few for a cadence, and no metrics are read.
+	judged(t, j.Hops, map[string]string{
+		"DASHBOARD revenue": "ok viewed", "ICEBERG TABLE gold.revenue": "unknown written",
+		"SPARK gold-revenue-daily": "unknown no cadence", "ICEBERG TABLE ingest.orders": "unknown no write",
+		"FLINK ingest-orders": "unknown no metrics", "KAFKA TOPIC ingest.orders": "unknown no metrics",
+	})
 	byID := map[string]journey.Hop{}
 	for _, h := range j.Hops {
 		byID[h.ID] = h
@@ -142,7 +145,7 @@ func TestSummariesAndHistory(t *testing.T) {
 		t.Fatalf("summaries %+v", sum.Journeys)
 	}
 	for _, j := range sum.Journeys {
-		if j.State != journey.StateUnknown || j.Figure == nil || j.Figure.Text != "not assessed" {
+		if j.State != journey.StateOK || j.Figure == nil || j.Figure.Text != "viewed" {
 			t.Errorf("summary %s: state %q, figure %+v", j.ID, j.State, j.Figure)
 		}
 	}
@@ -157,7 +160,7 @@ func TestSummariesAndHistory(t *testing.T) {
 	if len(h.Runs) != 3 || h.Runs[1].State != journey.StateFailed || h.Runs[1].Reason != "Table not found: ingest.orders_v2" {
 		t.Fatalf("history %+v", h.Runs)
 	}
-	unjudged(t, []journey.Hop{h.Hop}, nil)
+	judged(t, []journey.Hop{h.Hop}, map[string]string{"SPARK gold-revenue-daily": "unknown no cadence"})
 	golden(t, "history-daily.json", h)
 	if _, err := s.History(ctx, "j-nothing"); !errors.Is(err, journey.ErrNotFound) {
 		t.Fatalf("an unknown hop: %v", err)
@@ -169,7 +172,7 @@ type down struct{ store.Store }
 func (down) Graph(context.Context) (store.Graph, error) { return store.Graph{}, store.ErrUnavailable }
 
 func TestAStoreThatCannotBeReached(t *testing.T) {
-	s := storesrc.New(down{memory.New()}, time.Hour, time.Now)
+	s := storesrc.New(down{memory.New()}, health.Defaults(), time.Hour, time.Now)
 	if _, err := s.Journey(ctx, "j-x", journey.Upstream, 3); !errors.Is(err, journey.ErrUnavailable) {
 		t.Fatalf("journey: %v", err)
 	}
@@ -188,11 +191,11 @@ type runsDown struct {
 	long bool
 }
 
-func (r runsDown) Runs(ctx context.Context, job lineage.Ref, n int) ([]store.Run, error) {
+func (r runsDown) JobRuns(ctx context.Context, job lineage.Ref, n int) ([]store.JobRun, error) {
 	if !r.long || n > 100 {
 		return nil, store.ErrUnavailable
 	}
-	return r.Store.Runs(ctx, job, n)
+	return r.Store.JobRuns(ctx, job, n)
 }
 
 func TestAStoreThatLosesTheRunsIsUnavailable(t *testing.T) {
@@ -202,14 +205,14 @@ func TestAStoreThatLosesTheRunsIsUnavailable(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s := storesrc.New(runsDown{Store: st}, time.Hour, time.Now)
+	s := storesrc.New(runsDown{Store: st}, health.Defaults(), time.Hour, time.Now)
 	if _, err := s.Journey(ctx, storesrc.JobID(storetest.Dash), journey.Upstream, 3); !errors.Is(err, journey.ErrUnavailable) {
 		t.Fatalf("journey: %v", err)
 	}
 	if _, err := s.Summaries(ctx); !errors.Is(err, journey.ErrUnavailable) {
 		t.Fatalf("summaries: %v", err)
 	}
-	long := storesrc.New(runsDown{Store: st, long: true}, time.Hour, time.Now)
+	long := storesrc.New(runsDown{Store: st, long: true}, health.Defaults(), time.Hour, time.Now)
 	if _, err := long.Journey(ctx, storesrc.JobID(storetest.Dash), journey.Upstream, 3); err != nil {
 		t.Fatalf("journey with short reads answered: %v", err)
 	}
@@ -222,7 +225,7 @@ func TestAStoreThatLosesTheRunsIsUnavailable(t *testing.T) {
 
 func TestSubscribeTicksOnChangesAndOnTheRefresh(t *testing.T) {
 	st := memory.New()
-	s := storesrc.New(st, time.Hour, time.Now)
+	s := storesrc.New(st, health.Defaults(), time.Hour, time.Now)
 	ch, stop := s.Subscribe()
 	defer stop()
 	if _, err := st.Record(ctx, storetest.Sales()[0]); err != nil {
@@ -233,7 +236,7 @@ func TestSubscribeTicksOnChangesAndOnTheRefresh(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no tick after a recorded event")
 	}
-	quick := storesrc.New(memory.New(), 50*time.Millisecond, time.Now)
+	quick := storesrc.New(memory.New(), health.Defaults(), 50*time.Millisecond, time.Now)
 	qch, qstop := quick.Subscribe()
 	defer qstop()
 	select {
@@ -241,4 +244,105 @@ func TestSubscribeTicksOnChangesAndOnTheRefresh(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no tick on the refresh")
 	}
+}
+
+// A nightly job fails, its table falls due, the dashboard is at risk, and a
+// run by hand brings everything back.
+func TestAnIncident(t *testing.T) {
+	st := memory.New()
+	n := 0
+	send := func(job lineage.Ref, kind store.JobKind, id string, typ lineage.Type, at time.Time, change func(*store.Record)) {
+		t.Helper()
+		n++
+		r := store.Record{Key: fmt.Sprint(n), ReceivedAt: at, Time: at, Team: "team-sales",
+			Job: &store.JobClaim{Ref: job, Kind: kind}, Run: &store.RunUpdate{ID: id, Type: typ}}
+		gold := store.Dataset{Ref: storetest.Gold, Team: "team-sales"}
+		access := store.Writes
+		if kind == store.Dashboard {
+			access = store.Reads
+		}
+		r.Datasets, r.Edges = []store.Dataset{gold}, []store.EdgeClaim{{Dataset: gold.Ref, Access: access}}
+		if change != nil {
+			change(&r)
+		}
+		if ok, err := st.Record(ctx, r); err != nil || !ok {
+			t.Fatalf("event %d: %v %v", n, ok, err)
+		}
+	}
+	night := func(day int, typ lineage.Type) {
+		at, id := storetest.At(day, 2, 0, 0), storetest.RunID(day)
+		send(storetest.Spark, store.Batch, id, lineage.Start, at, func(r *store.Record) { r.Run.NominalStart = &at })
+		send(storetest.Spark, store.Batch, id, typ, at.Add(10*time.Minute), func(r *store.Record) {
+			if typ == lineage.Fail {
+				r.Run.Error = "executor lost"
+				return
+			}
+			rows := int64(100)
+			r.Run.Rows = &rows
+		})
+	}
+	var now time.Time
+	s := storesrc.New(st, health.Defaults(), 15*time.Second, func() time.Time { return now })
+	see := func(at time.Time, want map[string]string, risk string, flow journey.Flow) {
+		t.Helper()
+		now = at
+		j, err := s.Journey(ctx, storesrc.JobID(storetest.Dash), journey.Upstream, 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := journey.Validate(j); err != nil {
+			t.Fatal(err)
+		}
+		judged(t, j.Hops, want)
+		for _, h := range j.Hops {
+			cause := ""
+			if h.AtRisk != nil {
+				cause = h.AtRisk.Cause
+			}
+			if h.ID == storesrc.JobID(storetest.Spark) && cause != "" || h.ID != storesrc.JobID(storetest.Spark) && cause != risk {
+				t.Errorf("at %v, %s is at risk from %q", at, h.Name, cause)
+			}
+		}
+		for _, e := range j.Edges {
+			if e.From == storesrc.JobID(storetest.Spark) && e.Flow != flow {
+				t.Errorf("at %v, the job's write is %s, want %s", at, e.Flow, flow)
+			}
+		}
+	}
+	states := func(daily, gold string) map[string]string {
+		return map[string]string{"BATCH gold-revenue-daily": daily, "ICEBERG TABLE gold.revenue": gold, "DASHBOARD revenue": "ok viewed"}
+	}
+	for day := 1; day <= 7; day++ {
+		night(day, lineage.Complete)
+	}
+	send(storetest.Dash, store.Dashboard, storetest.RunID(90), lineage.Complete, storetest.At(8, 1, 0, 0), nil)
+	daily := storesrc.JobID(storetest.Spark)
+	see(storetest.At(8, 1, 0, 0), states("ok ended", "ok written"), "", journey.FlowIdle)
+	night(8, lineage.Fail)
+	see(storetest.At(8, 2, 10, 5), states("failed 02:10", "ok written"), daily, journey.FlowMissing)
+	see(storetest.At(8, 2, 20, 1), states("failed 02:10", "late due 02:10"), daily, journey.FlowMissing)
+	// On the home view the dashboard at risk comes before a table nothing
+	// is known about, whose name sorts first.
+	lone := store.Dataset{Ref: lineage.Ref{Namespace: "iceberg://lakehouse", Name: "lake.lone"}, Team: "team-sales"}
+	if _, err := st.Record(ctx, store.Record{Key: "lone", ReceivedAt: now, Time: now, Team: "team-sales", Datasets: []store.Dataset{lone}}); err != nil {
+		t.Fatal(err)
+	}
+	sum, err := s.Summaries(ctx)
+	if err != nil || len(sum.Journeys) != 2 || sum.Journeys[0].Name != "revenue" || sum.Journeys[0].AtRisk == nil ||
+		sum.Journeys[0].AtRisk.Cause != daily || sum.Journeys[1].AtRisk != nil {
+		t.Fatalf("summaries: %v %+v", err, sum.Journeys)
+	}
+	by := storetest.RunID(80)
+	send(storetest.Spark, store.Batch, by, lineage.Start, storetest.At(8, 3, 0, 0), nil)
+	send(storetest.Spark, store.Batch, by, lineage.Complete, storetest.At(8, 3, 10, 0), nil)
+	see(storetest.At(8, 3, 10, 5), states("ok ended", "ok written"), "", journey.FlowFlowing)
+	see(storetest.At(8, 3, 11, 0), states("ok ended", "ok written"), "", journey.FlowIdle)
+
+	// Two weeks without a run or a view: the edges fade, and the job stays late.
+	now = storetest.At(22, 4, 0, 0)
+	j, err := s.Journey(ctx, daily, journey.Both, 3)
+	if err != nil || len(j.Edges) != 0 {
+		t.Fatalf("two weeks on: %v, edges %+v", err, j.Edges)
+	}
+	judged(t, j.Hops, map[string]string{"BATCH gold-revenue-daily": "late due 9 Nov"})
 }

@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -31,6 +32,15 @@ type Config struct {
 	Ownership Ownership `yaml:"ownership"`
 	Datasets  Datasets  `yaml:"datasets"`
 	Intake    Intake    `yaml:"intake"`
+	Health    Health    `yaml:"health"`
+}
+
+// Health holds the thresholds hops are judged by.
+type Health struct {
+	TimeZone     string        `yaml:"timeZone"`
+	Deviations   float64       `yaml:"deviations"`
+	MinTolerance time.Duration `yaml:"minTolerance"`
+	FadeAfter    time.Duration `yaml:"fadeAfter"`
 }
 
 // Sender is one trusted issuer of senders' tokens.
@@ -121,6 +131,18 @@ func Parse(b []byte) (Config, error) {
 	if c.Intake.Rate.Burst == 0 {
 		c.Intake.Rate.Burst = 100
 	}
+	if c.Health.TimeZone == "" {
+		c.Health.TimeZone = "UTC"
+	}
+	if c.Health.Deviations == 0 {
+		c.Health.Deviations = 3
+	}
+	if c.Health.MinTolerance == 0 {
+		c.Health.MinTolerance = 10 * time.Minute
+	}
+	if c.Health.FadeAfter == 0 {
+		c.Health.FadeAfter = 7 * 24 * time.Hour
+	}
 	return c, c.validate()
 }
 
@@ -200,6 +222,18 @@ func (c Config) validate() error {
 	}
 	if c.Intake.Rate.Burst < 1 {
 		add("intake.rate.burst %d: at least 1", c.Intake.Rate.Burst)
+	}
+	if _, err := time.LoadLocation(c.Health.TimeZone); err != nil {
+		add("health.timeZone: %v", err)
+	}
+	if c.Health.Deviations < 0 {
+		add("health.deviations %v: must be positive", c.Health.Deviations)
+	}
+	if c.Health.MinTolerance < 0 {
+		add("health.minTolerance %v: must be positive", c.Health.MinTolerance)
+	}
+	if c.Health.FadeAfter < 0 {
+		add("health.fadeAfter %v: must be positive", c.Health.FadeAfter)
 	}
 	// The patterns come from a map, so sort for a stable message.
 	slices.SortStableFunc(errs, func(a, b error) int { return cmp.Compare(a.Error(), b.Error()) })

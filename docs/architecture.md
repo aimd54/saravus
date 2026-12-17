@@ -51,6 +51,7 @@ other serving commands. Each serving command answers `GET /healthz` with
 
 | Flag | Default | Meaning |
 |---|---|---|
+| `--config` | none | the configuration file, read for its `health` section |
 | `--addr` | `127.0.0.1:8080` | address to listen on |
 | `--refresh` | `15s` | how often open views are refreshed when no event arrives |
 | `--alive-every` | `10s` | how often a live stream says it is still there |
@@ -194,7 +195,8 @@ kind, and where to find the keys), the `ownership` patterns, the
 `datasets` aliases and the
 `intake` limits. The database URL is read only from
 `SARAVUS_DATABASE_URL`, so the file can sit in a ConfigMap and the URL in
-a Secret; `web` needs only the URL.
+a Secret. `web` needs only the URL; given the same file, it reads the
+`health` section (see "Health").
 
 Ownership patterns are regular expressions. A workload's namespace, a
 person's group and a person's job namespace must match a pattern whole; a
@@ -315,15 +317,49 @@ it for `demo` and `internal/storesrc` for `web`. The server validates
 what a source returns before answering, so an invalid journey answers 500
 and is logged.
 
-`storesrc` draws the recorded jobs, datasets and edges. It computes no
-health yet: every hop is `unknown`, its figure reads "not assessed", and
-what was recorded about it is shown as dated evidence from
-`openlineage`: for a job its latest run and how it ended, with the
-recent runs in the unfolded card; for a dataset the job that last read
-or wrote it. A hop's identifier is `j-` for a job or `d-` for a
+`storesrc` draws the recorded jobs, datasets and edges, with the state
+the health rules give each hop. What was recorded about it is shown as
+dated evidence from `openlineage`: for a job its latest run and how it
+ended, with the recent runs in the unfolded card; for a dataset the job
+that last read or wrote it. A hop's identifier is `j-` for a job or `d-` for a
 dataset, followed by the first 12 hexadecimal digits of the SHA-256 of
 its namespace and name, so it stays the same across restarts and fits in
 a URL. When the store cannot be reached, every route answers 503.
+
+## Health
+
+`internal/health` judges hops from the recorded runs each time a journey
+is drawn ([ADR-0012](adr/0012-health-judged-on-read.md)). It reads
+nothing itself. A hop is `ok` only on evidence, and every other state
+says why in words.
+
+A job is judged by its outermost runs: a run below another run of the
+same job is a part of it. The store climbs at most 10 runs above each one
+for the nearest schedule and, for a failure, the nearest error message.
+
+| Hop | `ok` | `late` | `failed` | `unknown` |
+|---|---|---|---|---|
+| Batch job | the last run completed and the next is not due | past due, or running far longer than usual | the last run to end failed or was aborted | fewer than 5 completed runs, or too irregular |
+| Stream job | never | never | its last run failed or was aborted, and none has started since | running, since no metrics are read |
+| Dashboard | viewed in the last 24 hours | never | the last chart query failed | not viewed in the last 24 hours |
+| Table | a job with a cadence wrote it on time | a job writing it is past due | never | no writer with a cadence |
+| Topic | never | never | never | always, since no metrics are read |
+
+A cadence is learned from the last 14 completed runs. With a schedule,
+which Airflow sends, the expected end is the scheduled start plus the
+median delay; without one it is the last end plus the median interval.
+Past it by more than three median absolute deviations, and at least 10
+minutes, is late. Intervals of whole days are counted in
+`health.timeZone`, so a nightly job keeps its hour when the clocks
+change. One missed night does not break a cadence; a weekday schedule's
+weekends do, and the job is then `unknown`.
+
+A failed job's write edges are `missing`, and a run that completed within
+the last `--refresh` makes its edges `flowing`. Every hop downstream of a
+late or failed one is at risk from the nearest origin. An edge unseen for
+twice its job's interval, and at least `health.fadeAfter`, is no longer
+drawn; a running stream's edges stay, and a dashboard's fade only once it
+has been viewed for that long without them.
 
 ## The interface
 
@@ -471,6 +507,11 @@ the last journey viewed in the tab.
   sending, written by hand from the 2-0-2 specification: a dashboard's
   event, which names that directory as its producer, and events the
   schema refuses.
+- **Health.** `internal/health` is tested on written histories: daily,
+  weekly, hourly, weekdays only, a missed night, retries, and a night
+  when the clocks change. One test goes through every kind of job, number
+  of runs and outcome, and checks that a hop is `ok` only on evidence.
+  `internal/storesrc` plays an incident from the failure to the recovery.
 - **Postgres.** `make test-postgres` starts Postgres in a container pinned
   by digest, runs the tests tagged `postgres` and removes it; Docker is
   needed. Beside the contract suite, these test the migrator (twice, under

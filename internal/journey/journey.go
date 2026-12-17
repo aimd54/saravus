@@ -232,6 +232,19 @@ type Summary struct {
 	AtRisk    *AtRisk `json:"atRisk,omitempty"`
 }
 
+// Rank orders summaries from the worst: failed, late, at risk, unknown,
+// ok. One whose own state is ok or unknown but which sits downstream of a
+// late or failed hop ranks just after the late ones.
+func (s Summary) Rank() int {
+	switch {
+	case s.State == StateFailed || s.State == StateLate:
+		return Severity(s.State)
+	case s.AtRisk != nil:
+		return 2
+	}
+	return Severity(s.State) + 1
+}
+
 // Summaries is the home view: dashboards and end tables, worst first.
 type Summaries struct {
 	ObservedAt time.Time `json:"observedAt"`

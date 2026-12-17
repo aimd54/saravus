@@ -11,13 +11,14 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/aimd54/saravus/internal/config"
+	"github.com/aimd54/saravus/internal/health"
 	"github.com/aimd54/saravus/internal/server"
 	"github.com/aimd54/saravus/internal/storesrc"
 	"github.com/aimd54/saravus/web"
 )
 
 func newWebCmd() *cobra.Command {
-	var addr string
+	var addr, cfgPath string
 	var refresh, alive time.Duration
 	cmd := &cobra.Command{
 		Use:   "web",
@@ -33,6 +34,10 @@ func newWebCmd() *cobra.Command {
 				return errors.New("--alive-every must be positive")
 			}
 			ctx := cmd.Context()
+			rules, err := healthRules(cfgPath)
+			if err != nil {
+				return err
+			}
 			url, err := config.DatabaseURL()
 			if err != nil {
 				return err
@@ -47,13 +52,31 @@ func newWebCmd() *cobra.Command {
 			}
 			defer st.Close()
 			log := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), nil))
-			src := storesrc.New(st, refresh, time.Now)
+			src := storesrc.New(st, rules, refresh, time.Now)
 			return serve(ctx, cmd, "web", addr, server.New(src, ui, log, server.Options{Ready: st.Ping, Alive: alive}))
 		},
 	}
 	f := cmd.Flags()
+	f.StringVar(&cfgPath, "config", "", "the configuration file, for its health section")
 	f.StringVar(&addr, "addr", "127.0.0.1:8080", "address to listen on")
 	f.DurationVar(&refresh, "refresh", 15*time.Second, "how often open views are refreshed when no event arrives")
 	f.DurationVar(&alive, "alive-every", 10*time.Second, "how often a live stream says it is still there")
 	return cmd
+}
+
+// healthRules reads the health section of the file at path, or gives the
+// defaults without one.
+func healthRules(path string) (health.Rules, error) {
+	if path == "" {
+		return health.Defaults(), nil
+	}
+	c, err := config.Load(path)
+	if err != nil {
+		return health.Rules{}, err
+	}
+	zone, err := time.LoadLocation(c.Health.TimeZone)
+	if err != nil {
+		return health.Rules{}, err
+	}
+	return health.Rules{Zone: zone, Deviations: c.Health.Deviations, MinTolerance: c.Health.MinTolerance, FadeAfter: c.Health.FadeAfter}, nil
 }

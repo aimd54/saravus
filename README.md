@@ -32,8 +32,9 @@ then open <http://127.0.0.1:8080>.
 token from a trusted issuer, and `saravus web` draws the recorded
 journeys. Both need Postgres (`SARAVUS_DATABASE_URL`), and intake reads
 the configuration described in
-[docs/saravus.example.yaml](docs/saravus.example.yaml). Health is not
-computed yet, so every recorded hop reads "not assessed".
+[docs/saravus.example.yaml](docs/saravus.example.yaml). Batch jobs,
+tables and dashboards are judged from their recorded runs; streams and
+topics read "unknown", since no metrics are read yet.
 
 See [docs/architecture.md](docs/architecture.md) for how it fits
 together.

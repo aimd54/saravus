@@ -27,6 +27,7 @@ import (
 	"github.com/aimd54/saravus/internal/config"
 	"github.com/aimd54/saravus/internal/fixtures"
 	"github.com/aimd54/saravus/internal/fixtures/recorded"
+	"github.com/aimd54/saravus/internal/health"
 	"github.com/aimd54/saravus/internal/intake"
 	"github.com/aimd54/saravus/internal/journey"
 	"github.com/aimd54/saravus/internal/lineage"
@@ -186,7 +187,7 @@ func replayTwice(t *testing.T, st store.Store) {
 	}
 
 	// From Kafka to the dashboard and to Trino's table, across four engines.
-	src := storesrc.New(r.st, time.Hour, func() time.Time { return time.Date(2026, 12, 15, 18, 0, 0, 0, time.UTC) })
+	src := storesrc.New(r.st, health.Defaults(), time.Hour, func() time.Time { return time.Date(2026, 12, 15, 18, 0, 0, 0, time.UTC) })
 	gold := lineage.Ref{Namespace: "iceberg://lakehouse", Name: "lake.gold.revenue"}
 	j, err := src.Journey(ctx, storesrc.DatasetID(gold), journey.Both, 4)
 	if err != nil {
@@ -220,6 +221,28 @@ func replayTwice(t *testing.T, st store.Store) {
 	}
 	if !slices.Equal(edges, want) {
 		t.Fatalf("edges:\n got %s\nwant %s", strings.Join(edges, "\n     "), strings.Join(want, "\n     "))
+	}
+	// The failed append is red though Spark's application completed, and
+	// its reason comes from the Airflow task above it.
+	for _, h := range j.Hops {
+		state, reason := journey.StateUnknown, ""
+		switch h.KindLabel + " " + h.Name {
+		case "FLINK ingest-orders", "FLINK ingest-orders-failing":
+			state = journey.StateFailed
+		case "SPARK daily_revenue.append_data.lake_gold_revenue":
+			state, reason = journey.StateFailed, "[USER_RAISED_EXCEPTION] deliberate failure"
+		case "TRINO 20261215_160359_00005_izzmi":
+			state, reason = journey.StateFailed, "Division by zero"
+		case "DASHBOARD revenue":
+			continue // its event is dated by hand
+		}
+		if h.State != state || !strings.Contains(h.Detail.Reason, reason) {
+			t.Errorf("%s: %s, %q", h.Name, h.State, h.Detail.Reason)
+		}
+	}
+	dag, err := src.History(ctx, storesrc.JobID(lineage.Ref{Namespace: "team-sales", Name: "daily_revenue"}))
+	if err != nil || len(dag.Runs) != 5 || dag.Runs[0].State != journey.StateFailed || dag.Hop.State != journey.StateFailed {
+		t.Errorf("the DAG: %v, state %s, %d runs", err, dag.Hop.State, len(dag.Runs))
 	}
 	got, err := json.MarshalIndent(j, "", "  ")
 	if err != nil {

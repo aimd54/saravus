@@ -1,9 +1,9 @@
 // Copyright The saravus Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package storesrc draws journeys from the store. It judges nothing:
-// every hop is unknown, carrying what was recorded about it as dated
-// evidence, until health rules exist.
+// Package storesrc draws journeys from the store. Each hop carries what
+// was recorded about it as dated evidence, and the state the health rules
+// give it.
 package storesrc
 
 import (
@@ -19,15 +19,17 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aimd54/saravus/internal/health"
 	"github.com/aimd54/saravus/internal/journey"
 	"github.com/aimd54/saravus/internal/lineage"
 	"github.com/aimd54/saravus/internal/store"
 )
 
 const (
-	figureText  = "not assessed"
-	reason      = "saravus does not compute health yet: the evidence below is what it has recorded."
-	recentRuns  = 14
+	recentRuns = 14
+	// judgedRuns leaves room for failed runs and runs by hand beside the
+	// ones a cadence is learned from.
+	judgedRuns  = 3 * health.Window
 	historyRuns = 500
 	source      = "openlineage"
 )
@@ -35,14 +37,15 @@ const (
 // Source is a server.Source over a store.
 type Source struct {
 	st      store.Store
-	refresh time.Duration
 	now     func() time.Time
+	refresh time.Duration
+	rules   health.Rules
 }
 
-// New returns a source that refreshes open views on every recorded event
-// and every refresh.
-func New(st store.Store, refresh time.Duration, now func() time.Time) *Source {
-	return &Source{st: st, refresh: refresh, now: now}
+// New returns a source that judges hops by rules, and refreshes open
+// views on every recorded event and every refresh.
+func New(st store.Store, rules health.Rules, refresh time.Duration, now func() time.Time) *Source {
+	return &Source{st: st, rules: rules, refresh: refresh, now: now}
 }
 
 func id(prefix string, r lineage.Ref) string {
@@ -67,7 +70,7 @@ type built struct {
 	graph journey.Graph
 	jobs  map[string]store.Job     // by hop ID
 	sets  map[string]store.Dataset // by hop ID
-	// writers lists the jobs writing each dataset, by the dataset's hop ID.
+	// writers lists every job that wrote each dataset, faded or not, by the dataset's hop ID.
 	writers map[string][]lineage.Ref
 	// read marks datasets some job reads.
 	read map[string]bool
@@ -108,7 +111,7 @@ func runState(o store.Outcome) journey.State {
 	return journey.StateUnknown
 }
 
-func runEvidence(r store.Run) []journey.Evidence {
+func runEvidence(r store.JobRun) []journey.Evidence {
 	at := r.End
 	if at == nil {
 		at = r.Start
@@ -117,21 +120,23 @@ func runEvidence(r store.Run) []journey.Evidence {
 		return nil
 	}
 	what := map[store.Outcome]string{store.Running: "started", store.Completed: "completed", store.Aborted: "aborted", store.Failed: "failed"}[r.Outcome]
-	if r.Outcome == store.Failed && r.Error != "" {
-		what += ": " + r.Error
+	if r.Outcome == store.Failed && r.Reason != "" {
+		what += ": " + health.Excerpt(r.Reason)
 	}
 	return []journey.Evidence{{Source: source, ObservedAt: *at, Summary: "run " + r.ID + " " + what}}
 }
 
-func duration(r store.Run) int {
+func duration(r store.JobRun) int {
 	if r.Start == nil || r.End == nil {
 		return 0
 	}
 	return int(r.End.Sub(*r.Start).Seconds())
 }
 
-func unknown() (journey.State, *journey.Figure) {
-	return journey.StateUnknown, &journey.Figure{Text: figureText}
+// judge puts a verdict on a hop.
+func judge(h *journey.Hop, v health.Verdict) {
+	h.State, h.Figure = v.State, &v.Figure
+	h.Detail.Status, h.Detail.Reason = v.Status, v.Reason
 }
 
 func (s *Source) build(ctx context.Context) (built, error) {
@@ -139,21 +144,39 @@ func (s *Source) build(ctx context.Context) (built, error) {
 	if err != nil {
 		return built{}, wrap(err)
 	}
+	now := s.now()
 	b := built{jobs: map[string]store.Job{}, sets: map[string]store.Dataset{}, writers: map[string][]lineage.Ref{}, read: map[string]bool{}}
+	jobs := map[lineage.Ref]health.Job{}
+	for _, j := range g.Jobs {
+		runs, err := s.st.JobRuns(ctx, j.Ref, judgedRuns)
+		if err != nil {
+			return built{}, wrap(err)
+		}
+		jobs[j.Ref] = s.rules.NewJob(j.Name, j.Kind, runs)
+	}
 	inputs, outputs := map[string][]string{}, map[string][]string{}
-	latest := map[string]store.Edge{} // the newest edge naming each dataset, writes first
+	writing := map[string][]health.Job{} // by the dataset's hop ID
+	latest := map[string]store.Edge{}    // the newest edge naming each dataset, writes first
 	for _, e := range g.Edges {
 		d, j := DatasetID(e.Dataset), JobID(e.Job)
+		if e.Access == store.Writes {
+			b.writers[d] = append(b.writers[d], e.Job)
+		}
+		job := jobs[e.Job]
+		if s.rules.Faded(job, e.LastSeen, now) {
+			continue
+		}
+		flow := job.Flow(e.Access, now, s.refresh)
 		if e.Access == store.Reads {
 			b.read[d] = true
 			inputs[j] = append(inputs[j], e.Dataset.Name)
 			outputs[d] = append(outputs[d], e.Job.Name)
-			b.graph.Edges = append(b.graph.Edges, journey.Edge{ID: d + ">" + j, From: d, To: j, Flow: journey.FlowIdle})
+			b.graph.Edges = append(b.graph.Edges, journey.Edge{ID: d + ">" + j, From: d, To: j, Flow: flow})
 		} else {
-			b.writers[d] = append(b.writers[d], e.Job)
+			writing[d] = append(writing[d], job)
 			outputs[j] = append(outputs[j], e.Dataset.Name)
 			inputs[d] = append(inputs[d], e.Job.Name)
-			b.graph.Edges = append(b.graph.Edges, journey.Edge{ID: j + ">" + d, From: j, To: d, Flow: journey.FlowIdle})
+			b.graph.Edges = append(b.graph.Edges, journey.Edge{ID: j + ">" + d, From: j, To: d, Flow: flow})
 		}
 		cur, ok := latest[d]
 		better := !ok || (e.Access == store.Writes && cur.Access == store.Reads) ||
@@ -172,9 +195,13 @@ func (s *Source) build(ctx context.Context) (built, error) {
 		hid := DatasetID(d.Ref)
 		b.sets[hid] = d
 		kind, label := datasetLabel(d)
-		st, fig := unknown()
-		h := journey.Hop{ID: hid, Role: journey.RoleDataset, Kind: kind, KindLabel: label, Name: d.Name, Team: d.Team, State: st, Figure: fig,
-			Detail: &journey.Detail{Status: "unknown", Reason: reason, Inputs: inputs[hid], Outputs: outputs[hid]}}
+		h := journey.Hop{ID: hid, Role: journey.RoleDataset, Kind: kind, KindLabel: label, Name: d.Name, Team: d.Team,
+			Detail: &journey.Detail{Inputs: inputs[hid], Outputs: outputs[hid]}}
+		if d.Topic {
+			judge(&h, health.Topic())
+		} else {
+			judge(&h, s.rules.Table(writing[hid], now))
+		}
 		if e, ok := latest[hid]; ok {
 			verb := "read by "
 			if e.Access == store.Writes {
@@ -185,24 +212,24 @@ func (s *Source) build(ctx context.Context) (built, error) {
 		nodes = append(nodes, node{d.FirstSeen, d.Ref, h})
 	}
 	for _, j := range g.Jobs {
-		hid := JobID(j.Ref)
+		hid, job := JobID(j.Ref), jobs[j.Ref]
 		b.jobs[hid] = j
-		runs, err := s.st.Runs(ctx, j.Ref, recentRuns)
-		if err != nil {
-			return built{}, wrap(err)
-		}
 		role, kind, label := jobLabel(j)
-		st, fig := unknown()
-		d := &journey.Detail{Status: "unknown", Reason: reason, Inputs: inputs[hid], Outputs: outputs[hid]}
-		for i := len(runs) - 1; i >= 0; i-- {
-			d.Runs = append(d.Runs, journey.Run{State: runState(runs[i].Outcome), DurationSeconds: duration(runs[i])})
+		d := &journey.Detail{Inputs: inputs[hid], Outputs: outputs[hid]}
+		if j.Kind == store.Batch {
+			d.Cadence = job.Cadence.Text()
 		}
-		h := journey.Hop{ID: hid, Role: role, Kind: kind, KindLabel: label, Name: j.Name, Team: j.Team, State: st, Figure: fig, Detail: d}
-		if len(runs) > 0 {
-			h.Evidence = runEvidence(runs[0])
-			d.Numbers = append(d.Numbers, journey.Number{Label: "last run", Value: runs[0].ID, Machine: true})
-			if runs[0].Rows != nil {
-				d.Numbers = append(d.Numbers, journey.Number{Label: "rows written", Value: strconv.FormatInt(*runs[0].Rows, 10)})
+		for _, r := range slices.Backward(job.Runs[:min(len(job.Runs), recentRuns)]) {
+			d.Runs = append(d.Runs, journey.Run{State: runState(r.Outcome), DurationSeconds: duration(r)})
+		}
+		h := journey.Hop{ID: hid, Role: role, Kind: kind, KindLabel: label, Name: j.Name, Team: j.Team, Detail: d}
+		judge(&h, s.rules.Job(job, now))
+		if len(job.Runs) > 0 {
+			last := job.Runs[0]
+			h.Evidence = runEvidence(last)
+			d.Numbers = append(d.Numbers, journey.Number{Label: "last run", Value: last.ID, Machine: true})
+			if last.Rows != nil {
+				d.Numbers = append(d.Numbers, journey.Number{Label: "rows written", Value: strconv.FormatInt(*last.Rows, 10)})
 			}
 		}
 		nodes = append(nodes, node{j.FirstSeen, j.Ref, h})
@@ -216,6 +243,7 @@ func (s *Source) build(ctx context.Context) (built, error) {
 	for _, n := range nodes {
 		b.graph.Hops = append(b.graph.Hops, n.hop)
 	}
+	health.MarkRisk(&b.graph)
 	return b, nil
 }
 
@@ -239,10 +267,10 @@ func (s *Source) Summaries(ctx context.Context) (journey.Summaries, error) {
 			continue
 		}
 		out.Journeys = append(out.Journeys, journey.Summary{ID: h.ID, Role: h.Role, Kind: h.Kind, KindLabel: h.KindLabel,
-			Name: h.Name, Team: h.Team, State: h.State, Figure: h.Figure})
+			Name: h.Name, Team: h.Team, State: h.State, Figure: h.Figure, AtRisk: h.AtRisk})
 	}
 	slices.SortStableFunc(out.Journeys, func(a, b journey.Summary) int {
-		return cmp.Or(cmp.Compare(journey.Severity(a.State), journey.Severity(b.State)), cmp.Compare(a.Name, b.Name))
+		return cmp.Or(cmp.Compare(a.Rank(), b.Rank()), cmp.Compare(a.Name, b.Name))
 	})
 	return out, nil
 }
@@ -268,15 +296,15 @@ func (s *Source) History(ctx context.Context, hopID string) (journey.History, er
 	} else {
 		jobs = b.writers[hopID]
 	}
-	var runs []store.Run
+	var runs []store.JobRun
 	for _, j := range jobs {
-		rs, err := s.st.Runs(ctx, j, historyRuns)
+		rs, err := s.st.JobRuns(ctx, j, historyRuns)
 		if err != nil {
 			return journey.History{}, wrap(err)
 		}
 		runs = append(runs, rs...)
 	}
-	at := func(r store.Run) time.Time {
+	at := func(r store.JobRun) time.Time {
 		if r.Start != nil {
 			return *r.Start
 		}
@@ -285,14 +313,14 @@ func (s *Source) History(ctx context.Context, hopID string) (journey.History, er
 		}
 		return time.Time{}
 	}
-	slices.SortStableFunc(runs, func(a, b store.Run) int { return cmp.Or(at(b).Compare(at(a)), cmp.Compare(b.ID, a.ID)) })
+	slices.SortStableFunc(runs, func(a, b store.JobRun) int { return cmp.Or(at(b).Compare(at(a)), cmp.Compare(b.ID, a.ID)) })
 	h := journey.History{Hop: hop, ObservedAt: s.now().UTC(), Runs: []journey.HistoryRun{}}
 	for _, r := range runs[:min(len(runs), historyRuns)] {
 		start, end := at(r), at(r)
 		if r.End != nil {
 			end = *r.End
 		}
-		h.Runs = append(h.Runs, journey.HistoryRun{ID: r.ID, Start: start, End: end, State: runState(r.Outcome), Rows: r.Rows, Reason: r.Error})
+		h.Runs = append(h.Runs, journey.HistoryRun{ID: r.ID, Start: start, End: end, State: runState(r.Outcome), Rows: r.Rows, Reason: r.Reason})
 	}
 	return h, nil
 }
