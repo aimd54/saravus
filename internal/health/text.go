@@ -81,7 +81,7 @@ func (r Rules) stamp(t time.Time) string { return t.In(r.Zone).Format("2 Jan 15:
 func (c Cadence) Text() string {
 	switch {
 	case c.Missing != "":
-		return "none learned: " + c.Missing
+		return "no cadence: " + c.Missing
 	case c.Scheduled:
 		return fmt.Sprintf("usually ends %s after its scheduled start, every %s; late after %s more", span(c.Delay), span(c.Every), span(c.Tolerance))
 	}

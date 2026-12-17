@@ -17,7 +17,7 @@ export function ago(since: Date, now: Date): string {
 /** A card's figure, with its time measured at the journey's observation. */
 export function figureText(f: Figure | undefined, now: Date): string {
   if (!f) return '';
-  return f.since ? `${f.text} ${ago(f.since, now)}` : f.text;
+  return [f.text, f.since && ago(f.since, now)].filter(Boolean).join(' ');
 }
 
 const clockFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });

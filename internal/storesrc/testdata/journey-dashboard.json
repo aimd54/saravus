@@ -67,9 +67,6 @@
       "name": "ingest-orders",
       "team": "team-ingest",
       "state": "unknown",
-      "figure": {
-        "text": "no metrics"
-      },
       "evidence": [
         {
           "source": "openlineage",
@@ -110,7 +107,7 @@
       "team": "team-sales",
       "state": "unknown",
       "figure": {
-        "text": "written",
+        "text": "",
         "since": "2026-11-04T02:11:00Z"
       },
       "evidence": [
@@ -139,9 +136,6 @@
       "name": "gold-revenue-daily",
       "team": "team-sales",
       "state": "unknown",
-      "figure": {
-        "text": "no cadence"
-      },
       "evidence": [
         {
           "source": "openlineage",
@@ -166,7 +160,7 @@
             "durationSeconds": 660
           }
         ],
-        "cadence": "none learned: 2 runs completed, and a cadence takes 5",
+        "cadence": "no cadence: 2 runs completed, and a cadence takes 5",
         "numbers": [
           {
             "label": "last run",

@@ -14,6 +14,7 @@ it.each([
 
 it('a figure with a time appends it', () => {
   expect(figureText({ text: 'written', since: before(9) }, now)).toBe('written 9 s ago');
+  expect(figureText({ text: '', since: before(9) }, now)).toBe('9 s ago');
   expect(figureText({ text: 'lag 120' }, now)).toBe('lag 120');
   expect(figureText(undefined, now)).toBe('');
 });

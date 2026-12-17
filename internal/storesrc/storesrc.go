@@ -135,7 +135,10 @@ func duration(r store.JobRun) int {
 
 // judge puts a verdict on a hop.
 func judge(h *journey.Hop, v health.Verdict) {
-	h.State, h.Figure = v.State, &v.Figure
+	h.State = v.State
+	if v.Figure != (journey.Figure{}) {
+		h.Figure = &v.Figure
+	}
 	h.Detail.Status, h.Detail.Reason = v.Status, v.Reason
 }
 

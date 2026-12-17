@@ -71,7 +71,7 @@ const (
 )
 
 // State is a hop's health. A hop is ok only on evidence; without evidence
-// it is unknown, with the reason in its figure.
+// it is unknown, with the reason in its figure or its detail.
 type State string
 
 const (
@@ -116,7 +116,8 @@ func (f Flow) valid() bool { return slices.Contains(flows, f) }
 
 // Figure is the one number a card shows. With Since set, the interface
 // appends the time elapsed since then, measured at the journey's
-// observation time: {"written", 9 s before} reads "written 9 s ago".
+// observation time: {"written", 9 s before} reads "written 9 s ago", and
+// with no text "9 s ago".
 type Figure struct {
 	Text  string     `json:"text"`
 	Since *time.Time `json:"since,omitempty"`

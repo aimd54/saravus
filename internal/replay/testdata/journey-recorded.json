@@ -156,9 +156,6 @@
       "name": "daily_revenue.create_table.gold_revenue",
       "team": "team-sales",
       "state": "unknown",
-      "figure": {
-        "text": "no cadence"
-      },
       "evidence": [
         {
           "source": "openlineage",
@@ -191,7 +188,7 @@
             "durationSeconds": 0
           }
         ],
-        "cadence": "none learned: 3 scheduled runs completed, and a cadence takes 5",
+        "cadence": "no cadence: 3 scheduled runs completed, and a cadence takes 5",
         "numbers": [
           {
             "label": "last run",
@@ -213,7 +210,7 @@
       "team": "team-sales",
       "state": "unknown",
       "figure": {
-        "text": "written",
+        "text": "",
         "since": "2026-12-15T16:03:28.316Z"
       },
       "evidence": [
@@ -286,7 +283,7 @@
             "durationSeconds": 1
           }
         ],
-        "cadence": "none learned: 4 runs completed, and a cadence takes 5",
+        "cadence": "no cadence: 4 runs completed, and a cadence takes 5",
         "numbers": [
           {
             "label": "last run",
@@ -310,9 +307,6 @@
       "name": "20261215_160357_00004_izzmi",
       "team": "team-sales",
       "state": "unknown",
-      "figure": {
-        "text": "no cadence"
-      },
       "evidence": [
         {
           "source": "openlineage",
@@ -332,7 +326,7 @@
             "durationSeconds": 1
           }
         ],
-        "cadence": "none learned: 1 run completed, and a cadence takes 5",
+        "cadence": "no cadence: 1 run completed, and a cadence takes 5",
         "numbers": [
           {
             "label": "last run",
@@ -357,7 +351,7 @@
       "team": "team-sales",
       "state": "unknown",
       "figure": {
-        "text": "written",
+        "text": "",
         "since": "2026-12-15T16:03:58.682471Z"
       },
       "evidence": [
@@ -409,7 +403,7 @@
             "durationSeconds": 0
           }
         ],
-        "cadence": "none learned: 0 runs completed, and a cadence takes 5",
+        "cadence": "no cadence: 0 runs completed, and a cadence takes 5",
         "numbers": [
           {
             "label": "last run",

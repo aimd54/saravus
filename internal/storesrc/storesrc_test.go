@@ -13,6 +13,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,7 +73,11 @@ func judged(t *testing.T, hops []journey.Hop, want map[string]string) {
 	t.Helper()
 	got := map[string]string{}
 	for _, h := range hops {
-		got[h.KindLabel+" "+h.Name] = string(h.State) + " " + h.Figure.Text
+		word := string(h.State)
+		if h.Figure != nil {
+			word = strings.TrimSpace(word + " " + h.Figure.Text)
+		}
+		got[h.KindLabel+" "+h.Name] = word
 		if h.State != journey.StateOK && h.Detail.Reason == "" {
 			t.Errorf("%s is %s without a reason", h.Name, h.State)
 		}
@@ -98,9 +103,9 @@ func TestTheDashboardsJourney(t *testing.T) {
 	}
 	// Three nights are too few for a cadence, and no metrics are read.
 	judged(t, j.Hops, map[string]string{
-		"DASHBOARD revenue": "ok viewed", "ICEBERG TABLE gold.revenue": "unknown written",
-		"SPARK gold-revenue-daily": "unknown no cadence", "ICEBERG TABLE ingest.orders": "unknown no write",
-		"FLINK ingest-orders": "unknown no metrics", "KAFKA TOPIC ingest.orders": "unknown no metrics",
+		"DASHBOARD revenue": "ok viewed", "ICEBERG TABLE gold.revenue": "unknown",
+		"SPARK gold-revenue-daily": "unknown", "ICEBERG TABLE ingest.orders": "unknown no write",
+		"FLINK ingest-orders": "unknown", "KAFKA TOPIC ingest.orders": "unknown no metrics",
 	})
 	byID := map[string]journey.Hop{}
 	for _, h := range j.Hops {
@@ -160,7 +165,7 @@ func TestSummariesAndHistory(t *testing.T) {
 	if len(h.Runs) != 3 || h.Runs[1].State != journey.StateFailed || h.Runs[1].Reason != "Table not found: ingest.orders_v2" {
 		t.Fatalf("history %+v", h.Runs)
 	}
-	judged(t, []journey.Hop{h.Hop}, map[string]string{"SPARK gold-revenue-daily": "unknown no cadence"})
+	judged(t, []journey.Hop{h.Hop}, map[string]string{"SPARK gold-revenue-daily": "unknown"})
 	golden(t, "history-daily.json", h)
 	if _, err := s.History(ctx, "j-nothing"); !errors.Is(err, journey.ErrNotFound) {
 		t.Fatalf("an unknown hop: %v", err)

@@ -14,7 +14,9 @@ import (
 // viewedWithin is how old a dashboard's last view may be and still count.
 const viewedWithin = 24 * time.Hour
 
-// Verdict is a hop's state with its figure and the words for it.
+// Verdict is a hop's state with its figure and the words for it. An
+// unknown hop's figure is short or empty, since "unknown" takes most of a
+// card's line.
 type Verdict struct {
 	State          journey.State
 	Figure         journey.Figure
@@ -88,7 +90,7 @@ func (r Rules) Job(j Job, now time.Time) Verdict {
 	switch j.Kind {
 	case store.Stream:
 		if j.streaming() {
-			return unknown("no metrics", "Started, with no end recorded", "a stream is judged by its metrics, and none are read")
+			return unknown("", "Started, with no end recorded", "a stream is judged by its metrics, and none are read")
 		}
 		return unknown("ended", "Ended at "+r.stamp(*last.End), "the stream completed and nothing has run since")
 	case store.Dashboard:
@@ -104,7 +106,7 @@ func (r Rules) dashboard(last store.JobRun, ended bool, now time.Time) Verdict {
 	v := Verdict{State: journey.StateOK, Figure: journey.Figure{Text: "viewed", Since: last.End},
 		Status: "Viewed at " + r.stamp(*last.End)}
 	if now.Sub(*last.End) > viewedWithin {
-		v.State, v.Reason = journey.StateUnknown, "not viewed in the last "+span(viewedWithin)
+		v.State, v.Figure.Text, v.Reason = journey.StateUnknown, "", "not viewed in the last "+span(viewedWithin)
 	}
 	return v
 }
@@ -123,7 +125,7 @@ func (r Rules) batch(j Job, last store.JobRun, ended bool, now time.Time) Verdic
 	due, ok := r.Expected(j.Cadence, j.Runs)
 	switch {
 	case !ok:
-		return unknown("no cadence", status, cmp.Or(j.Cadence.Missing, "no schedule to count from"))
+		return unknown("", status, cmp.Or(j.Cadence.Missing, "no schedule to count from"))
 	case now.After(due.Add(j.Cadence.Tolerance)):
 		return Verdict{State: journey.StateLate, Figure: journey.Figure{Text: "due " + r.clock(due, now)},
 			Status: "Late: expected by " + r.stamp(due), Reason: "the last run completed at " + r.stamp(*last.End)}
@@ -190,7 +192,7 @@ func (r Rules) Table(jobs []Job, now time.Time) Verdict {
 	}
 	v := Verdict{State: journey.StateOK, Figure: journey.Figure{Text: "written", Since: last}, Status: written}
 	if !onTime {
-		v.State, v.Reason = journey.StateUnknown, "no job writing it has a cadence, so nothing says when the next write is due"
+		v.State, v.Figure.Text, v.Reason = journey.StateUnknown, "", "no job writing it has a cadence, so nothing says when the next write is due"
 	}
 	return v
 }

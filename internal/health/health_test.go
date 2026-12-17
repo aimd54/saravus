@@ -224,14 +224,14 @@ func TestJob(t *testing.T) {
 		{"recovered", store.Batch, with(ran(tenth, 4*minute, scheduled(tenth), failed), ran(tenth.Add(5*minute), 9*minute)), at(11, 10, 2, 30), journey.StateOK, "ended", ""},
 		{"running", store.Batch, with(ran(tenth, 0, scheduled(tenth), running)), at(11, 10, 2, 8), journey.StateOK, "ended", ""},
 		{"running too long", store.Batch, with(ran(tenth, 0, scheduled(tenth), running)), at(11, 10, 2, 21), journey.StateLate, "running", "usually lasts 10 min"},
-		{"too few runs", store.Batch, history[:4], at(11, 4, 3, 0), journey.StateUnknown, "no cadence", "4 runs completed"},
+		{"too few runs", store.Batch, history[:4], at(11, 4, 3, 0), journey.StateUnknown, "", "4 runs completed"},
 		{"its first run", store.Batch, []store.JobRun{ran(tenth, 0, running)}, at(11, 10, 2, 5), journey.StateUnknown, "running", "no run has ended"},
 		{"no run", store.Batch, nil, tenth, journey.StateUnknown, "no run", "no run has been recorded"},
-		{"a stream running", store.Stream, []store.JobRun{ran(tenth, 0, running)}, at(11, 20, 0, 0), journey.StateUnknown, "no metrics", "none are read"},
+		{"a stream running", store.Stream, []store.JobRun{ran(tenth, 0, running)}, at(11, 20, 0, 0), journey.StateUnknown, "", "none are read"},
 		{"a stream failed", store.Stream, []store.JobRun{ran(tenth, minute, failed)}, at(11, 10, 3, 0), journey.StateFailed, "02:01", "executor lost"},
-		{"a stream restarted", store.Stream, []store.JobRun{ran(tenth.Add(time.Hour), 0, running), ran(tenth, minute, failed)}, at(11, 10, 4, 0), journey.StateUnknown, "no metrics", ""},
+		{"a stream restarted", store.Stream, []store.JobRun{ran(tenth.Add(time.Hour), 0, running), ran(tenth, minute, failed)}, at(11, 10, 4, 0), journey.StateUnknown, "", ""},
 		{"a dashboard viewed", store.Dashboard, []store.JobRun{ran(tenth, 0)}, at(11, 10, 12, 0), journey.StateOK, "viewed", ""},
-		{"a dashboard not viewed lately", store.Dashboard, []store.JobRun{ran(tenth, 0)}, at(11, 12, 12, 0), journey.StateUnknown, "viewed", "not viewed in the last 1 d"},
+		{"a dashboard not viewed lately", store.Dashboard, []store.JobRun{ran(tenth, 0)}, at(11, 12, 12, 0), journey.StateUnknown, "", "not viewed in the last 1 d"},
 		{"a chart query failed", store.Dashboard, []store.JobRun{ran(tenth, 0, failed)}, at(11, 10, 12, 0), journey.StateFailed, "02:00", "executor lost"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -276,7 +276,7 @@ func TestTable(t *testing.T) {
 		{"its job failed, past due", []health.Job{broken}, at(11, 10, 2, 21), journey.StateLate, "due 02:10", "from append"},
 		{"a job that only creates it completed", []health.Job{job("create", creates...), broken}, at(11, 10, 2, 5), journey.StateOK, "written", "9 Nov 02:11 UTC by append"},
 		{"one writer of two is late", []health.Job{job("hand", ran(tenth, minute, rows)), broken}, at(11, 10, 2, 21), journey.StateLate, "due 02:10", "from append"},
-		{"written once", []health.Job{job("query", ran(tenth, minute))}, at(11, 10, 3, 0), journey.StateUnknown, "written", "by query"},
+		{"written once", []health.Job{job("query", ran(tenth, minute))}, at(11, 10, 3, 0), journey.StateUnknown, "", "by query"},
 		{"written by a stream", []health.Job{r.NewJob("stream", store.Stream, []store.JobRun{ran(tenth, 0, running)})}, tenth, journey.StateUnknown, "no write", ""},
 		{"no writer", nil, tenth, journey.StateUnknown, "no writer", ""},
 	} {
@@ -428,7 +428,7 @@ func TestTheCadenceInWords(t *testing.T) {
 	r := health.Defaults()
 	for want, runs := range map[string][]store.JobRun{
 		"usually ends 10 min 5 s after its scheduled start, every 1 d; late after 10 min more": nights(every(at(11, 1, 2, 0), day, 14)...),
-		"none learned: 1 run completed, and a cadence takes 5":                                 nights(at(11, 1, 2, 0)),
+		"no cadence: 1 run completed, and a cadence takes 5":                                   nights(at(11, 1, 2, 0)),
 	} {
 		if got := r.Learn(newestFirst(runs...)).Text(); got != want {
 			t.Errorf("got  %q\nwant %q", got, want)

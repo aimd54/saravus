@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { spawn, type ChildProcess } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
 // A demo of the lost-connection test's own, which it stops and starts
@@ -174,3 +175,31 @@ test('a store that cannot be reached keeps the journey and says so', async ({ pa
   await expect(page.locator('.sv-live')).toContainText('live', { timeout: 15_000 });
   await expect(banner).toBeHidden();
 });
+
+// Journeys the Go tests record from the health rules, so the words drawn
+// here are the ones the rules write.
+for (const file of ['replay/testdata/journey-recorded.json', 'storesrc/testdata/journey-dashboard.json']) {
+  test(`the words of a judged journey fit their cards: ${file}`, async ({ page }) => {
+    const body = readFileSync(`../internal/${file}`, 'utf8');
+    const journey = JSON.parse(body) as { root: string; hops: { id: string; detail?: { reason?: string } }[] };
+    await page.route(/\/api\/v1\/journeys\/[^?]+\?/, (r) => (r.request().url().includes('/live?')
+      ? r.fulfill({ contentType: 'text/event-stream', body: `event: journey\ndata: ${JSON.stringify(journey)}\n\n` })
+      : r.fulfill({ contentType: 'application/json', body })));
+    const cut = async (selector: string) => {
+      await expect(page.locator('[data-hop]')).toHaveCount(journey.hops.length);
+      await expect(page.getByTestId('canvas')).toHaveAttribute('data-layout', 'done');
+      await expect(page.getByTestId('canvas')).toHaveAttribute('data-tween', 'idle');
+      await page.evaluate(() => document.fonts.ready);
+      return page.locator(selector).evaluateAll((els) => els
+        .filter((el) => el.scrollWidth > el.clientWidth)
+        .map((el) => `${el.textContent} (${el.scrollWidth} in ${el.clientWidth})`));
+    };
+    // Folded: an open card is wide enough for any figure.
+    await page.goto(`/journey/${journey.root}?depth=10`);
+    expect.soft(await cut('.sv-compact .sv-num')).toEqual([]);
+    const open = journey.hops.filter((h) => h.detail?.reason).map((h) => h.id);
+    await page.goto(`/journey/${journey.root}?depth=10&open=${open.join(',')}`);
+    await expect(page.locator('.sv-unfolded .sv-reason')).toHaveCount(open.length);
+    expect.soft(await cut('.sv-unfolded .sv-reason')).toEqual([]);
+  });
+}
