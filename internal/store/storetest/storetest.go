@@ -36,6 +36,9 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"ChangesAreSignalled", changesAreSignalled},
 		{"PruneRemovesWhatIsPastRetention", pruneRemovesWhatIsPastRetention},
 		{"RunsAreNewestFirstAndLimited", runsAreNewestFirstAndLimited},
+		{"APartOfARunOfTheSameJobIsLeftOut", aPartOfARunOfTheSameJobIsLeftOut},
+		{"ARunTakesItsScheduleAndReasonFromAbove", aRunTakesItsScheduleAndReasonFromAbove},
+		{"AParentThatNamesNoRunEndsTheClimb", aParentThatNamesNoRunEndsTheClimb},
 		{"PingAnswers", func(t *testing.T, s store.Store) {
 			if err := s.Ping(context.Background()); err != nil {
 				t.Fatal(err)
@@ -482,5 +485,114 @@ func runsAreNewestFirstAndLimited(t *testing.T, s store.Store) {
 	rs, err = s.Runs(ctx, lineage.Ref{Namespace: "team-sales", Name: "nothing"}, 5)
 	if err != nil || len(rs) != 0 {
 		t.Fatalf("runs of an unknown job: %v, %v", rs, err)
+	}
+}
+
+var (
+	dagJob    = store.JobClaim{Ref: lineage.Ref{Namespace: "team-sales", Name: "daily_revenue"}, Kind: store.Batch, Integration: "AIRFLOW"}
+	taskJob   = store.JobClaim{Ref: lineage.Ref{Namespace: "team-sales", Name: "daily_revenue.compute"}, Kind: store.Batch, Integration: "AIRFLOW"}
+	appendJob = store.JobClaim{Ref: lineage.Ref{Namespace: "team-sales", Name: "daily_revenue.append"}, Kind: store.Batch, Integration: "SPARK"}
+)
+
+// night records one night as Airflow and Spark send it: the DAG's run n0,
+// its task's n1, the Spark application's n2, which has the DAG's job, and
+// the append's n3. The append and what Airflow runs end as outcome; the
+// application always completes.
+func night(t *testing.T, s store.Store, n, day int, outcome lineage.Type) {
+	t.Helper()
+	send := func(job store.JobClaim, id, parent int, typ lineage.Type, at time.Time, change func(*store.RunUpdate)) {
+		u := run(id, typ)
+		if parent != 0 {
+			u.Parent = RunID(parent)
+		}
+		if change != nil {
+			change(u)
+		}
+		recordAll(t, s, []store.Record{rec(RunID(id)+string(typ), at, "team-sales", job, u, nil, nil)})
+	}
+	dag, task, app, write := n*10, n*10+1, n*10+2, n*10+3
+	scheduled := func(u *store.RunUpdate) { u.NominalStart = ptr(At(day, 2, 0, 0)) }
+	failed := func(text string) func(*store.RunUpdate) {
+		return func(u *store.RunUpdate) {
+			if typ := u.Type; typ == lineage.Fail {
+				u.Error = text
+			}
+		}
+	}
+	send(dagJob, dag, 0, lineage.Start, At(day, 2, 0, 5), scheduled)
+	send(taskJob, task, dag, lineage.Start, At(day, 2, 0, 10), nil)
+	send(dagJob, app, task, lineage.Start, At(day, 2, 0, 20), nil)
+	send(appendJob, write, app, lineage.Start, At(day, 2, 1, 0), nil)
+	send(appendJob, write, app, outcome, At(day, 2, 9, 0), nil)
+	send(dagJob, app, task, lineage.Complete, At(day, 2, 9, 30), nil)
+	send(taskJob, task, dag, outcome, At(day, 2, 9, 40), failed("spark-submit failed"))
+	send(dagJob, dag, 0, outcome, At(day, 2, 9, 50), failed("task_failure"))
+}
+
+func jobRuns(t *testing.T, s store.Store, job lineage.Ref, limit int) []store.JobRun {
+	t.Helper()
+	rs, err := s.JobRuns(ctx, job, limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rs
+}
+
+func aPartOfARunOfTheSameJobIsLeftOut(t *testing.T, s store.Store) {
+	night(t, s, 1, 2, lineage.Complete)
+	night(t, s, 2, 3, lineage.Fail)
+	// The application started last and completed; the DAG's run decides.
+	all, err := s.Runs(ctx, dagJob.Ref, 10)
+	if err != nil || len(all) != 4 || all[0].ID != RunID(22) || all[0].Outcome != store.Completed {
+		t.Fatalf("every run: %v %+v", err, all)
+	}
+	got := jobRuns(t, s, dagJob.Ref, 10)
+	if len(got) != 2 || got[0].ID != RunID(20) || got[0].Outcome != store.Failed || got[1].ID != RunID(10) || got[1].Outcome != store.Completed {
+		t.Fatalf("outermost runs: %+v", got)
+	}
+	// The limit counts outermost runs only.
+	if got := jobRuns(t, s, dagJob.Ref, 1); len(got) != 1 || got[0].ID != RunID(20) {
+		t.Fatalf("one outermost run: %+v", got)
+	}
+	if got := jobRuns(t, s, lineage.Ref{Namespace: "team-sales", Name: "nothing"}, 10); got == nil || len(got) != 0 {
+		t.Fatalf("a job without runs: %#v, want an empty list", got)
+	}
+}
+
+func aRunTakesItsScheduleAndReasonFromAbove(t *testing.T, s store.Store) {
+	night(t, s, 1, 2, lineage.Complete)
+	night(t, s, 2, 3, lineage.Fail)
+	got := jobRuns(t, s, appendJob.Ref, 10)
+	if len(got) != 2 {
+		t.Fatalf("%d runs of the append", len(got))
+	}
+	// The nearest error above is the task's, not the DAG's.
+	equal(t, "the failed append's schedule", got[0].Scheduled, ptr(At(3, 2, 0, 0)))
+	equal(t, "the failed append's own schedule", got[0].NominalStart, (*time.Time)(nil))
+	equal(t, "the failed append's reason", got[0].Reason, "spark-submit failed")
+	equal(t, "the failed append's own error", got[0].Error, "")
+	equal(t, "the first append's schedule", got[1].Scheduled, ptr(At(2, 2, 0, 0)))
+	equal(t, "the first append's reason", got[1].Reason, "")
+	// A job that completed under the failed task has no reason.
+	create := spark
+	create.Name = "daily_revenue.create"
+	u := run(24, lineage.Complete)
+	u.Parent = RunID(22)
+	recordAll(t, s, []store.Record{rec("create", At(3, 2, 0, 50), "team-sales", create, u, nil, nil)})
+	if got := jobRuns(t, s, create.Ref, 1); len(got) != 1 || got[0].Reason != "" || got[0].Scheduled == nil {
+		t.Fatalf("the completed create: %+v", got)
+	}
+	equal(t, "the DAG's own reason", jobRuns(t, s, dagJob.Ref, 1)[0].Reason, "task_failure")
+}
+
+func aParentThatNamesNoRunEndsTheClimb(t *testing.T, s store.Store) {
+	for i, parent := range []string{"", RunID(99), "not-a-run", RunID(3)} {
+		u := run(i, lineage.Start)
+		u.Parent = parent
+		recordAll(t, s, []store.Record{rec(RunID(i), At(2, i, 0, 0), "team-sales", spark, u, nil, nil)})
+	}
+	// Run 3 names itself as its parent.
+	if got := jobRuns(t, s, Spark, 10); len(got) != 4 {
+		t.Fatalf("%d runs, want 4: %+v", len(got), got)
 	}
 }

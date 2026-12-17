@@ -373,6 +373,51 @@ ORDER BY coalesce(started_at, ended_at) DESC NULLS LAST, id DESC LIMIT $3`, job.
 	return out, classify(err)
 }
 
+// jobRunsSQL climbs from each of a job's runs, newest first, and stops at
+// the limit, so a long history is not climbed whole. A parent that is not
+// a UUID names no run.
+const jobRunsSQL = `SELECT r.id::text, r.parent, r.started_at, r.ended_at, r.outcome, r.error, r.nominal_start, r.output_rows,
+  coalesce(r.nominal_start, above.scheduled),
+  CASE WHEN r.error = '' AND r.outcome = 'fail' THEN coalesce(above.reason, '') ELSE r.error END
+FROM runs r CROSS JOIN LATERAL (
+  WITH RECURSIVE up AS (
+    SELECT 0 AS depth, r.parent AS parent, NULL::timestamptz AS nominal_start, '' AS error, false AS same
+    UNION ALL
+    SELECT up.depth + 1, p.parent, p.nominal_start, p.error, p.job_namespace = r.job_namespace AND p.job_name = r.job_name
+    FROM up JOIN runs p ON p.id = CASE
+      WHEN up.parent ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN up.parent::uuid END
+    WHERE up.depth < $4 AND p.id <> r.id AND NOT up.same
+  )
+  SELECT coalesce(bool_or(same), false) AS inner_run,
+    (array_agg(nominal_start ORDER BY depth) FILTER (WHERE nominal_start IS NOT NULL))[1] AS scheduled,
+    (array_agg(error ORDER BY depth) FILTER (WHERE error <> ''))[1] AS reason
+  FROM up
+) above
+WHERE r.job_namespace = $1 AND r.job_name = $2 AND NOT above.inner_run
+ORDER BY coalesce(r.started_at, r.ended_at) DESC NULLS LAST, r.id DESC LIMIT $3`
+
+func (s *Store) JobRuns(ctx context.Context, job lineage.Ref, limit int) ([]store.JobRun, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	rows, err := s.pool.Query(ctx, jobRunsSQL, job.Namespace, job.Name, limit, store.MaxParents)
+	if err != nil {
+		return nil, classify(err)
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.JobRun, error) {
+		run := store.JobRun{Run: store.Run{Job: job}}
+		var outcome string
+		err := r.Scan(&run.ID, &run.Parent, &run.Start, &run.End, &outcome, &run.Error, &run.NominalStart, &run.Rows,
+			&run.Scheduled, &run.Reason)
+		run.Outcome, run.Start, run.End = store.Outcome(outcome), utcp(run.Start), utcp(run.End)
+		run.NominalStart, run.Scheduled = utcp(run.NominalStart), utcp(run.Scheduled)
+		return run, err
+	})
+	if out == nil {
+		out = []store.JobRun{}
+	}
+	return out, classify(err)
+}
+
 func (s *Store) Events(ctx context.Context, limit int) ([]store.Event, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

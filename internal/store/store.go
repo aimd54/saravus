@@ -151,6 +151,20 @@ type Run struct {
 	Rows         *int64
 }
 
+// MaxParents is how many runs JobRuns climbs above a run.
+const MaxParents = 10
+
+// JobRun is one run of a job, with what the runs above it say.
+type JobRun struct {
+	Run
+	// Scheduled is the nominal start of the run, or of the nearest run
+	// above it that has one.
+	Scheduled *time.Time
+	// Reason is the error of a run that failed, or of the nearest run
+	// above it that has one. It is empty for a run that did not fail.
+	Reason string
+}
+
 // Graph is every recorded dataset, job and edge.
 type Graph struct {
 	Datasets []Dataset
@@ -184,6 +198,10 @@ type Store interface {
 	Graph(ctx context.Context) (Graph, error)
 	// Runs returns a job's runs, newest first, at most limit.
 	Runs(ctx context.Context, job lineage.Ref, limit int) ([]Run, error)
+	// JobRuns returns a job's outermost runs, newest first, at most limit:
+	// a run below another run of the same job is a part of that run, and
+	// is left out.
+	JobRuns(ctx context.Context, job lineage.Ref, limit int) ([]JobRun, error)
 	// Events returns the raw events, newest received first, at most limit.
 	Events(ctx context.Context, limit int) ([]Event, error)
 	// Changes returns a channel told after each recorded event, and a

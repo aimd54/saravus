@@ -248,6 +248,48 @@ func (s *Store) Runs(_ context.Context, job lineage.Ref, limit int) ([]store.Run
 	return out[:min(limit, len(out))], nil
 }
 
+func (s *Store) JobRuns(_ context.Context, job lineage.Ref, limit int) ([]store.JobRun, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []store.JobRun{}
+	for _, r := range s.runs {
+		if r.Job != job {
+			continue
+		}
+		if jr, outermost := s.climb(r.Run); outermost {
+			out = append(out, jr)
+		}
+	}
+	slices.SortFunc(out, func(a, b store.JobRun) int {
+		return cmp.Or(started(b.Run).Compare(started(a.Run)), cmp.Compare(b.ID, a.ID))
+	})
+	return out[:min(limit, len(out))], nil
+}
+
+// climb reads the runs above r. It reports false when one of them is a run
+// of the same job.
+func (s *Store) climb(r store.Run) (store.JobRun, bool) {
+	jr := store.JobRun{Run: r, Scheduled: r.NominalStart, Reason: r.Error}
+	at := r
+	for range store.MaxParents {
+		p, ok := s.runs[at.Parent]
+		if !ok || p.ID == r.ID {
+			break
+		}
+		if p.Job == r.Job {
+			return store.JobRun{}, false
+		}
+		if jr.Scheduled == nil {
+			jr.Scheduled = p.NominalStart
+		}
+		if jr.Reason == "" && r.Outcome == store.Failed {
+			jr.Reason = p.Error
+		}
+		at = p.Run
+	}
+	return jr, true
+}
+
 func (s *Store) Events(_ context.Context, limit int) ([]store.Event, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
