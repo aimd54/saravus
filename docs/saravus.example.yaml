@@ -115,3 +115,19 @@ metrics:
   topics:
     # Asked of each stream reading the topic.
     lag: sum(flink_taskmanager_job_task_operator_pendingRecords{stream_job="{{job.metricName}}"})
+
+# The Iceberg REST catalog a table's last write is read from.
+catalog:
+  url: https://catalog.internal/api/catalog
+  warehouse: lake
+  # Read on every request; without it no token is sent.
+  tokenFile: /var/run/secrets/saravus/catalog-token
+  timeout: 5s
+  # The first map whose match covers a dataset's whole namespace/name,
+  # after aliases, names its table, with $1 and so on taken from the
+  # match. Dots separate the levels of a namespace. A dataset none covers
+  # is judged by its writers' runs alone.
+  tables:
+    - match: iceberg://lakehouse/lake\.([^.]+)\.([^.]+)
+      namespace: $1
+      table: $2

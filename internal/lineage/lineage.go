@@ -108,6 +108,9 @@ type Event struct {
 	// RunID and RunFacets belong to run events.
 	RunID     string
 	RunFacets facets.RunFacets
+	// FlinkJobID is the flink_job run facet's jobId, in lower case; empty
+	// without one.
+	FlinkJobID string
 	// Job, Inputs and Outputs belong to run and job events.
 	Job     Job
 	Inputs  []Dataset
@@ -139,6 +142,7 @@ func Parse(body []byte) (Event, error) {
 		e.Kind = KindRun
 		e.RunID = strings.ToLower(w.Run.RunID)
 		e.RunFacets = decode[facets.RunFacets](w.Run.Facets, "run", &dropped)
+		e.FlinkJobID = flinkJobID(w.Run.Facets, &dropped)
 	case w.Dataset != nil:
 		e.Kind = KindDataset
 		e.Dataset = dataset(*w.Dataset, "dataset", &dropped)
@@ -189,6 +193,23 @@ func decode[T any](raw rawFacets, where string, dropped *[]string) T {
 		_ = json.Unmarshal(b, &out)
 	}
 	return out
+}
+
+// flinkJobID reads the flink_job run facet, which the SDK has no type
+// for. A facet whose jobId is not a string is dropped.
+func flinkJobID(raw rawFacets, dropped *[]string) string {
+	msg, ok := raw["flink_job"]
+	if !ok {
+		return ""
+	}
+	var f struct {
+		JobID string `json:"jobId"`
+	}
+	if err := json.Unmarshal(msg, &f); err != nil {
+		*dropped = append(*dropped, "run.flink_job")
+		return ""
+	}
+	return strings.ToLower(f.JobID)
 }
 
 // brief keeps the first line of a schema error, which says where the body

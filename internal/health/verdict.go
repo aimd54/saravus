@@ -5,6 +5,7 @@ package health
 
 import (
 	"cmp"
+	"slices"
 	"time"
 
 	"github.com/aimd54/saravus/internal/journey"
@@ -159,38 +160,72 @@ func (r Rules) Table(jobs []Job, now time.Time) Verdict {
 	if len(jobs) == 0 {
 		return unknown("no writer", "Unknown", "no job has been seen writing it")
 	}
-	var last *time.Time
-	var by string
+	var w write
+	for _, j := range writers(jobs) {
+		for _, run := range j.Runs {
+			if run.Outcome == store.Completed && run.End != nil && (w.at == nil || run.End.After(*w.at)) {
+				w.at, w.by = run.End, j.Name
+			}
+		}
+	}
+	if w.at == nil {
+		return unknown("no write", "Unknown", "no run that writes it has completed")
+	}
+	return r.table(jobs, w, nil, now)
+}
+
+// write is a table's last write: when, by whom, and how many rows it
+// added when that is known.
+type write struct {
+	at    *time.Time
+	by    string
+	added *int64
+}
+
+func (r Rules) written(w write) string {
+	s := "Written at " + r.stamp(*w.at)
+	if w.by != "" {
+		s += " by " + w.by
+	}
+	if w.added != nil {
+		s += ", " + count(int(*w.added), "row") + " added"
+	}
+	return s
+}
+
+// table judges a table written last by w. The batch jobs among its
+// writers say when the next write is due, and so does log, the times of
+// its writes, when a stream writes it.
+func (r Rules) table(jobs []Job, w write, log []time.Time, now time.Time) Verdict {
 	var overdue time.Time
 	var waiting string
 	onTime := false
-	for _, j := range writers(jobs) {
-		for _, run := range j.Runs {
-			if run.Outcome == store.Completed && run.End != nil && (last == nil || run.End.After(*last)) {
-				last, by = run.End, j.Name
-			}
-		}
-		if j.Kind != store.Batch {
-			continue
-		}
-		due, ok := r.Expected(j.Cadence, j.Runs)
+	expect := func(name string, due time.Time, ok bool, tolerance time.Duration) {
 		switch {
 		case !ok:
-		case !now.After(due.Add(j.Cadence.Tolerance)):
+		case !now.After(due.Add(tolerance)):
 			onTime = true
 		case overdue.IsZero() || due.Before(overdue):
-			overdue, waiting = due, j.Name
+			overdue, waiting = due, name
 		}
 	}
-	if last == nil {
-		return unknown("no write", "Unknown", "no run that writes it has completed")
+	for _, j := range writers(jobs) {
+		if j.Kind == store.Batch {
+			due, ok := r.Expected(j.Cadence, j.Runs)
+			expect(j.Name, due, ok, j.Cadence.Tolerance)
+		}
 	}
-	written := "Written at " + r.stamp(*last) + " by " + by
+	if i := slices.IndexFunc(jobs, func(j Job) bool { return j.Kind == store.Stream }); i >= 0 && len(log) > 0 {
+		runs := commits(log)
+		c := r.Learn(runs)
+		due, ok := r.Expected(c, runs)
+		expect(jobs[i].Name, due, ok, c.Tolerance)
+	}
 	if !overdue.IsZero() {
 		return Verdict{State: journey.StateLate, Figure: journey.Figure{Text: "due " + r.clock(overdue, now)},
-			Status: "Late: expected by " + r.stamp(overdue) + " from " + waiting, Reason: written}
+			Status: "Late: expected by " + r.stamp(overdue) + " from " + waiting, Reason: r.written(w)}
 	}
-	v := Verdict{State: journey.StateOK, Figure: journey.Figure{Text: "written", Since: last}, Status: written}
+	v := Verdict{State: journey.StateOK, Figure: journey.Figure{Text: "written", Since: w.at}, Status: r.written(w)}
 	if !onTime {
 		v.State, v.Figure.Text, v.Reason = journey.StateUnknown, "", "no job writing it has a cadence, so nothing says when the next write is due"
 	}

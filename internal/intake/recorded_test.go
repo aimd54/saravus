@@ -208,6 +208,26 @@ func TestTheRecordingThroughIntake(t *testing.T) {
 		t.Errorf("runs with a schedule: %v, want %v", scheduled, want)
 	}
 
+	// Only Flink's runs carry an engine ID, the one its facet gives.
+	engines := map[string][]string{}
+	for _, j := range g.Jobs {
+		rs, err := r.st.Runs(context.Background(), j.Ref, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, run := range rs {
+			if run.EngineID != "" {
+				engines[j.Name] = append(engines[j.Name], run.EngineID)
+			}
+		}
+	}
+	if want := map[string][]string{
+		"ingest-orders":         {"e3e2fec7cd98b33e3d5e1cf2e9445709"},
+		"ingest-orders-failing": {"1da86c97fc63565db558a06d91c1ad94"},
+	}; !reflect.DeepEqual(engines, want) {
+		t.Errorf("engine IDs: %v, want %v", engines, want)
+	}
+
 	r.sendRecorded(t, evs, "duplicate")
 	if !reflect.DeepEqual(graph(t, r.st), g) {
 		t.Error("sending the recording again changed the graph")

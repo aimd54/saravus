@@ -36,6 +36,9 @@ func exists(t *testing.T, c *pgx.Conn, table string) bool {
 	return ok
 }
 
+// applied is every migration, as schema_migrations lists them.
+var applied = []string{"1 init", "2 job_kind_at", "3 run_engine_id"}
+
 func versions(t *testing.T, c *pgx.Conn) []string {
 	t.Helper()
 	rows, err := c.Query(context.Background(), "SELECT version || ' ' || name FROM schema_migrations ORDER BY version")
@@ -57,7 +60,7 @@ func TestMigrateTwiceIsANoop(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := conn(t, url)
-	if vs := versions(t, c); !slices.Equal(vs, []string{"1 init", "2 job_kind_at"}) {
+	if vs := versions(t, c); !slices.Equal(vs, applied) {
 		t.Fatalf("versions %v", vs)
 	}
 	for _, table := range []string{"datasets", "jobs", "edges", "runs", "events"} {
@@ -128,7 +131,7 @@ func TestMigrateConcurrently(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if vs := versions(t, conn(t, url)); len(vs) != 2 {
+	if vs := versions(t, conn(t, url)); !slices.Equal(vs, applied) {
 		t.Fatalf("versions %v", vs)
 	}
 }

@@ -24,11 +24,11 @@ type recordedJob struct {
 	kindAt time.Time
 }
 
-// recordedRun is a recorded run with the event times its parent and nominal
-// start came from.
+// recordedRun is a recorded run with the event times its parent, nominal
+// start and engine ID came from.
 type recordedRun struct {
 	store.Run
-	parentAt, nominalAt time.Time
+	parentAt, nominalAt, engineAt time.Time
 }
 
 type edgeKey struct {
@@ -139,6 +139,9 @@ func (s *Store) applyRun(job lineage.Ref, u store.RunUpdate, t time.Time) {
 	}
 	if u.NominalStart != nil && (run.NominalStart == nil || !t.Before(run.nominalAt)) {
 		run.NominalStart, run.nominalAt = usp(u.NominalStart), t
+	}
+	if u.EngineID != "" && (run.EngineID == "" || !t.Before(run.engineAt)) {
+		run.EngineID, run.engineAt = u.EngineID, t
 	}
 	switch u.Type {
 	case lineage.Start:

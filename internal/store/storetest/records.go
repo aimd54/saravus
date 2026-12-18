@@ -25,6 +25,9 @@ func At(day, h, m, s int) time.Time { return time.Date(2026, 11, day, h, m, s, 0
 
 func ptr[T any](v T) *T { return &v }
 
+// FlinkJobID is the engine's ID for the stream job's run.
+const FlinkJobID = "e3e2fec7cd98b33e3d5e1cf2e9445709"
+
 // RunID is the ID of run n.
 func RunID(n int) string { return fmt.Sprintf("01970000-0000-7000-8000-%012d", n) }
 
@@ -74,8 +77,10 @@ func Sales() []store.Record {
 	done := func(n int, rows int64) *store.RunUpdate { u := run(n, lineage.Complete); u.Rows = ptr(rows); return u }
 	fail := run(3, lineage.Fail)
 	fail.Error = "Table not found: ingest.orders_v2"
+	stream := run(1, lineage.Start)
+	stream.EngineID = FlinkJobID
 	return []store.Record{
-		rec("i1", At(1, 0, 0, 0), "team-ingest", flink, run(1, lineage.Start), []lineage.Ref{Topic}, in),
+		rec("i1", At(1, 0, 0, 0), "team-ingest", flink, stream, []lineage.Ref{Topic}, in),
 		rec("i2", At(3, 12, 0, 0), "team-ingest", flink, run(1, lineage.Running), []lineage.Ref{Topic}, in),
 		rec("s1", At(2, 2, 0, 0), "team-sales", spark, start(2, 2), in, gold),
 		rec("s2", At(2, 2, 12, 0), "team-sales", spark, done(2, 48211), in, gold),

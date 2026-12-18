@@ -74,7 +74,7 @@ func integration(j lineage.Job) string {
 // run reads what the event says about its run. Only Airflow's nominal
 // time is a schedule: Trino's is the query's own start and end.
 func run(e lineage.Event, integration string) *store.RunUpdate {
-	u := &store.RunUpdate{ID: e.RunID, Type: e.Type}
+	u := &store.RunUpdate{ID: e.RunID, Type: e.Type, EngineID: e.FlinkJobID}
 	f := e.RunFacets
 	if f.ParentRunFacet != nil {
 		u.Parent = strings.ToLower(f.ParentRunFacet.Run.RunID)

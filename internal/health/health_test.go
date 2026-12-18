@@ -275,6 +275,8 @@ func TestTable(t *testing.T) {
 		{"its job failed, not due yet", []health.Job{broken}, at(11, 10, 2, 5), journey.StateOK, "written", "9 Nov"},
 		{"its job failed, past due", []health.Job{broken}, at(11, 10, 2, 21), journey.StateLate, "due 02:10", "from append"},
 		{"a job that only creates it completed", []health.Job{job("create", creates...), broken}, at(11, 10, 2, 5), journey.StateOK, "written", "9 Nov 02:11 UTC by append"},
+		{"a job that only creates it stopped", []health.Job{job("create", nights(every(at(11, 1, 2, 0), day, 5)...)...), job("append", history...)},
+			at(11, 9, 12, 0), journey.StateOK, "written", "by append"},
 		{"one writer of two is late", []health.Job{job("hand", ran(tenth, minute, rows)), broken}, at(11, 10, 2, 21), journey.StateLate, "due 02:10", "from append"},
 		{"written once", []health.Job{job("query", ran(tenth, minute))}, at(11, 10, 3, 0), journey.StateUnknown, "", "by query"},
 		{"written by a stream", []health.Job{r.NewJob("stream", store.Stream, []store.JobRun{ran(tenth, 0, running)})}, tenth, journey.StateUnknown, "no write", ""},

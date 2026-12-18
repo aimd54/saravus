@@ -6,6 +6,7 @@ package config_test
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +36,9 @@ func TestTheExampleLoads(t *testing.T) {
 	}
 	if m := c.Metrics; m.URL == "" || m.Streams.CheckpointAge == "" || m.Streams.Alerts == "" || len(m.Streams.Numbers) != 2 || m.Topics.Lag == "" {
 		t.Fatalf("metrics %+v", c.Metrics)
+	}
+	if cat := c.Catalog; cat.URL == "" || cat.Warehouse == "" || cat.Timeout != 5*time.Second || len(cat.Tables) != 1 {
+		t.Fatalf("catalog %+v", c.Catalog)
 	}
 }
 
@@ -76,6 +80,13 @@ func TestRefused(t *testing.T) {
 		{"metrics:\n  url: https://m.internal\n  streams:\n    numbers: [{label: restarts}]\n", "metrics.streams.numbers[0]: a label and a query are required"},
 		{"metrics: {url: https://m.internal, timeout: -1s}\n", "metrics.timeout"},
 		{"metrics:\n  url: https://m.internal\n  streams: {lateAfter: -1m}\n", "metrics.streams.lateAfter"},
+		{"catalog: {url: http://polaris.internal}\n", "catalog.url \"http://polaris.internal\" must use https"},
+		{"catalog: {url: polaris.internal}\n", "not a URL"},
+		{"catalog: {url: https://polaris.internal, timeout: -1s}\n", "catalog.timeout"},
+		{"catalog:\n  tables: [{match: x, namespace: a, table: b}]\n", "catalog.url is required"},
+		{"catalog:\n  url: https://polaris.internal\n  tables: [{match: x, namespace: a}]\n", "catalog.tables[0]: match, namespace and table are required"},
+		{"catalog:\n  url: https://polaris.internal\n  tables: [{match: '(', namespace: a, table: b}]\n", "catalog.tables[0]: error parsing"},
+		{"catalog:\n  url: https://polaris.internal\n  tables: [{match: 'a/(.+)', namespace: a, table: $2}]\n", `catalog.tables[0]: match has no group "2"`},
 	} {
 		_, err := config.Parse([]byte(tc.yaml))
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -193,6 +204,42 @@ func TestAnAliasNamesGroupsItsMatchHas(t *testing.T) {
 		}
 		if err == nil || !strings.Contains(err.Error(), "datasets.aliases[0]") || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err %v, want %q", y, err, tc.want)
+		}
+	}
+}
+
+func TestCatalogDefaults(t *testing.T) {
+	c, err := config.Parse([]byte("catalog: {url: http://localhost:8181/api/catalog}\n"))
+	if err != nil || c.Catalog.Timeout != 5*time.Second {
+		t.Fatalf("catalog defaults %+v, %v", c.Catalog, err)
+	}
+}
+
+func TestATableIsLocated(t *testing.T) {
+	tables, err := config.CompileTables([]config.TableMap{
+		{Match: `iceberg://lakehouse/lake\.([^.]+)\.([^.]+)`, Namespace: "$1", Table: "$2"},
+		{Match: `iceberg://lakehouse/(?P<ns>[^.]+\.[^.]+)/(\w+)`, Namespace: "${ns}", Table: "$2"},
+		{Match: `iceberg://lakehouse/(.*)`, Namespace: "$1", Table: "t"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		dataset, table string
+		namespace      []string
+	}{
+		{"iceberg://lakehouse/lake.ingest.orders", "orders", []string{"ingest"}},
+		{"iceberg://lakehouse/a.b/orders", "orders", []string{"a", "b"}},
+		// The match covers the whole name, so the first rule leaves it.
+		{"iceberg://lakehouse/lake.ingest.orders.v2", "t", []string{"lake", "ingest", "orders", "v2"}},
+		// An empty namespace part names no table.
+		{"iceberg://lakehouse/a..b", "", nil},
+		{"iceberg://lakehouse/", "", nil},
+		{"kafka://kafka.internal/orders", "", nil},
+	} {
+		ns, table, ok := tables.Locate(tc.dataset)
+		if ok != (tc.table != "") || table != tc.table || !slices.Equal(ns, tc.namespace) {
+			t.Errorf("Locate(%s) = %q %q %v; want %q %q", tc.dataset, ns, table, ok, tc.namespace, tc.table)
 		}
 	}
 }

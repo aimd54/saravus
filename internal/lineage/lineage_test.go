@@ -236,3 +236,35 @@ func TestWireMatchesTheSchema(t *testing.T) {
 		}
 	}
 }
+
+func TestParseReadsTheFlinkJobID(t *testing.T) {
+	if id := parse(t, "0001-flink").FlinkJobID; id != "e3e2fec7cd98b33e3d5e1cf2e9445709" {
+		t.Fatalf("flink job id %q", id)
+	}
+	if id := parse(t, "0014-spark").FlinkJobID; id != "" {
+		t.Fatalf("a Spark event's flink job id %q", id)
+	}
+	set := func(jobID any) lineage.Event {
+		t.Helper()
+		var doc map[string]any
+		if err := json.Unmarshal(body(t, "0001-flink"), &doc); err != nil {
+			t.Fatal(err)
+		}
+		doc["run"].(map[string]any)["facets"].(map[string]any)["flink_job"].(map[string]any)["jobId"] = jobID
+		b, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, err := lineage.Parse(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	if e := set("E3E2FEC7CD98B33E3D5E1CF2E9445709"); e.FlinkJobID != "e3e2fec7cd98b33e3d5e1cf2e9445709" || e.Dropped != nil {
+		t.Fatalf("upper case: %q, dropped %v", e.FlinkJobID, e.Dropped)
+	}
+	if e := set(42); e.FlinkJobID != "" || !slices.Equal(e.Dropped, []string{"run.flink_job"}) {
+		t.Fatalf("a number: %q, dropped %v", e.FlinkJobID, e.Dropped)
+	}
+}

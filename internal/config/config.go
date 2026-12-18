@@ -36,6 +36,69 @@ type Config struct {
 	Intake    Intake    `yaml:"intake"`
 	Health    Health    `yaml:"health"`
 	Metrics   Metrics   `yaml:"metrics"`
+	Catalog   Catalog   `yaml:"catalog"`
+}
+
+// Catalog is the Iceberg REST catalog tables are judged by, and which
+// datasets are its tables.
+type Catalog struct {
+	URL       string `yaml:"url"`
+	Warehouse string `yaml:"warehouse"`
+	// TokenFile holds the bearer token to send; without it none is sent.
+	TokenFile string        `yaml:"tokenFile"`
+	Timeout   time.Duration `yaml:"timeout"`
+	Tables    []TableMap    `yaml:"tables"`
+}
+
+// TableMap names the table of every dataset whose namespace/name, after
+// aliases, it matches whole. Namespace and Table may hold $1 and so on
+// from the match; the namespace's levels are separated by dots.
+type TableMap struct {
+	Match     string `yaml:"match"`
+	Namespace string `yaml:"namespace"`
+	Table     string `yaml:"table"`
+}
+
+type tableRule struct {
+	re               *regexp.Regexp
+	namespace, table string
+}
+
+// Tables are the compiled table maps. The zero value locates nothing.
+type Tables struct{ rules []tableRule }
+
+// CompileTables compiles the table maps.
+func CompileTables(maps []TableMap) (Tables, error) {
+	var t Tables
+	var errs []error
+	for i, m := range maps {
+		re, err := regexp.Compile(`^(?:` + m.Match + `)$`)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("catalog.tables[%d]: %w", i, err))
+			continue
+		}
+		t.rules = append(t.rules, tableRule{re, m.Namespace, m.Table})
+	}
+	return t, errors.Join(errs...)
+}
+
+// Locate gives the namespace and table the first matching map gives a
+// dataset's namespace/name. It is not ok when none matches, or when the
+// table or a level of the namespace comes out empty.
+func (t Tables) Locate(dataset string) (namespace []string, table string, ok bool) {
+	for _, r := range t.rules {
+		m := r.re.FindStringSubmatchIndex(dataset)
+		if m == nil {
+			continue
+		}
+		namespace = strings.Split(string(r.re.ExpandString(nil, r.namespace, dataset, m)), ".")
+		table = string(r.re.ExpandString(nil, r.table, dataset, m))
+		if table == "" || slices.Contains(namespace, "") {
+			return nil, "", false
+		}
+		return namespace, table, true
+	}
+	return nil, "", false
 }
 
 // Metrics is the Prometheus API hops are judged by, and what to ask it.
@@ -220,6 +283,9 @@ func Parse(b []byte) (Config, error) {
 	if c.Metrics.Streams.LateAfter == 0 {
 		c.Metrics.Streams.LateAfter = 10 * time.Minute
 	}
+	if c.Catalog.Timeout == 0 {
+		c.Catalog.Timeout = 5 * time.Second
+	}
 	return c, c.validate()
 }
 
@@ -313,6 +379,7 @@ func (c Config) validate() error {
 		add("health.fadeAfter %v: must be positive", c.Health.FadeAfter)
 	}
 	errs = append(errs, c.Metrics.validate()...)
+	errs = append(errs, c.Catalog.validate()...)
 	// The patterns come from a map, so sort for a stable message.
 	slices.SortStableFunc(errs, func(a, b error) int { return cmp.Compare(a.Error(), b.Error()) })
 	return errors.Join(errs...)
@@ -353,6 +420,42 @@ func (m Metrics) validate() []error {
 	}
 	if m.Streams.LateAfter < 0 {
 		add("metrics.streams.lateAfter %v: must be positive", m.Streams.LateAfter)
+	}
+	return errs
+}
+
+func (c Catalog) validate() []error {
+	var errs []error
+	add := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
+	for i, m := range c.Tables {
+		at := fmt.Sprintf("catalog.tables[%d]", i)
+		if m.Match == "" || m.Namespace == "" || m.Table == "" {
+			add("%s: match, namespace and table are required", at)
+		}
+		re, err := regexp.Compile(m.Match)
+		if err != nil {
+			add("%s: %v", at, err)
+			continue
+		}
+		for _, g := range append(groups(m.Namespace), groups(m.Table)...) {
+			if n, err := strconv.Atoi(g); (err == nil && n > re.NumSubexp()) || (err != nil && re.SubexpIndex(g) < 0) {
+				add("%s: match has no group %q (write ${1}_x for group 1 followed by _x)", at, g)
+			}
+		}
+	}
+	if c.URL != "" {
+		u, err := url.Parse(c.URL)
+		switch {
+		case err != nil || u.Host == "":
+			add("catalog.url %q is not a URL", c.URL)
+		case !Secure(u):
+			add("catalog.url %q must use https", c.URL)
+		}
+	} else if len(c.Tables) > 0 {
+		add("catalog.url is required to read its tables")
+	}
+	if c.Timeout < 0 {
+		add("catalog.timeout %v: must be positive", c.Timeout)
 	}
 	return errs
 }

@@ -1,0 +1,123 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package health_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aimd54/saravus/internal/health"
+	"github.com/aimd54/saravus/internal/journey"
+	"github.com/aimd54/saravus/internal/store"
+)
+
+func TestSnapshot(t *testing.T) {
+	r := health.Defaults()
+	const id = "e3e2fec7cd98b33e3d5e1cf2e9445709"
+	started := at(11, 10, 9, 0)
+	stream := r.NewJob("ingest-orders", store.Stream, []store.JobRun{ran(started, 0, running, func(run *store.JobRun) { run.EngineID = id })})
+	history := nights(every(at(11, 1, 2, 0), day, 9)...)
+	for i := range history {
+		rows(&history[i])
+	}
+	batch := r.NewJob("append", store.Batch, newestFirst(history...))
+	// The stream commits every 5 minutes; its last write is at 10:00.
+	commits := every(at(11, 10, 9, 15), 5*minute, 10)
+	last := commits[len(commits)-1]
+	found := func(changes ...func(*health.Snapshots)) health.Snapshots {
+		s := health.Snapshots{Asked: true, Found: true, Last: &last, Added: ptr(int64(1)), EngineID: id, Engine: "flink", Log: commits}
+		for _, c := range changes {
+			c(&s)
+		}
+		return s
+	}
+	written := last.Add(2 * minute)
+	// These cases give the status in full.
+	whole := map[string]bool{"no count": true, "no writer named": true}
+	boom := errors.New("the catalog answered 500: boom")
+	for _, tc := range []struct {
+		name    string
+		s       health.Snapshots
+		writers []health.Job
+		now     time.Time
+		state   journey.State
+		figure  string
+		status  string
+		reason  string
+	}{
+		{"its writer's ID, any case", found(func(s *health.Snapshots) { s.EngineID = strings.ToUpper(id) }), []health.Job{stream}, written,
+			journey.StateOK, "written", "Written at 10 Nov 10:00 UTC by ingest-orders, 1 row added", ""},
+		{"rows added", found(func(s *health.Snapshots) { s.Added = ptr(int64(2)) }), []health.Job{stream}, written,
+			journey.StateOK, "written", "by ingest-orders, 2 rows added", ""},
+		{"no count", found(func(s *health.Snapshots) { s.Added = nil }), []health.Job{stream}, written,
+			journey.StateOK, "written", "Written at 10 Nov 10:00 UTC by ingest-orders", ""},
+		{"a writer not recorded", found(func(s *health.Snapshots) { s.EngineID = "0000" }), []health.Job{stream}, written,
+			journey.StateOK, "written", "by flink,", ""},
+		{"no writer named", found(func(s *health.Snapshots) { s.EngineID, s.Engine, s.Added = "", "", nil }), []health.Job{stream}, written,
+			journey.StateOK, "written", "Written at 10 Nov 10:00 UTC", ""},
+		{"a stream's table past its commits", found(), []health.Job{stream}, last.Add(30 * minute),
+			journey.StateLate, "due 10:05", "Late: expected by 10 Nov 10:05 UTC from ingest-orders", "Written at 10 Nov 10:00 UTC by ingest-orders"},
+		{"within its tolerance", found(), []health.Job{stream}, last.Add(12 * minute),
+			journey.StateOK, "written", "by ingest-orders", ""},
+		// Only the newest 14 commits count: the irregular ones before them
+		// are forgotten.
+		{"a long log", found(func(s *health.Snapshots) {
+			s.Log = append(append(every(at(11, 10, 1, 0), 47*minute, 3), every(at(11, 10, 5, 0), 13*minute, 3)...), every(at(11, 10, 8, 55), 5*minute, 14)...)
+		}), []health.Job{stream}, written, journey.StateOK, "written", "by ingest-orders", ""},
+		{"too few commits", found(func(s *health.Snapshots) { s.Log = commits[7:] }), []health.Job{stream}, written,
+			journey.StateUnknown, "", "Written at", "no job writing it has a cadence"},
+		{"never written", found(func(s *health.Snapshots) { s.Last, s.Added, s.Log = nil, nil, nil }), []health.Job{stream}, written,
+			journey.StateUnknown, "no write", "Unknown", "the catalog holds no snapshot of it"},
+		// The batch job's last run ended at 02:11 on the 9th; the catalog
+		// says the table was written at 03:00 on the 10th, by Spark.
+		{"a batch writer past due", found(func(s *health.Snapshots) {
+			s.Last, s.EngineID, s.Engine, s.Log = ptr(at(11, 10, 3, 0)), "", "spark", nil
+		}), []health.Job{batch}, at(11, 10, 5, 0),
+			journey.StateLate, "due 02:10", "from append", "Written at 10 Nov 03:00 UTC by spark, 1 row added"},
+		{"a batch writer on time", found(func(s *health.Snapshots) {
+			s.Last, s.EngineID, s.Engine, s.Log = ptr(at(11, 9, 3, 0)), "", "spark", nil
+		}), []health.Job{batch}, at(11, 9, 12, 0),
+			journey.StateOK, "written", "Written at 9 Nov 03:00 UTC by spark", ""},
+		{"an error, the runs on time", health.Snapshots{Asked: true, Err: boom}, []health.Job{batch}, at(11, 9, 12, 0),
+			journey.StateOK, "written", "Written at 9 Nov 02:11 UTC by append", ""},
+		{"an error, the runs saying nothing", health.Snapshots{Asked: true, Err: boom}, []health.Job{stream}, written,
+			journey.StateUnknown, "no write", "Unknown", "no run that writes it has completed; catalog unavailable: the catalog answered 500: boom"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := r.Snapshot(tc.s, tc.writers, tc.now)
+			if v.State != tc.state || v.Figure.Text != tc.figure || !strings.Contains(v.Status, tc.status) || !strings.Contains(v.Reason, tc.reason) ||
+				(whole[tc.name] && v.Status != tc.status) {
+				t.Fatalf("got %+v", v)
+			}
+			if tc.state == journey.StateOK && tc.s.Last != nil && (v.Figure.Since == nil || !v.Figure.Since.Equal(*tc.s.Last)) {
+				t.Fatalf("since %v, want the last write %v", v.Figure.Since, tc.s.Last)
+			}
+		})
+	}
+}
+
+// Until the catalog is asked, or when it has no such table, a table is
+// judged by its writers' runs alone. So it is when the catalog fails and
+// the runs say ok or late.
+func TestSnapshotWithoutTheCatalog(t *testing.T) {
+	r := health.Defaults()
+	history := nights(every(at(11, 1, 2, 0), day, 9)...)
+	for i := range history {
+		rows(&history[i])
+	}
+	writers := []health.Job{r.NewJob("append", store.Batch, newestFirst(history...))}
+	for _, now := range []time.Time{at(11, 9, 12, 0), at(11, 10, 5, 0)} {
+		want := r.Table(writers, now)
+		if want.State == journey.StateUnknown {
+			t.Fatalf("at %v the runs say %+v", now, want)
+		}
+		for _, s := range []health.Snapshots{{}, {Asked: true}, {Asked: true, Err: errors.New("boom")}} {
+			if got := r.Snapshot(s, writers, now); got != want {
+				t.Errorf("%+v at %v: %+v, want %+v", s, now, got, want)
+			}
+		}
+	}
+}

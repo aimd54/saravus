@@ -39,6 +39,7 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"APartOfARunOfTheSameJobIsLeftOut", aPartOfARunOfTheSameJobIsLeftOut},
 		{"ARunTakesItsScheduleAndReasonFromAbove", aRunTakesItsScheduleAndReasonFromAbove},
 		{"AParentThatNamesNoRunEndsTheClimb", aParentThatNamesNoRunEndsTheClimb},
+		{"ARunKeepsTheLatestEngineID", aRunKeepsTheLatestEngineID},
 		{"PingAnswers", func(t *testing.T, s store.Store) {
 			if err := s.Ping(context.Background()); err != nil {
 				t.Fatal(err)
@@ -112,7 +113,7 @@ func WantGraph() store.Graph {
 // WantRuns are the runs it leaves behind, by job, newest first.
 func WantRuns() map[lineage.Ref][]store.Run {
 	return map[lineage.Ref][]store.Run{
-		Flink: {{ID: RunID(1), Job: Flink, Start: ptr(At(1, 0, 0, 0))}},
+		Flink: {{ID: RunID(1), Job: Flink, Start: ptr(At(1, 0, 0, 0)), EngineID: FlinkJobID}},
 		Spark: slices.Clone(wantSparkRuns),
 		Dash:  {{ID: RunID(5), Job: Dash, End: ptr(At(4, 8, 30, 0)), Outcome: store.Completed}},
 	}
@@ -595,4 +596,23 @@ func aParentThatNamesNoRunEndsTheClimb(t *testing.T, s store.Store) {
 	if got := jobRuns(t, s, Spark, 10); len(got) != 4 {
 		t.Fatalf("%d runs, want 4: %+v", len(got), got)
 	}
+}
+
+// A run's engine ID comes from the latest event carrying one, whatever the
+// order of arrival; an event without one changes nothing.
+func aRunKeepsTheLatestEngineID(t *testing.T, s store.Store) {
+	ev := func(key string, at time.Time, id string) store.Record {
+		return rec(key, at, "team-ingest", flink, &store.RunUpdate{ID: RunID(1), Type: lineage.Running, EngineID: id}, nil, in)
+	}
+	recordAll(t, s, []store.Record{
+		ev("b", At(5, 10, 0, 0), "bbbb"),
+		ev("a", At(5, 9, 0, 0), "aaaa"),
+		ev("c", At(5, 11, 0, 0), ""),
+	})
+	runs, err := s.Runs(ctx, Flink, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "runs", runs, []store.Run{{ID: RunID(1), Job: Flink, EngineID: "bbbb"}})
+	equal(t, "outermost runs", jobRuns(t, s, Flink, 10), []store.JobRun{{Run: store.Run{ID: RunID(1), Job: Flink, EngineID: "bbbb"}}})
 }

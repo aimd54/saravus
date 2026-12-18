@@ -111,6 +111,9 @@ type RunUpdate struct {
 	Error        string
 	NominalStart *time.Time
 	Rows         *int64
+	// EngineID is the engine's own ID for the run, such as a Flink job
+	// ID; empty when the event gives none.
+	EngineID string
 }
 
 // Dataset is a recorded dataset.
@@ -139,7 +142,8 @@ type Edge struct {
 
 // Run is a recorded run. Outcome, End, Error and Rows come from the same
 // terminal event: the latest FAIL or ABORT, or without one the latest
-// COMPLETE.
+// COMPLETE. Parent, NominalStart and EngineID each come from the latest
+// event giving one.
 type Run struct {
 	ID           string
 	Job          lineage.Ref
@@ -149,6 +153,7 @@ type Run struct {
 	Error        string
 	NominalStart *time.Time
 	Rows         *int64
+	EngineID     string
 }
 
 // MaxParents is how many runs JobRuns climbs above a run.
