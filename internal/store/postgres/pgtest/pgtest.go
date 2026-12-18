@@ -20,7 +20,7 @@ import (
 var dbs atomic.Int64
 
 // Admin connects to the server's postgres database.
-func Admin(t *testing.T) *pgx.Conn {
+func Admin(t testing.TB) *pgx.Conn {
 	t.Helper()
 	url := os.Getenv("SARAVUS_TEST_POSTGRES")
 	if url == "" {
@@ -37,7 +37,7 @@ func Admin(t *testing.T) *pgx.Conn {
 // NewDB creates an empty database for one test and returns its URL. It
 // uses ICU's en-US collation, under which lower case sorts before upper
 // case, unlike byte order, so a query that forgets COLLATE "C" is caught.
-func NewDB(t *testing.T) string {
+func NewDB(t testing.TB) string {
 	t.Helper()
 	a := Admin(t)
 	name := fmt.Sprintf("saravus_test_%d_%d", os.Getpid(), dbs.Add(1))
