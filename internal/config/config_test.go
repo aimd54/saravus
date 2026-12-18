@@ -33,6 +33,9 @@ func TestTheExampleLoads(t *testing.T) {
 	if c.Health != (config.Health{TimeZone: "Europe/Paris", Deviations: 3, MinTolerance: 10 * time.Minute, FadeAfter: 7 * 24 * time.Hour}) {
 		t.Fatalf("health %+v", c.Health)
 	}
+	if m := c.Metrics; m.URL == "" || m.Streams.CheckpointAge == "" || m.Streams.Alerts == "" || len(m.Streams.Numbers) != 2 || m.Topics.Lag == "" {
+		t.Fatalf("metrics %+v", c.Metrics)
+	}
 }
 
 func TestDefaults(t *testing.T) {
@@ -67,10 +70,43 @@ func TestRefused(t *testing.T) {
 		{"health: {deviations: -1}\n", "health.deviations"},
 		{"health: {minTolerance: -1m}\n", "health.minTolerance"},
 		{"health: {fadeAfter: -1h}\n", "health.fadeAfter"},
+		{"metrics: {url: http://metrics.internal}\n", "metrics.url \"http://metrics.internal\" must use https"},
+		{"metrics:\n  streams: {alerts: 'ALERTS'}\n", "metrics.url is required"},
+		{"metrics:\n  url: https://m.internal\n  topics: {lag: 'x{a=\"{{job.id}}\"}'}\n", `metrics.topics.lag: no placeholder "job.id"`},
+		{"metrics:\n  url: https://m.internal\n  streams:\n    numbers: [{label: restarts}]\n", "metrics.streams.numbers[0]: a label and a query are required"},
+		{"metrics: {url: https://m.internal, timeout: -1s}\n", "metrics.timeout"},
+		{"metrics:\n  url: https://m.internal\n  streams: {lateAfter: -1m}\n", "metrics.streams.lateAfter"},
 	} {
 		_, err := config.Parse([]byte(tc.yaml))
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%q: err %v, want one mentioning %q", tc.yaml, err, tc.want)
+		}
+	}
+}
+
+func TestMetricsDefaults(t *testing.T) {
+	c, err := config.Parse([]byte("metrics:\n  url: https://m.internal\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Metrics.Timeout != 5*time.Second || c.Metrics.Streams.LateAfter != 10*time.Minute {
+		t.Fatalf("metrics defaults %+v", c.Metrics)
+	}
+	c, err = config.Parse(nil)
+	if err != nil || c.Metrics.Streams.LateAfter != 10*time.Minute || c.Metrics.URL != "" {
+		t.Fatalf("without metrics: %+v, %v", c.Metrics, err)
+	}
+}
+
+func TestATemplateIsExpanded(t *testing.T) {
+	for _, tc := range []struct{ template, name, team, want string }{
+		{`ALERTS{stream_job="{{job.metricName}}"}`, "ingest-orders", "", `ALERTS{stream_job="ingest_orders"}`},
+		{`x{job="{{ job.name }}", team="{{team}}"}`, "ingest-orders", "team-ingest", `x{job="ingest-orders", team="team-ingest"}`},
+		{`x{job="{{job.name}}"}`, `a"b\c`, "", `x{job="a\"b\\c"}`},
+		{`x{job="{{job.metricName}}"}`, "lake.ingest/orders é", "", `x{job="lake_ingest_orders__"}`},
+	} {
+		if got := config.Template(tc.template).Expand(tc.name, tc.team); got != tc.want {
+			t.Errorf("Expand(%q, %q) = %s; want %s", tc.template, tc.name, got, tc.want)
 		}
 	}
 }

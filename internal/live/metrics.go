@@ -1,0 +1,85 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package live reads what metrics and the catalog say about hops, as
+// answers the health rules judge.
+package live
+
+import (
+	"context"
+	"strconv"
+
+	"github.com/aimd54/saravus/internal/config"
+	"github.com/aimd54/saravus/internal/health"
+	"github.com/aimd54/saravus/internal/journey"
+	"github.com/aimd54/saravus/internal/prom"
+)
+
+// Metrics asks a Prometheus API the configured questions about a job.
+type Metrics struct {
+	client *prom.Client
+	cfg    config.Metrics
+}
+
+// NewMetrics asks client; a nil client asks nothing.
+func NewMetrics(client *prom.Client, cfg config.Metrics) *Metrics {
+	return &Metrics{client: client, cfg: cfg}
+}
+
+// ask expands t for a job and asks it. An empty template, or no client,
+// is not asked.
+func (m *Metrics) ask(ctx context.Context, t config.Template, job, team string) health.Answer {
+	if m.client == nil || t == "" {
+		return health.Answer{}
+	}
+	samples, err := m.client.Query(ctx, t.Expand(job, team))
+	if err != nil {
+		return health.Answer{Asked: true, Err: err}
+	}
+	a := health.Answer{Asked: true, Series: make([]health.Series, 0, len(samples))}
+	for _, s := range samples {
+		// A pending alert has not fired yet.
+		if state, ok := s.Labels["alertstate"]; ok && state != "firing" {
+			continue
+		}
+		a.Series = append(a.Series, health.Series{Name: s.Labels["alertname"], Value: s.Value})
+	}
+	return a
+}
+
+// Stream asks about a stream: its checkpoint age, its alerts, and the
+// numbers its unfolded card shows.
+func (m *Metrics) Stream(ctx context.Context, job, team string) (health.StreamAnswers, []journey.Number) {
+	a := health.StreamAnswers{
+		CheckpointAge: m.ask(ctx, m.cfg.Streams.CheckpointAge, job, team),
+		Alerts:        m.ask(ctx, m.cfg.Streams.Alerts, job, team),
+	}
+	if m.client == nil {
+		return a, nil
+	}
+	var numbers []journey.Number
+	for _, q := range m.cfg.Streams.Numbers {
+		numbers = append(numbers, journey.Number{Label: q.Label, Value: number(m.ask(ctx, q.Query, job, team))})
+	}
+	return a, numbers
+}
+
+// Lag asks for the lag of a stream reading a topic.
+func (m *Metrics) Lag(ctx context.Context, job, team string) health.Answer {
+	return m.ask(ctx, m.cfg.Topics.Lag, job, team)
+}
+
+// number writes an answer's sum for a card.
+func number(a health.Answer) string {
+	switch {
+	case a.Err != nil:
+		return "unavailable: " + a.Err.Error()
+	case len(a.Series) == 0:
+		return "no series"
+	}
+	var sum float64
+	for _, s := range a.Series {
+		sum += s.Value
+	}
+	return strconv.FormatFloat(sum, 'g', 4, 64)
+}

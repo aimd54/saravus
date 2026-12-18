@@ -18,7 +18,9 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
+	"unicode"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -33,6 +35,75 @@ type Config struct {
 	Datasets  Datasets  `yaml:"datasets"`
 	Intake    Intake    `yaml:"intake"`
 	Health    Health    `yaml:"health"`
+	Metrics   Metrics   `yaml:"metrics"`
+}
+
+// Metrics is the Prometheus API hops are judged by, and what to ask it.
+type Metrics struct {
+	URL string `yaml:"url"`
+	// TokenFile holds the bearer token to send; without it none is sent.
+	TokenFile string        `yaml:"tokenFile"`
+	Timeout   time.Duration `yaml:"timeout"`
+	Streams   Streams       `yaml:"streams"`
+	Topics    Topics        `yaml:"topics"`
+}
+
+// Streams are the queries about a running stream.
+type Streams struct {
+	CheckpointAge Template `yaml:"checkpointAge"`
+	Alerts        Template `yaml:"alerts"`
+	// LateAfter is the checkpoint age past which a stream is late.
+	LateAfter time.Duration `yaml:"lateAfter"`
+	Numbers   []Query       `yaml:"numbers"`
+}
+
+// Topics are the queries about a topic, asked of each stream reading it.
+type Topics struct {
+	Lag Template `yaml:"lag"`
+}
+
+// Query is a number shown on an unfolded card.
+type Query struct {
+	Label string   `yaml:"label"`
+	Query Template `yaml:"query"`
+}
+
+// Template is a PromQL query with placeholders, written inside a quoted
+// label value: {{job.name}}, {{job.metricName}} and {{team}}.
+type Template string
+
+var placeholder = regexp.MustCompile(`\{\{\s*([^}\s]*)\s*\}\}`)
+
+// MetricName is a job's name as Flink's Prometheus reporter writes it:
+// every character outside [A-Za-z0-9_] becomes an underscore.
+func MetricName(name string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '_' || r < 128 && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
+			return r
+		}
+		return '_'
+	}, name)
+}
+
+// Expand fills the placeholders for a job, escaped for a quoted string.
+func (t Template) Expand(job, team string) string {
+	quote := strings.NewReplacer(`\`, `\\`, `"`, `\"`)
+	values := map[string]string{"job.name": job, "job.metricName": MetricName(job), "team": team}
+	return placeholder.ReplaceAllStringFunc(string(t), func(m string) string {
+		return quote.Replace(values[placeholder.FindStringSubmatch(m)[1]])
+	})
+}
+
+// unknownPlaceholders lists the placeholders t names that Expand cannot
+// fill.
+func (t Template) unknownPlaceholders() []string {
+	var out []string
+	for _, m := range placeholder.FindAllStringSubmatch(string(t), -1) {
+		if !slices.Contains([]string{"job.name", "job.metricName", "team"}, m[1]) {
+			out = append(out, m[1])
+		}
+	}
+	return out
 }
 
 // Health holds the thresholds hops are judged by.
@@ -143,6 +214,12 @@ func Parse(b []byte) (Config, error) {
 	if c.Health.FadeAfter == 0 {
 		c.Health.FadeAfter = 7 * 24 * time.Hour
 	}
+	if c.Metrics.Timeout == 0 {
+		c.Metrics.Timeout = 5 * time.Second
+	}
+	if c.Metrics.Streams.LateAfter == 0 {
+		c.Metrics.Streams.LateAfter = 10 * time.Minute
+	}
 	return c, c.validate()
 }
 
@@ -235,9 +312,49 @@ func (c Config) validate() error {
 	if c.Health.FadeAfter < 0 {
 		add("health.fadeAfter %v: must be positive", c.Health.FadeAfter)
 	}
+	errs = append(errs, c.Metrics.validate()...)
 	// The patterns come from a map, so sort for a stable message.
 	slices.SortStableFunc(errs, func(a, b error) int { return cmp.Compare(a.Error(), b.Error()) })
 	return errors.Join(errs...)
+}
+
+func (m Metrics) validate() []error {
+	var errs []error
+	add := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
+	templates := map[string]Template{"metrics.streams.checkpointAge": m.Streams.CheckpointAge,
+		"metrics.streams.alerts": m.Streams.Alerts, "metrics.topics.lag": m.Topics.Lag}
+	for i, q := range m.Streams.Numbers {
+		at := fmt.Sprintf("metrics.streams.numbers[%d]", i)
+		if q.Label == "" || q.Query == "" {
+			add("%s: a label and a query are required", at)
+		}
+		templates[at] = q.Query
+	}
+	asks := false
+	for at, t := range templates {
+		asks = asks || t != ""
+		for _, p := range t.unknownPlaceholders() {
+			add("%s: no placeholder %q (job.name, job.metricName or team)", at, p)
+		}
+	}
+	if m.URL != "" {
+		u, err := url.Parse(m.URL)
+		switch {
+		case err != nil || u.Host == "":
+			add("metrics.url %q is not a URL", m.URL)
+		case !Secure(u):
+			add("metrics.url %q must use https", m.URL)
+		}
+	} else if asks {
+		add("metrics.url is required to ask its queries")
+	}
+	if m.Timeout < 0 {
+		add("metrics.timeout %v: must be positive", m.Timeout)
+	}
+	if m.Streams.LateAfter < 0 {
+		add("metrics.streams.lateAfter %v: must be positive", m.Streams.LateAfter)
+	}
+	return errs
 }
 
 var groupRef = regexp.MustCompile(`\$\$|\$(\w+)|\$\{(\w+)\}`)

@@ -78,5 +78,6 @@ func healthRules(path string) (health.Rules, error) {
 	if err != nil {
 		return health.Rules{}, err
 	}
-	return health.Rules{Zone: zone, Deviations: c.Health.Deviations, MinTolerance: c.Health.MinTolerance, FadeAfter: c.Health.FadeAfter}, nil
+	return health.Rules{Zone: zone, Deviations: c.Health.Deviations, MinTolerance: c.Health.MinTolerance, FadeAfter: c.Health.FadeAfter,
+		CheckpointLate: c.Metrics.Streams.LateAfter}, nil
 }

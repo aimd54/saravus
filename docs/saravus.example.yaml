@@ -87,3 +87,31 @@ health:
   # An edge is drawn until it has gone unseen for this long, or for twice
   # its job's interval when that is longer.
   fadeAfter: 168h
+
+# The Prometheus API web asks about running streams and topics, only for
+# the hops of a journey someone has open. Without a url nothing is asked,
+# and those hops stay unknown.
+metrics:
+  url: https://metrics.internal
+  # Read on every request; without it no token is sent.
+  tokenFile: /var/run/secrets/saravus/metrics-token
+  timeout: 5s
+  # Placeholders go inside a quoted label value: {{job.name}} is the name
+  # in lineage, {{job.metricName}} the same with every character outside
+  # [A-Za-z0-9_] written as _, as Flink's reporter writes it, and {{team}}
+  # the job's team.
+  streams:
+    # Seconds since the last completed checkpoint; older than lateAfter is
+    # late.
+    checkpointAge: time() - max(flink_jobmanager_job_lastCheckpointCompletedTimestamp{stream_job="{{job.metricName}}"}) / 1000
+    lateAfter: 10m
+    # Any series fails the stream; alertname names it.
+    alerts: ALERTS{alertstate="firing", stream_job="{{job.metricName}}"}
+    numbers:
+      - label: restarts
+        query: max(flink_jobmanager_job_numRestarts{stream_job="{{job.metricName}}"})
+      - label: records out per second
+        query: sum(rate(flink_taskmanager_job_task_operator_numRecordsOut{stream_job="{{job.metricName}}"}[1m]))
+  topics:
+    # Asked of each stream reading the topic.
+    lag: sum(flink_taskmanager_job_task_operator_pendingRecords{stream_job="{{job.metricName}}"})

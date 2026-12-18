@@ -35,11 +35,14 @@ type Rules struct {
 	// FadeAfter is how long an edge is drawn after it was last seen, or
 	// twice its job's interval when that is longer.
 	FadeAfter time.Duration
+	// CheckpointLate is the age past which a running stream's last
+	// checkpoint makes it late.
+	CheckpointLate time.Duration
 }
 
 // Defaults are the rules without any configuration.
 func Defaults() Rules {
-	return Rules{Zone: time.UTC, Deviations: 3, MinTolerance: 10 * time.Minute, FadeAfter: 7 * 24 * time.Hour}
+	return Rules{Zone: time.UTC, Deviations: 3, MinTolerance: 10 * time.Minute, FadeAfter: 7 * 24 * time.Hour, CheckpointLate: 10 * time.Minute}
 }
 
 // Cadence is when a job's runs usually end. Missing says why there is
