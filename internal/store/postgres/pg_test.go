@@ -118,3 +118,19 @@ func TestUnavailableWhenNothingListens(t *testing.T) {
 		t.Fatalf("migrate: %v, want ErrUnavailable", err)
 	}
 }
+
+// The store's connections run without JIT unless the URL asks for it.
+func TestJITIsOffUnlessAsked(t *testing.T) {
+	url := newDB(t)
+	for _, tc := range []struct{ url, want string }{{url, "off"}, {url + "&jit=on", "on"}} {
+		s := open(t, tc.url)
+		var got string
+		if err := s.pool.QueryRow(context.Background(), "SHOW jit").Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		s.Close()
+		if got != tc.want {
+			t.Errorf("%s: jit is %q, want %q", tc.url, got, tc.want)
+		}
+	}
+}

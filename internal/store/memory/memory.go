@@ -269,6 +269,26 @@ func (s *Store) JobRuns(_ context.Context, job lineage.Ref, limit int) ([]store.
 	return out[:min(limit, len(out))], nil
 }
 
+func (s *Store) AllJobRuns(ctx context.Context, limit int) (map[lineage.Ref][]store.JobRun, error) {
+	s.mu.Lock()
+	jobs := map[lineage.Ref]bool{}
+	for _, r := range s.runs {
+		jobs[r.Job] = true
+	}
+	s.mu.Unlock()
+	out := map[lineage.Ref][]store.JobRun{}
+	for job := range jobs {
+		rs, err := s.JobRuns(ctx, job, limit)
+		if err != nil {
+			return nil, err
+		}
+		if len(rs) > 0 {
+			out[job] = rs
+		}
+	}
+	return out, nil
+}
+
 // climb reads the runs above r. It reports false when one of them is a run
 // of the same job.
 func (s *Store) climb(r store.Run) (store.JobRun, bool) {

@@ -7,8 +7,10 @@ package storetest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -39,6 +41,7 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"APartOfARunOfTheSameJobIsLeftOut", aPartOfARunOfTheSameJobIsLeftOut},
 		{"ARunTakesItsScheduleAndReasonFromAbove", aRunTakesItsScheduleAndReasonFromAbove},
 		{"AParentThatNamesNoRunEndsTheClimb", aParentThatNamesNoRunEndsTheClimb},
+		{"EveryJobsRunsAreReadAtOnce", everyJobsRunsAreReadAtOnce},
 		{"ARunKeepsTheLatestEngineID", aRunKeepsTheLatestEngineID},
 		{"PingAnswers", func(t *testing.T, s store.Store) {
 			if err := s.Ping(context.Background()); err != nil {
@@ -595,6 +598,58 @@ func aParentThatNamesNoRunEndsTheClimb(t *testing.T, s store.Store) {
 	// Run 3 names itself as its parent.
 	if got := jobRuns(t, s, Spark, 10); len(got) != 4 {
 		t.Fatalf("%d runs, want 4: %+v", len(got), got)
+	}
+}
+
+// AllJobRuns answers what JobRuns answers for each job, including a job
+// whose newest runs are all parts of an older run, and parents that name
+// no run or name one in another spelling.
+func everyJobsRunsAreReadAtOnce(t *testing.T, s store.Store) {
+	night(t, s, 1, 2, lineage.Complete)
+	night(t, s, 2, 3, lineage.Fail)
+	night(t, s, 3, 4, lineage.Complete)
+	parts := spark
+	parts.Name = "daily_revenue.parts"
+	for i := range 6 {
+		u := run(40+i, lineage.Start)
+		if i > 0 {
+			u.Parent = RunID(40)
+		}
+		recordAll(t, s, []store.Record{rec(RunID(40+i), At(5, 2, i, 0), "team-sales", parts, u, nil, nil)})
+	}
+	odd := spark
+	odd.Name = "daily_revenue.odd"
+	for i, parent := range []string{"", "not-a-run", RunID(50), "{" + RunID(50) + "}", strings.ToUpper(RunID(50)),
+		strings.ReplaceAll(RunID(50), "-", "")} {
+		u := run(50+i, lineage.Start)
+		u.Parent = parent
+		recordAll(t, s, []store.Record{rec(RunID(50+i), At(6, 2, i, 0), "team-sales", odd, u, nil, nil)})
+	}
+	g, err := s.Graph(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, limit := range []int{1, 2, 3, 10} {
+		all, err := s.AllJobRuns(ctx, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var some int
+		for _, j := range g.Jobs {
+			want := jobRuns(t, s, j.Ref, limit)
+			if len(want) == 0 {
+				want = nil
+			}
+			some += len(want)
+			equal(t, fmt.Sprintf("%s's %d runs", j.Name, limit), all[j.Ref], want)
+		}
+		if some == 0 || len(all) == 0 {
+			t.Fatalf("limit %d: no runs read", limit)
+		}
+	}
+	// The newest five runs of parts are parts of the first.
+	if got := jobRuns(t, s, parts.Ref, 1); len(got) != 1 || got[0].ID != RunID(40) {
+		t.Fatalf("parts: %+v", got)
 	}
 }
 

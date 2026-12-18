@@ -217,8 +217,8 @@ and a test loads it.
 ## The store
 
 `internal/store` defines one `Store` interface with two implementations:
-Postgres (`internal/store/postgres`, pgx over a connection pool) and
-memory (`internal/store/memory`, for tests). One contract suite,
+Postgres 16 or later (`internal/store/postgres`, pgx over a connection
+pool) and memory (`internal/store/memory`, for tests). One contract suite,
 `internal/store/storetest`, runs against both
 ([ADR-0005](adr/0005-the-store.md)).
 
@@ -336,6 +336,11 @@ says why in words.
 A job is judged by its outermost runs: a run below another run of the
 same job is a part of it. The store climbs at most 10 runs above each one
 for the nearest schedule and, for a failure, the nearest error message.
+Drawing a journey reads every job's outermost runs in one query: the
+newest runs of each job, twice as many as it needs, climbed from all at
+once. A job with more parts than that is read again on its own. The
+store's connections run without JIT, since the planner prices that
+climb far above its real cost.
 
 | Hop | `ok` | `late` | `failed` | `unknown` |
 |---|---|---|---|---|

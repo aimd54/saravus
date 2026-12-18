@@ -207,6 +207,9 @@ type Store interface {
 	// a run below another run of the same job is a part of that run, and
 	// is left out.
 	JobRuns(ctx context.Context, job lineage.Ref, limit int) ([]JobRun, error)
+	// AllJobRuns returns what JobRuns returns for every job that has a
+	// run, in one read. A job without runs is absent.
+	AllJobRuns(ctx context.Context, limit int) (map[lineage.Ref][]JobRun, error)
 	// Events returns the raw events, newest received first, at most limit.
 	Events(ctx context.Context, limit int) ([]Event, error)
 	// Changes returns a channel told after each recorded event, and a

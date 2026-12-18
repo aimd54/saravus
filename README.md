@@ -30,8 +30,8 @@ then open <http://127.0.0.1:8080>.
 
 `saravus intake` receives OpenLineage events from senders presenting a
 token from a trusted issuer, and `saravus web` draws the recorded
-journeys. Both need Postgres (`SARAVUS_DATABASE_URL`), and intake reads
-the configuration described in
+journeys. Both need Postgres 16 or later (`SARAVUS_DATABASE_URL`), and
+intake reads the configuration described in
 [docs/saravus.example.yaml](docs/saravus.example.yaml). Batch jobs,
 tables and dashboards are judged from their recorded runs; streams and
 topics read "unknown", since no metrics are read yet.

@@ -51,6 +51,11 @@ func Open(ctx context.Context, url string) (*Store, error) {
 	if cfg.ConnConfig.ConnectTimeout == 0 {
 		cfg.ConnConfig.ConnectTimeout = timeout
 	}
+	// The planner's guess at a recursive climb's cost is far above the
+	// real one and would compile every journey's read of runs.
+	if _, set := cfg.ConnConfig.RuntimeParams["jit"]; !set {
+		cfg.ConnConfig.RuntimeParams["jit"] = "off"
+	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
@@ -418,6 +423,88 @@ func (s *Store) JobRuns(ctx context.Context, job lineage.Ref, limit int) ([]stor
 		out = []store.JobRun{}
 	}
 	return out, classify(err)
+}
+
+// allJobRunsSQL reads each job's newest runs, $1 a job, and climbs from
+// all of them at once. Each row says whether its run is a part of a run of
+// the same job; that run is left out by the caller.
+const allJobRunsSQL = `WITH RECURSIVE cand AS (
+  SELECT j.namespace, j.name, c.* FROM jobs j CROSS JOIN LATERAL (
+    SELECT r.id, r.parent, r.started_at, r.ended_at, r.outcome, r.error, r.nominal_start, r.output_rows, r.engine_id
+    FROM runs r WHERE r.job_namespace = j.namespace AND r.job_name = j.name
+    ORDER BY coalesce(r.started_at, r.ended_at) DESC NULLS LAST, r.id DESC LIMIT $1) c
+), up AS (
+  SELECT c.id AS start, c.namespace, c.name, 0 AS depth, c.parent, NULL::timestamptz AS nominal_start, '' AS error, false AS same
+  FROM cand c WHERE c.parent <> ''
+  UNION ALL
+  SELECT up.start, up.namespace, up.name, up.depth + 1, p.parent, p.nominal_start, p.error,
+    p.job_namespace = up.namespace AND p.job_name = up.name
+  FROM up CROSS JOIN LATERAL (
+    SELECT p.parent, p.nominal_start, p.error, p.job_namespace, p.job_name FROM runs p
+    WHERE p.id = CASE WHEN pg_input_is_valid(up.parent, 'uuid') THEN up.parent::uuid END
+      AND p.id::text = up.parent AND p.id <> up.start
+    LIMIT 1) p
+  WHERE up.depth < $2 AND NOT up.same
+), above AS (
+  SELECT start, bool_or(same) AS inner_run,
+    (array_agg(nominal_start ORDER BY depth) FILTER (WHERE nominal_start IS NOT NULL))[1] AS scheduled,
+    (array_agg(error ORDER BY depth) FILTER (WHERE error <> ''))[1] AS reason
+  FROM up GROUP BY start
+)
+SELECT c.namespace, c.name, c.id::text, c.parent, c.started_at, c.ended_at, c.outcome, c.error, c.nominal_start,
+  c.output_rows, c.engine_id, coalesce(a.inner_run, false), coalesce(c.nominal_start, a.scheduled),
+  CASE WHEN c.error = '' AND c.outcome = 'fail' THEN coalesce(a.reason, '') ELSE c.error END
+FROM cand c LEFT JOIN above a ON a.start = c.id
+ORDER BY c.namespace COLLATE "C", c.name COLLATE "C", coalesce(c.started_at, c.ended_at) DESC NULLS LAST, c.id DESC`
+
+// candidates is how many of a job's newest runs AllJobRuns reads for each
+// run it returns. A job with more parts than that is read by JobRuns.
+const candidates = 2
+
+func (s *Store) AllJobRuns(ctx context.Context, limit int) (map[lineage.Ref][]store.JobRun, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	read := candidates * limit
+	rows, err := s.pool.Query(ctx, allJobRunsSQL, read, store.MaxParents)
+	if err != nil {
+		return nil, classify(err)
+	}
+	out := map[lineage.Ref][]store.JobRun{}
+	seen := map[lineage.Ref]int{}
+	var run store.JobRun
+	var outcome string
+	var inner bool
+	_, err = pgx.ForEachRow(rows, []any{&run.Job.Namespace, &run.Job.Name, &run.ID, &run.Parent, &run.Start, &run.End,
+		&outcome, &run.Error, &run.NominalStart, &run.Rows, &run.EngineID, &inner, &run.Scheduled, &run.Reason}, func() error {
+		seen[run.Job]++
+		if inner || len(out[run.Job]) == limit {
+			return nil
+		}
+		r := run
+		r.Outcome, r.Start, r.End = store.Outcome(outcome), utcp(r.Start), utcp(r.End)
+		r.NominalStart, r.Scheduled = utcp(r.NominalStart), utcp(r.Scheduled)
+		out[run.Job] = append(out[run.Job], r)
+		return nil
+	})
+	if err != nil {
+		return nil, classify(err)
+	}
+	for job, n := range seen {
+		if n < read || len(out[job]) == limit {
+			continue
+		}
+		rs, err := s.JobRuns(ctx, job, limit)
+		if err != nil {
+			return nil, err
+		}
+		out[job] = rs
+	}
+	for job, rs := range out {
+		if len(rs) == 0 {
+			delete(out, job)
+		}
+	}
+	return out, nil
 }
 
 func (s *Store) Events(ctx context.Context, limit int) ([]store.Event, error) {

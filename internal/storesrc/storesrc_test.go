@@ -203,6 +203,13 @@ func (r runsDown) JobRuns(ctx context.Context, job lineage.Ref, n int) ([]store.
 	return r.Store.JobRuns(ctx, job, n)
 }
 
+func (r runsDown) AllJobRuns(ctx context.Context, n int) (map[lineage.Ref][]store.JobRun, error) {
+	if !r.long || n > 100 {
+		return nil, store.ErrUnavailable
+	}
+	return r.Store.AllJobRuns(ctx, n)
+}
+
 func TestAStoreThatLosesTheRunsIsUnavailable(t *testing.T) {
 	st := memory.New()
 	for _, r := range storetest.Sales() {

@@ -175,15 +175,15 @@ func (s *Source) build(ctx context.Context) (built, error) {
 	now := s.now()
 	b := built{jobs: map[string]store.Job{}, sets: map[string]store.Dataset{}, writers: map[string][]lineage.Ref{}, read: map[string]bool{},
 		now: now, judged: map[string]health.Job{}, consumers: map[string][]store.Job{}, at: map[string]int{}}
+	runs, err := s.st.AllJobRuns(ctx, judgedRuns)
+	if err != nil {
+		return built{}, wrap(err)
+	}
 	jobs := map[lineage.Ref]health.Job{}
 	byRef := map[lineage.Ref]store.Job{}
 	for _, j := range g.Jobs {
 		byRef[j.Ref] = j
-		runs, err := s.st.JobRuns(ctx, j.Ref, judgedRuns)
-		if err != nil {
-			return built{}, wrap(err)
-		}
-		jobs[j.Ref] = s.rules.NewJob(j.Name, j.Kind, runs)
+		jobs[j.Ref] = s.rules.NewJob(j.Name, j.Kind, runs[j.Ref])
 	}
 	inputs, outputs := map[string][]string{}, map[string][]string{}
 	writing := map[string][]health.Job{} // by the dataset's hop ID
