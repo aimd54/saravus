@@ -12,8 +12,12 @@ import (
 
 	"github.com/aimd54/saravus/internal/config"
 	"github.com/aimd54/saravus/internal/health"
+	"github.com/aimd54/saravus/internal/iceberg"
+	"github.com/aimd54/saravus/internal/live"
+	"github.com/aimd54/saravus/internal/prom"
 	"github.com/aimd54/saravus/internal/server"
 	"github.com/aimd54/saravus/internal/storesrc"
+	"github.com/aimd54/saravus/internal/token"
 	"github.com/aimd54/saravus/web"
 )
 
@@ -38,6 +42,10 @@ func newWebCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			reader, within, err := liveReader(cfgPath, refresh)
+			if err != nil {
+				return err
+			}
 			url, err := config.DatabaseURL()
 			if err != nil {
 				return err
@@ -53,11 +61,14 @@ func newWebCmd() *cobra.Command {
 			defer st.Close()
 			log := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), nil))
 			src := storesrc.New(st, rules, refresh, time.Now)
+			if reader != nil {
+				src.Reading(reader, within)
+			}
 			return serve(ctx, cmd, "web", addr, server.New(src, ui, log, server.Options{Ready: st.Ping, Alive: alive}))
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&cfgPath, "config", "", "the configuration file, for its health section")
+	f.StringVar(&cfgPath, "config", "", "the configuration file, for its health, metrics and catalog sections")
 	f.StringVar(&addr, "addr", "127.0.0.1:8080", "address to listen on")
 	f.DurationVar(&refresh, "refresh", 15*time.Second, "how often open views are refreshed when no event arrives")
 	f.DurationVar(&alive, "alive-every", 10*time.Second, "how often a live stream says it is still there")
@@ -80,4 +91,45 @@ func healthRules(path string) (health.Rules, error) {
 	}
 	return health.Rules{Zone: zone, Deviations: c.Health.Deviations, MinTolerance: c.Health.MinTolerance, FadeAfter: c.Health.FadeAfter,
 		CheckpointLate: c.Metrics.Streams.LateAfter}, nil
+}
+
+// liveReader reads the metrics and catalog sections of the file at path,
+// and gives a reader of what they name with the longest of their timeouts.
+// It is nil when the file names neither.
+func liveReader(path string, refresh time.Duration) (*live.Reader, time.Duration, error) {
+	if path == "" {
+		return nil, 0, nil
+	}
+	c, err := config.Load(path)
+	if err != nil {
+		return nil, 0, err
+	}
+	if c.Metrics.URL == "" && c.Catalog.URL == "" {
+		return nil, 0, nil
+	}
+	tokens := func(file string) token.Source {
+		if file == "" {
+			return token.None
+		}
+		return token.File(file)
+	}
+	o := live.Options{Metrics: c.Metrics, Fresh: refresh, Now: time.Now}
+	var within time.Duration
+	if c.Metrics.URL != "" {
+		if o.Prom, err = prom.New(c.Metrics.URL, prom.Options{Token: tokens(c.Metrics.TokenFile), Timeout: c.Metrics.Timeout}); err != nil {
+			return nil, 0, err
+		}
+		within = c.Metrics.Timeout
+	}
+	if c.Catalog.URL != "" {
+		o.Catalog, err = iceberg.New(c.Catalog.URL, c.Catalog.Warehouse, iceberg.Options{Token: tokens(c.Catalog.TokenFile), Timeout: c.Catalog.Timeout})
+		if err != nil {
+			return nil, 0, err
+		}
+		if o.Tables, err = config.CompileTables(c.Catalog.Tables); err != nil {
+			return nil, 0, err
+		}
+		within = max(within, c.Catalog.Timeout)
+	}
+	return live.NewReader(o), within, nil
 }

@@ -125,7 +125,7 @@ describe('the golden files decode', () => {
       else if (/^history-.+\.json$/.test(name)) kept(raw, decodeHistory(raw), name);
       else expect.fail(`${name}: no decoder is chosen for this golden file`);
     }
-    expect(files.length).toBe(3);
+    expect(files.length).toBe(4);
   });
 
   it('the wire values only the other journeys carry', () => {

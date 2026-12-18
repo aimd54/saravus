@@ -40,6 +40,23 @@ type Source struct {
 	now     func() time.Time
 	refresh time.Duration
 	rules   health.Rules
+	live    Live
+	within  time.Duration
+}
+
+// Live answers questions about hops as they stand, from metrics and a
+// catalog.
+type Live interface {
+	Stream(ctx context.Context, job, team string) (health.StreamAnswers, []journey.Number)
+	Lag(ctx context.Context, job, team string) health.Answer
+	Table(ctx context.Context, dataset lineage.Ref) health.Snapshots
+}
+
+// Reading makes s ask l about the hops of each journey it draws, every
+// question within one deadline.
+func (s *Source) Reading(l Live, within time.Duration) *Source {
+	s.live, s.within = l, within
+	return s
 }
 
 // New returns a source that judges hops by rules, and refreshes open
@@ -74,6 +91,14 @@ type built struct {
 	writers map[string][]lineage.Ref
 	// read marks datasets some job reads.
 	read map[string]bool
+	now  time.Time
+	// What the live answers are judged with, by hop ID: each job's runs,
+	// the jobs writing each table, the streams reading each topic, and
+	// where each hop is in the graph.
+	judged    map[string]health.Job
+	writing   map[string][]health.Job
+	consumers map[string][]store.Job
+	at        map[string]int
 }
 
 func datasetLabel(d store.Dataset) (journey.Kind, string) {
@@ -135,7 +160,7 @@ func duration(r store.JobRun) int {
 
 // judge puts a verdict on a hop.
 func judge(h *journey.Hop, v health.Verdict) {
-	h.State = v.State
+	h.State, h.Figure = v.State, nil
 	if v.Figure != (journey.Figure{}) {
 		h.Figure = &v.Figure
 	}
@@ -148,9 +173,12 @@ func (s *Source) build(ctx context.Context) (built, error) {
 		return built{}, wrap(err)
 	}
 	now := s.now()
-	b := built{jobs: map[string]store.Job{}, sets: map[string]store.Dataset{}, writers: map[string][]lineage.Ref{}, read: map[string]bool{}}
+	b := built{jobs: map[string]store.Job{}, sets: map[string]store.Dataset{}, writers: map[string][]lineage.Ref{}, read: map[string]bool{},
+		now: now, judged: map[string]health.Job{}, consumers: map[string][]store.Job{}, at: map[string]int{}}
 	jobs := map[lineage.Ref]health.Job{}
+	byRef := map[lineage.Ref]store.Job{}
 	for _, j := range g.Jobs {
+		byRef[j.Ref] = j
 		runs, err := s.st.JobRuns(ctx, j.Ref, judgedRuns)
 		if err != nil {
 			return built{}, wrap(err)
@@ -172,6 +200,9 @@ func (s *Source) build(ctx context.Context) (built, error) {
 		flow := job.Flow(e.Access, now, s.refresh)
 		if e.Access == store.Reads {
 			b.read[d] = true
+			if byRef[e.Job].Kind == store.Stream {
+				b.consumers[d] = append(b.consumers[d], byRef[e.Job])
+			}
 			inputs[j] = append(inputs[j], e.Dataset.Name)
 			outputs[d] = append(outputs[d], e.Job.Name)
 			b.graph.Edges = append(b.graph.Edges, journey.Edge{ID: d + ">" + j, From: d, To: j, Flow: flow})
@@ -216,7 +247,7 @@ func (s *Source) build(ctx context.Context) (built, error) {
 	}
 	for _, j := range g.Jobs {
 		hid, job := JobID(j.Ref), jobs[j.Ref]
-		b.jobs[hid] = j
+		b.jobs[hid], b.judged[hid] = j, job
 		role, kind, label := jobLabel(j)
 		d := &journey.Detail{Inputs: inputs[hid], Outputs: outputs[hid]}
 		if j.Kind == store.Batch {
@@ -243,9 +274,11 @@ func (s *Source) build(ctx context.Context) (built, error) {
 		return cmp.Or(a.first.Compare(b.first), cmp.Compare(a.ref.Namespace, b.ref.Namespace), cmp.Compare(a.ref.Name, b.ref.Name))
 	})
 	b.graph.Hops = make([]journey.Hop, 0, len(nodes))
-	for _, n := range nodes {
+	for i, n := range nodes {
+		b.at[n.hop.ID] = i
 		b.graph.Hops = append(b.graph.Hops, n.hop)
 	}
+	b.writing = writing
 	health.MarkRisk(&b.graph)
 	return b, nil
 }
@@ -255,7 +288,62 @@ func (s *Source) Journey(ctx context.Context, root string, dir journey.Direction
 	if err != nil {
 		return journey.Journey{}, err
 	}
-	return b.graph.Walk(root, dir, depth, s.now().UTC())
+	j, err := b.graph.Walk(root, dir, depth, b.now.UTC())
+	if err != nil || s.live == nil {
+		return j, err
+	}
+	s.read(ctx, &b, j.Hops)
+	return b.graph.Walk(root, dir, depth, b.now.UTC())
+}
+
+// read asks about hops all at once, within one deadline, judges them
+// again by the answers and marks risk again.
+func (s *Source) read(ctx context.Context, b *built, hops []journey.Hop) {
+	ctx, cancel := context.WithTimeout(ctx, s.within)
+	defer cancel()
+	type reading struct {
+		asked   bool
+		verdict health.Verdict
+		numbers []journey.Number
+	}
+	got := make([]reading, len(hops))
+	var wg sync.WaitGroup
+	for i, h := range hops {
+		switch h.Kind {
+		case journey.KindStream:
+			j, runs := b.jobs[h.ID], b.judged[h.ID]
+			wg.Go(func() {
+				a, numbers := s.live.Stream(ctx, j.Name, j.Team)
+				got[i] = reading{true, s.rules.Stream(runs, a, b.now), numbers}
+			})
+		case journey.KindTopic:
+			consumers := b.consumers[h.ID]
+			wg.Go(func() {
+				names, lags := make([]string, len(consumers)), make([]health.Answer, len(consumers))
+				for k, c := range consumers {
+					names[k], lags[k] = c.Name, s.live.Lag(ctx, c.Name, c.Team)
+				}
+				got[i] = reading{asked: true, verdict: health.Lag(names, lags)}
+			})
+		case journey.KindTable:
+			d, writers := b.sets[h.ID], b.writing[h.ID]
+			wg.Go(func() {
+				got[i] = reading{asked: true, verdict: s.rules.Snapshot(s.live.Table(ctx, d.Ref), writers, b.now)}
+			})
+		}
+	}
+	wg.Wait()
+	for i, h := range hops {
+		if !got[i].asked {
+			continue
+		}
+		hop := &b.graph.Hops[b.at[h.ID]]
+		judge(hop, got[i].verdict)
+		hop.Detail.Numbers = append(hop.Detail.Numbers, got[i].numbers...)
+	}
+	// A live answer never turns a hop the runs found failed or late
+	// good, so marking again only adds to the risk already marked.
+	health.MarkRisk(&b.graph)
 }
 
 func (s *Source) Summaries(ctx context.Context) (journey.Summaries, error) {

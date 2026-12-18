@@ -47,9 +47,9 @@ func TestStream(t *testing.T) {
 		state         journey.State
 		figure, words string
 	}{
-		{"a fresh checkpoint", live, read(10.9), firing(), journey.StateOK, "checkpoint", "Checkpointed at 15 Dec 09:59 UTC"},
-		{"the oldest series counts", live, read(1200, 10.9), firing(), journey.StateLate, "checkpoint", "older than 10 min counts as late"},
-		{"an old checkpoint", live, read(3 * 3600), firing(), journey.StateLate, "checkpoint", "Late: last checkpoint at 15 Dec 07:00 UTC"},
+		{"a fresh checkpoint", live, read(10.9), firing(), journey.StateOK, "", "Checkpointed at 15 Dec 09:59 UTC"},
+		{"the oldest series counts", live, read(1200, 10.9), firing(), journey.StateLate, "", "older than 10 min counts as late"},
+		{"an old checkpoint", live, read(3 * 3600), firing(), journey.StateLate, "", "Late: last checkpoint at 15 Dec 07:00 UTC"},
 		{"no series", live, read(), firing(), journey.StateUnknown, "", "no series for this job"},
 		{"no answer", live, down, firing(), journey.StateUnknown, "", "metrics unavailable: the metrics API answered 502"},
 		{"no metrics read", live, health.Answer{}, health.Answer{}, journey.StateUnknown, "", "none are read"},

@@ -178,7 +178,7 @@ test('a store that cannot be reached keeps the journey and says so', async ({ pa
 
 // Journeys the Go tests record from the health rules, so the words drawn
 // here are the ones the rules write.
-for (const file of ['replay/testdata/journey-recorded.json', 'storesrc/testdata/journey-dashboard.json']) {
+for (const file of ['replay/testdata/journey-recorded.json', 'storesrc/testdata/journey-dashboard.json', 'storesrc/testdata/journey-live.json']) {
   test(`the words of a judged journey fit their cards: ${file}`, async ({ page }) => {
     const body = readFileSync(`../internal/${file}`, 'utf8');
     const journey = JSON.parse(body) as { root: string; hops: { id: string; detail?: { reason?: string } }[] };

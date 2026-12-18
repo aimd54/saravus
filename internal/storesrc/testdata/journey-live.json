@@ -1,0 +1,261 @@
+{
+  "root": "j-9bcdcb91593c",
+  "direction": "upstream",
+  "depth": 5,
+  "observedAt": "2026-11-05T00:00:00Z",
+  "hops": [
+    {
+      "id": "d-da3b0e2f9282",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "ingest.orders",
+      "team": "team-ingest",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-11-04T23:59:59.296Z"
+      },
+      "evidence": [
+        {
+          "source": "openlineage",
+          "observedAt": "2026-11-03T12:00:00Z",
+          "summary": "written by ingest-orders"
+        }
+      ],
+      "detail": {
+        "status": "Written at 4 Nov 23:59 UTC by ingest-orders, 1 row added",
+        "inputs": [
+          "ingest-orders"
+        ],
+        "outputs": [
+          "gold-revenue-daily"
+        ]
+      }
+    },
+    {
+      "id": "d-eda1a59e636f",
+      "role": "dataset",
+      "kind": "topic",
+      "kindLabel": "KAFKA TOPIC",
+      "name": "ingest.orders",
+      "team": "team-ingest",
+      "state": "ok",
+      "figure": {
+        "text": "lag 0"
+      },
+      "evidence": [
+        {
+          "source": "openlineage",
+          "observedAt": "2026-11-03T12:00:00Z",
+          "summary": "read by ingest-orders"
+        }
+      ],
+      "detail": {
+        "status": "Lag 0 records: ingest-orders 0",
+        "outputs": [
+          "ingest-orders"
+        ]
+      }
+    },
+    {
+      "id": "j-2900353b9f04",
+      "role": "job",
+      "kind": "stream",
+      "kindLabel": "FLINK",
+      "name": "ingest-orders",
+      "team": "team-ingest",
+      "state": "ok",
+      "figure": {
+        "text": "",
+        "since": "2026-11-04T23:59:49Z"
+      },
+      "evidence": [
+        {
+          "source": "openlineage",
+          "observedAt": "2026-11-01T00:00:00Z",
+          "summary": "run 01970000-0000-7000-8000-000000000001 started"
+        }
+      ],
+      "detail": {
+        "status": "Checkpointed at 4 Nov 23:59 UTC",
+        "runs": [
+          {
+            "state": "unknown",
+            "durationSeconds": 0
+          }
+        ],
+        "numbers": [
+          {
+            "label": "last run",
+            "value": "01970000-0000-7000-8000-000000000001",
+            "machine": true
+          },
+          {
+            "label": "restarts",
+            "value": "0"
+          }
+        ],
+        "inputs": [
+          "ingest.orders"
+        ],
+        "outputs": [
+          "ingest.orders"
+        ]
+      }
+    },
+    {
+      "id": "d-ce17680ca030",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "gold.revenue",
+      "team": "team-sales",
+      "state": "unknown",
+      "figure": {
+        "text": "",
+        "since": "2026-11-04T02:11:00Z"
+      },
+      "evidence": [
+        {
+          "source": "openlineage",
+          "observedAt": "2026-11-04T02:11:00Z",
+          "summary": "written by gold-revenue-daily"
+        }
+      ],
+      "detail": {
+        "status": "Written at 4 Nov 02:11 UTC by gold-revenue-daily",
+        "reason": "no job writing it has a cadence, so nothing says when the next write is due",
+        "inputs": [
+          "gold-revenue-daily"
+        ],
+        "outputs": [
+          "revenue"
+        ]
+      }
+    },
+    {
+      "id": "j-a395bf391372",
+      "role": "job",
+      "kind": "batch",
+      "kindLabel": "SPARK",
+      "name": "gold-revenue-daily",
+      "team": "team-sales",
+      "state": "unknown",
+      "evidence": [
+        {
+          "source": "openlineage",
+          "observedAt": "2026-11-04T02:11:00Z",
+          "summary": "run 01970000-0000-7000-8000-000000000004 completed"
+        }
+      ],
+      "detail": {
+        "status": "Completed at 4 Nov 02:11 UTC",
+        "reason": "2 runs completed, and a cadence takes 5",
+        "runs": [
+          {
+            "state": "ok",
+            "durationSeconds": 720
+          },
+          {
+            "state": "failed",
+            "durationSeconds": 570
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 660
+          }
+        ],
+        "cadence": "no cadence: 2 runs completed, and a cadence takes 5",
+        "numbers": [
+          {
+            "label": "last run",
+            "value": "01970000-0000-7000-8000-000000000004",
+            "machine": true
+          },
+          {
+            "label": "rows written",
+            "value": "48877"
+          }
+        ],
+        "inputs": [
+          "ingest.orders"
+        ],
+        "outputs": [
+          "gold.revenue"
+        ]
+      }
+    },
+    {
+      "id": "j-9bcdcb91593c",
+      "role": "dashboard",
+      "kind": "dashboard",
+      "kindLabel": "DASHBOARD",
+      "name": "revenue",
+      "team": "team-sales",
+      "state": "ok",
+      "figure": {
+        "text": "viewed",
+        "since": "2026-11-04T08:30:00Z"
+      },
+      "evidence": [
+        {
+          "source": "openlineage",
+          "observedAt": "2026-11-04T08:30:00Z",
+          "summary": "run 01970000-0000-7000-8000-000000000005 completed"
+        }
+      ],
+      "detail": {
+        "status": "Viewed at 4 Nov 08:30 UTC",
+        "runs": [
+          {
+            "state": "ok",
+            "durationSeconds": 0
+          }
+        ],
+        "numbers": [
+          {
+            "label": "last run",
+            "value": "01970000-0000-7000-8000-000000000005",
+            "machine": true
+          }
+        ],
+        "inputs": [
+          "gold.revenue"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "j-2900353b9f04\u003ed-da3b0e2f9282",
+      "from": "j-2900353b9f04",
+      "to": "d-da3b0e2f9282",
+      "flow": "idle"
+    },
+    {
+      "id": "d-eda1a59e636f\u003ej-2900353b9f04",
+      "from": "d-eda1a59e636f",
+      "to": "j-2900353b9f04",
+      "flow": "idle"
+    },
+    {
+      "id": "d-da3b0e2f9282\u003ej-a395bf391372",
+      "from": "d-da3b0e2f9282",
+      "to": "j-a395bf391372",
+      "flow": "idle"
+    },
+    {
+      "id": "j-a395bf391372\u003ed-ce17680ca030",
+      "from": "j-a395bf391372",
+      "to": "d-ce17680ca030",
+      "flow": "idle"
+    },
+    {
+      "id": "d-ce17680ca030\u003ej-9bcdcb91593c",
+      "from": "d-ce17680ca030",
+      "to": "j-9bcdcb91593c",
+      "flow": "idle"
+    }
+  ]
+}

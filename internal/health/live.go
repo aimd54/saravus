@@ -91,7 +91,7 @@ func (r Rules) Stream(j Job, a StreamAnswers, now time.Time) Verdict {
 		age = max(age, s.Value)
 	}
 	last := now.Add(-time.Duration(age * float64(time.Second))).Truncate(time.Second)
-	v := Verdict{State: journey.StateOK, Figure: journey.Figure{Text: "checkpoint", Since: &last}, Status: "Checkpointed at " + r.stamp(last)}
+	v := Verdict{State: journey.StateOK, Figure: journey.Figure{Since: &last}, Status: "Checkpointed at " + r.stamp(last)}
 	if now.Sub(last) > r.CheckpointLate {
 		v.State, v.Status, v.Reason = journey.StateLate, "Late: last checkpoint at "+r.stamp(last),
 			"a checkpoint older than "+span(r.CheckpointLate)+" counts as late"

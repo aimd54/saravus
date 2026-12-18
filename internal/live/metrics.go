@@ -17,22 +17,26 @@ import (
 
 // Metrics asks a Prometheus API the configured questions about a job.
 type Metrics struct {
-	client *prom.Client
-	cfg    config.Metrics
+	query func(context.Context, string) ([]prom.Sample, error)
+	cfg   config.Metrics
 }
 
 // NewMetrics asks client; a nil client asks nothing.
 func NewMetrics(client *prom.Client, cfg config.Metrics) *Metrics {
-	return &Metrics{client: client, cfg: cfg}
+	m := &Metrics{cfg: cfg}
+	if client != nil {
+		m.query = client.Query
+	}
+	return m
 }
 
 // ask expands t for a job and asks it. An empty template, or no client,
 // is not asked.
 func (m *Metrics) ask(ctx context.Context, t config.Template, job, team string) health.Answer {
-	if m.client == nil || t == "" {
+	if m.query == nil || t == "" {
 		return health.Answer{}
 	}
-	samples, err := m.client.Query(ctx, t.Expand(job, team))
+	samples, err := m.query(ctx, t.Expand(job, team))
 	if err != nil {
 		return health.Answer{Asked: true, Err: err}
 	}
@@ -54,7 +58,7 @@ func (m *Metrics) Stream(ctx context.Context, job, team string) (health.StreamAn
 		CheckpointAge: m.ask(ctx, m.cfg.Streams.CheckpointAge, job, team),
 		Alerts:        m.ask(ctx, m.cfg.Streams.Alerts, job, team),
 	}
-	if m.client == nil {
+	if m.query == nil {
 		return a, nil
 	}
 	var numbers []journey.Number
