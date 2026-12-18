@@ -51,7 +51,7 @@ other serving commands. Each serving command answers `GET /healthz` with
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--config` | none | the configuration file, read for its `health` section |
+| `--config` | none | the configuration file, read for its `health`, `metrics` and `catalog` sections |
 | `--addr` | `127.0.0.1:8080` | address to listen on |
 | `--refresh` | `15s` | how often open views are refreshed when no event arrives |
 | `--alive-every` | `10s` | how often a live stream says it is still there |
@@ -196,7 +196,8 @@ kind, and where to find the keys), the `ownership` patterns, the
 `intake` limits. The database URL is read only from
 `SARAVUS_DATABASE_URL`, so the file can sit in a ConfigMap and the URL in
 a Secret. `web` needs only the URL; given the same file, it reads the
-`health` section (see "Health").
+`health` section (see "Health"), and the `metrics` and `catalog`
+sections (see "Live state").
 
 Ownership patterns are regular expressions. A workload's namespace, a
 person's group and a person's job namespace must match a pattern whole; a
@@ -345,10 +346,10 @@ climb far above its real cost.
 | Hop | `ok` | `late` | `failed` | `unknown` |
 |---|---|---|---|---|
 | Batch job | the last run completed and the next is not due | past due, or running far longer than usual | the last run to end failed or was aborted | fewer than 5 completed runs, or too irregular |
-| Stream job | never | never | its last run failed or was aborted, and none has started since | running, since no metrics are read |
+| Stream job | running, with its last checkpoint younger than `metrics.streams.lateAfter` | running, with an older one | its last run failed or was aborted and none has started since, or an alert naming it fires | running, with no checkpoint age read |
 | Dashboard | viewed in the last 24 hours | never | the last chart query failed | not viewed in the last 24 hours |
-| Table | a job with a cadence wrote it on time | a job writing it is past due | never | no writer with a cadence |
-| Topic | never | never | never | always, since no metrics are read |
+| Table | written on time, by a job's runs or the catalog's snapshots | a job writing it, or a stream's next snapshot, is past due | never | no writer with a cadence, or no snapshot in the catalog |
+| Topic | every stream reading it reports its lag | never | never | no stream reads it, or a lag was not read |
 
 A cadence is learned from the last 14 completed runs. With a schedule,
 which Airflow sends, the expected end is the scheduled start plus the
@@ -358,6 +359,13 @@ minutes, is late. Intervals of whole days are counted in
 `health.timeZone`, so a nightly job keeps its hour when the clocks
 change. One missed night does not break a cadence; a weekday schedule's
 weekends do, and the job is then `unknown`.
+
+A table the catalog knows is judged by its current snapshot: the
+snapshot's time and rows replace those of the runs, and its writer is
+the job whose run carries the snapshot's Flink job ID. A table a stream
+writes is due again by the cadence of its snapshot times, learned as for
+a job without a schedule. When the catalog cannot be read, the runs judge
+the table alone.
 
 A failed job's write edges are `missing`, and a run that completed within
 the last `--refresh` makes its edges `flowing`. Every hop downstream of a
@@ -558,16 +566,48 @@ the pinned image, where that job also builds the binary. Its `postgres`
 job runs the tests tagged `postgres` against a service container of the
 same image, by digest, as `make test-postgres`.
 
+## Live state
+
+When `web`'s configuration has a `metrics` or a `catalog` section,
+drawing a journey also asks about the hops on it
+([ADR-0013](adr/0013-live-state-read-on-view.md)): a stream job for its
+checkpoint age, its firing alerts and the numbers its card lists, a
+topic for the lag of each stream reading it, and a table for its current
+snapshot. A batch job reading a topic reports no consumer lag, so only
+streams are asked about a topic. Summaries and history ask nothing.
+
+`internal/prom` asks a Prometheus-compatible API for instant vectors,
+and `internal/iceberg` asks an Iceberg REST catalog for a table with
+`snapshots=refs`, which gives the current snapshot and the time of every
+earlier one in one answer. Each client sends a bearer token read from
+its `tokenFile` on every request, or none, waits at most its `timeout`
+(5 seconds by default) and refuses an answer over 1 MiB. Queries are
+templates: `{{job.name}}` is the job's name in lineage,
+`{{job.metricName}}` the same with every character outside
+`[A-Za-z0-9_]` written as `_`, as Flink's Prometheus reporter writes it,
+and `{{team}}` the job's team. A dataset finds its table through
+`catalog.tables`, the first pattern covering its whole `namespace/name`
+after aliases; a dataset no pattern covers is not asked about.
+
+The questions about one journey are asked at once, under one deadline,
+the longer of the two timeouts. `internal/live` keeps each answer, or
+failure, for `--refresh` and gives it to every view that asks the same
+question meanwhile. A question in flight is waited for, not asked again,
+and a viewer who leaves does not cancel it for the others. An answer
+that fails, comes too late or holds no series leaves the hop `unknown`
+with the reason. No answer turns a hop that the runs found failed or late
+into `ok`, and risk is marked again once the answers are in.
+
 ## Measured sizes
 
-From one build on 2026-12-17, with Go 1.27.4 and Node 26.12.1 on Linux
+From one build on 2026-12-18, with Go 1.27.4 and Node 26.12.1 on Linux
 x86_64, the binary built by:
 
     CGO_ENABLED=0 go build -trimpath -ldflags '-s -w -X ...'
 
 | What | Bytes |
 |---|---:|
-| `bin/saravus` | 15 999 136 |
+| `bin/saravus` | 16 134 304 |
 | The built interface, `web/dist/app` | 2 202 804 |
 | Of which `assets/` | 2 167 323 |
 | ELK worker script | 1 631 868 |
@@ -598,3 +638,21 @@ one machine:
 
 These times come from a single machine, so they give a sense of scale rather
 than a limit. The largest journey timed so far has 26 hops.
+
+Drawing a journey reads the runs of every recorded job in one query, so
+its time grows with the jobs in the store rather than the hops on the
+journey, and each open view draws its journey again on every refresh.
+`BenchmarkJourneyYear` in `internal/storesrc` times it against Postgres
+18.6 in a container on the same machine, on 2026-12-18, with the store's
+statistics up to date. Each job is an Airflow task run daily with a
+Spark application of the same name below it, and the journey goes 20
+hops upstream from a table, 21 hops in all:
+
+| Jobs in the store | Runs kept | Three runs, milliseconds per journey |
+|---:|---|---:|
+| 20 | a week | 2.7, 2.6, 2.6 |
+| 20 | a year | 10.9, 11.0, 10.7 |
+| 100 | a year | 54.2, 53.5, 53.3 |
+| 400 | a year | 227.8, 226.0, 226.0 |
+
+A year is the most a store keeps.

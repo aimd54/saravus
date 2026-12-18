@@ -33,8 +33,10 @@ token from a trusted issuer, and `saravus web` draws the recorded
 journeys. Both need Postgres 16 or later (`SARAVUS_DATABASE_URL`), and
 intake reads the configuration described in
 [docs/saravus.example.yaml](docs/saravus.example.yaml). Batch jobs,
-tables and dashboards are judged from their recorded runs; streams and
-topics read "unknown", since no metrics are read yet.
+tables and dashboards are judged from their recorded runs. Given a
+metrics API and an Iceberg REST catalog in the same file, `web` also
+judges streams, topics and tables by what those answer while a journey
+is open.
 
 See [docs/architecture.md](docs/architecture.md) for how it fits
 together.
