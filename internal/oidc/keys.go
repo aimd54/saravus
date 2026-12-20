@@ -1,7 +1,7 @@
 // Copyright The saravus Authors
 // SPDX-License-Identifier: Apache-2.0
 
-package sender
+package oidc
 
 import (
 	"context"
@@ -26,8 +26,7 @@ var algs = []jose.SignatureAlgorithm{jose.RS256, jose.ES256}
 // go-oidc's KeySet, so go-oidc checks the claims.
 type keySet struct {
 	client  *http.Client
-	issuer  string
-	jwksURL string // empty: read it from discovery
+	jwksURL func(ctx context.Context) (string, error)
 	static  bool
 	refetch time.Duration
 
@@ -104,21 +103,12 @@ func (k *keySet) find(kid string) []jose.JSONWebKey {
 func (k *keySet) fetch(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	u := k.jwksURL
-	if u == "" {
-		var d struct {
-			JWKSURI string `json:"jwks_uri"`
-		}
-		if err := k.get(ctx, k.issuer+"/.well-known/openid-configuration", &d); err != nil {
-			return err
-		}
-		if d.JWKSURI == "" {
-			return fmt.Errorf("%s: discovery names no jwks_uri", k.issuer)
-		}
-		u = d.JWKSURI
+	u, err := k.jwksURL(ctx)
+	if err != nil {
+		return err
 	}
 	var set jose.JSONWebKeySet
-	if err := k.get(ctx, u, &set); err != nil {
+	if err := get(ctx, k.client, u, &set); err != nil {
 		return err
 	}
 	k.mu.Lock()
@@ -127,26 +117,27 @@ func (k *keySet) fetch(ctx context.Context) error {
 	return nil
 }
 
-// secureRedirects refuses a redirect to a URL keys may not come from.
+// secureRedirects refuses a redirect to a URL that is not secure.
 func secureRedirects(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return errors.New("stopped after 10 redirects")
 	}
 	if !config.Secure(req.URL) {
-		return fmt.Errorf("%s: keys must be fetched over https", req.URL)
+		return fmt.Errorf("%s must be fetched over https", req.URL)
 	}
 	return nil
 }
 
-func (k *keySet) get(ctx context.Context, url string, v any) error {
+// get reads the JSON document at url, which must be secure.
+func get(ctx context.Context, client *http.Client, url string, v any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
 	}
 	if !config.Secure(req.URL) {
-		return fmt.Errorf("%s: keys must be fetched over https", url)
+		return fmt.Errorf("%s must be fetched over https", url)
 	}
-	res, err := k.client.Do(req)
+	res, err := client.Do(req)
 	if err != nil {
 		return err
 	}

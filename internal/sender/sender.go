@@ -9,28 +9,21 @@ package sender
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
-	"os"
 	"strings"
-	"time"
-
-	"github.com/coreos/go-oidc/v3/oidc"
-	"github.com/go-jose/go-jose/v4"
 
 	"github.com/aimd54/saravus/internal/config"
+	"github.com/aimd54/saravus/internal/oidc"
 )
 
 var (
 	// ErrToken reports a missing or invalid token.
-	ErrToken = errors.New("the token is not valid")
+	ErrToken = oidc.ErrToken
 	// ErrKeys reports an issuer whose keys cannot be fetched.
-	ErrKeys = errors.New("the issuer's keys cannot be fetched")
+	ErrKeys = oidc.ErrKeys
 )
 
 // Kind says who sends.
@@ -55,9 +48,8 @@ type Sender struct {
 func (s Sender) String() string { return s.Issuer + " " + s.Subject }
 
 type issuer struct {
-	cfg      config.Sender
-	keys     *keySet
-	verifier *oidc.IDTokenVerifier
+	cfg config.Sender
+	*oidc.Issuer
 }
 
 // Verifier checks tokens against the configured issuers.
@@ -70,33 +62,11 @@ type Verifier struct {
 func New(cfgs []config.Sender) (*Verifier, error) {
 	v := &Verifier{issuers: map[string]*issuer{}}
 	for _, c := range cfgs {
-		client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: secureRedirects}
-		if c.CAFile != "" {
-			pem, err := os.ReadFile(c.CAFile)
-			if err != nil {
-				return nil, err
-			}
-			pool := x509.NewCertPool()
-			if !pool.AppendCertsFromPEM(pem) {
-				return nil, fmt.Errorf("%s: no certificate", c.CAFile)
-			}
-			client.Transport = &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}
+		i, err := oidc.NewIssuer(oidc.IssuerOptions{Issuer: c.Issuer, Audience: c.Audience, JWKSURL: c.JWKSURL, JWKSFile: c.JWKSFile, CAFile: c.CAFile})
+		if err != nil {
+			return nil, err
 		}
-		ks := &keySet{client: client, issuer: strings.TrimSuffix(c.Issuer, "/"), jwksURL: c.JWKSURL, refetch: 30 * time.Second}
-		if c.JWKSFile != "" {
-			b, err := os.ReadFile(c.JWKSFile)
-			if err != nil {
-				return nil, err
-			}
-			if err := json.Unmarshal(b, &ks.keys); err != nil {
-				return nil, fmt.Errorf("%s: %w", c.JWKSFile, err)
-			}
-			ks.static = true
-		}
-		v.issuers[c.Issuer] = &issuer{cfg: c, keys: ks, verifier: oidc.NewVerifier(c.Issuer, ks, &oidc.Config{
-			ClientID:             c.Audience,
-			SupportedSigningAlgs: []string{string(jose.RS256), string(jose.ES256)},
-		})}
+		v.issuers[c.Issuer] = &issuer{cfg: c, Issuer: i}
 	}
 	return v, nil
 }
@@ -111,13 +81,9 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (Sender, error) {
 	if !ok {
 		return Sender{}, fmt.Errorf("%w: issuer %q is not trusted", ErrToken, iss)
 	}
-	failed := &fetchFailed{}
-	tok, err := i.verifier.Verify(context.WithValue(ctx, failureKey{}, failed), raw)
-	if failed.err != nil {
-		return Sender{}, fmt.Errorf("%w: %s: %w", ErrKeys, iss, failed.err)
-	}
+	tok, err := i.Verify(ctx, raw)
 	if err != nil {
-		return Sender{}, fmt.Errorf("%w: %w", ErrToken, err)
+		return Sender{}, err
 	}
 	s := Sender{Issuer: iss, Subject: tok.Subject, Kind: Kind(i.cfg.Kind)}
 	switch s.Kind {
@@ -135,14 +101,8 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (Sender, error) {
 		}
 		s.Namespace = c.K8s.Namespace
 	case Person:
-		var claims map[string]json.RawMessage
-		if err := tok.Claims(&claims); err != nil {
-			return Sender{}, fmt.Errorf("%w: %w", ErrToken, err)
-		}
-		if g, ok := claims[i.cfg.GroupsClaim]; ok {
-			if err := json.Unmarshal(g, &s.Groups); err != nil {
-				return Sender{}, fmt.Errorf("%w: claim %q is not a list of strings", ErrToken, i.cfg.GroupsClaim)
-			}
+		if s.Groups, err = oidc.Groups(tok, i.cfg.GroupsClaim); err != nil {
+			return Sender{}, err
 		}
 	}
 	return s, nil
