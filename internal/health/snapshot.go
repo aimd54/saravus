@@ -4,6 +4,7 @@
 package health
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -32,8 +33,9 @@ type Snapshots struct {
 
 // Snapshot judges a table by its current snapshot and the jobs writing
 // it. The snapshot's time, rows and writer replace those of the runs; a
-// table a stream writes is due again by the times of its snapshots. When
-// the catalog could not be read, the runs judge it alone.
+// table written by a stream, or by no known job, is due again by the times
+// of its snapshots. When the catalog could not be read, the runs judge it
+// alone.
 func (r Rules) Snapshot(s Snapshots, writers []Job, now time.Time) Verdict {
 	if !s.Asked || (s.Err == nil && !s.Found) {
 		return r.Table(writers, now)
@@ -64,6 +66,14 @@ func writer(s Snapshots, jobs []Job) string {
 		}
 	}
 	return s.Engine
+}
+
+// noCadence says why n snapshots give no cadence.
+func noCadence(n int) string {
+	if n < MinRuns {
+		return fmt.Sprintf("%s kept, and a cadence takes %d", count(n, "snapshot"), MinRuns)
+	}
+	return "its snapshots are too irregular to expect the next one"
 }
 
 // commits turns snapshot times into completed runs, newest first, so that

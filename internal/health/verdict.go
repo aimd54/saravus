@@ -195,7 +195,7 @@ func (r Rules) written(w write) string {
 
 // table judges a table written last by w. The batch jobs among its
 // writers say when the next write is due, and so does log, the times of
-// its writes, when a stream writes it.
+// its writes, when a stream writes it or no job is known to.
 func (r Rules) table(jobs []Job, w write, log []time.Time, now time.Time) Verdict {
 	var overdue time.Time
 	var waiting string
@@ -215,19 +215,31 @@ func (r Rules) table(jobs []Job, w write, log []time.Time, now time.Time) Verdic
 			expect(j.Name, due, ok, j.Cadence.Tolerance)
 		}
 	}
-	if i := slices.IndexFunc(jobs, func(j Job) bool { return j.Kind == store.Stream }); i >= 0 && len(log) > 0 {
+	missing := "no job writing it has a cadence, so nothing says when the next write is due"
+	stream := slices.IndexFunc(jobs, func(j Job) bool { return j.Kind == store.Stream })
+	if len(jobs) == 0 || stream >= 0 && len(log) > 0 {
 		runs := commits(log)
 		c := r.Learn(runs)
 		due, ok := r.Expected(c, runs)
-		expect(jobs[i].Name, due, ok, c.Tolerance)
+		name := ""
+		if stream >= 0 {
+			name = jobs[stream].Name
+		} else {
+			missing = "no job has been seen writing it: " + noCadence(len(log))
+		}
+		expect(name, due, ok, c.Tolerance)
 	}
 	if !overdue.IsZero() {
+		status := "Late: expected by " + r.stamp(overdue)
+		if waiting != "" {
+			status += " from " + waiting
+		}
 		return Verdict{State: journey.StateLate, Figure: journey.Figure{Text: "due " + r.clock(overdue, now)},
-			Status: "Late: expected by " + r.stamp(overdue) + " from " + waiting, Reason: r.written(w)}
+			Status: status, Reason: r.written(w)}
 	}
 	v := Verdict{State: journey.StateOK, Figure: journey.Figure{Text: "written", Since: w.at}, Status: r.written(w)}
 	if !onTime {
-		v.State, v.Figure.Text, v.Reason = journey.StateUnknown, "", "no job writing it has a cadence, so nothing says when the next write is due"
+		v.State, v.Figure.Text, v.Reason = journey.StateUnknown, "", missing
 	}
 	return v
 }

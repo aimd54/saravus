@@ -349,7 +349,7 @@ climb far above its real cost.
 | Batch job | the last run completed and the next is not due | past due, or running far longer than usual | the last run to end failed or was aborted | fewer than 5 completed runs, or too irregular |
 | Stream job | running, with its last checkpoint younger than `metrics.streams.lateAfter` | running, with an older one | its last run failed or was aborted and none has started since, or an alert naming it fires | running, with no checkpoint age read |
 | Dashboard | viewed in the last 24 hours | never | the last chart query failed | not viewed in the last 24 hours |
-| Table | written on time, by a job's runs or the catalog's snapshots | a job writing it, or a stream's next snapshot, is past due | never | no writer with a cadence, or no snapshot in the catalog |
+| Table | written on time, by a job's runs or the catalog's snapshots | a job writing it, or the next snapshot of a stream or of no known writer, is past due | never | no cadence to expect the next write by, or no snapshot in the catalog |
 | Topic | every stream reading it reports its lag | never | never | no stream reads it, or a lag was not read |
 
 A cadence is learned from the last 14 completed runs. With a schedule,
@@ -363,10 +363,10 @@ weekends do, and the job is then `unknown`.
 
 A table the catalog knows is judged by its current snapshot: the
 snapshot's time and rows replace those of the runs, and its writer is
-the job whose run carries the snapshot's Flink job ID. A table a stream
-writes is due again by the cadence of its snapshot times, learned as for
-a job without a schedule. When the catalog cannot be read, the runs judge
-the table alone.
+the job whose run carries the snapshot's Flink job ID. A table written by
+a stream, or by no known job, is due again by the cadence of its snapshot
+times, learned as for a job without a schedule. When the catalog cannot
+be read, the runs judge the table alone.
 
 A failed job's write edges are `missing`, and a run that completed within
 the last `--refresh` makes its edges `flowing`. Every hop downstream of a

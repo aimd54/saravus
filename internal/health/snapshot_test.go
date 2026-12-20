@@ -81,6 +81,10 @@ func TestSnapshot(t *testing.T) {
 			s.Last, s.EngineID, s.Engine, s.Log = ptr(at(11, 9, 3, 0)), "", "spark", nil
 		}), []health.Job{batch}, at(11, 9, 12, 0),
 			journey.StateOK, "written", "Written at 9 Nov 03:00 UTC by spark", ""},
+		// The snapshots of a known batch writer's table give no cadence.
+		{"a batch writer with too few runs", found(func(s *health.Snapshots) { s.EngineID, s.Engine = "", "spark" }),
+			[]health.Job{r.NewJob("append", store.Batch, newestFirst(history[:2]...))}, last.Add(30 * minute),
+			journey.StateUnknown, "", "Written at 10 Nov 10:00 UTC by spark", "no job writing it has a cadence"},
 		{"an error, the runs on time", health.Snapshots{Asked: true, Err: boom}, []health.Job{batch}, at(11, 9, 12, 0),
 			journey.StateOK, "written", "Written at 9 Nov 02:11 UTC by append", ""},
 		{"an error, the runs saying nothing", health.Snapshots{Asked: true, Err: boom}, []health.Job{stream}, written,
@@ -119,5 +123,43 @@ func TestSnapshotWithoutTheCatalog(t *testing.T) {
 				t.Errorf("%+v at %v: %+v, want %+v", s, now, got, want)
 			}
 		}
+	}
+}
+
+// With no job known to write it, a table is due again by the times of its
+// snapshots alone, and no writer is named as the one waited for.
+func TestSnapshotWithNoKnownWriter(t *testing.T) {
+	r := health.Defaults()
+	nightly := every(at(11, 1, 2, 0), day, 9)
+	last := nightly[len(nightly)-1]
+	for _, tc := range []struct {
+		name                   string
+		log                    []time.Time
+		now                    time.Time
+		state                  journey.State
+		figure, status, reason string
+	}{
+		{"its next write not due", nightly, last.Add(12 * time.Hour),
+			journey.StateOK, "written", "Written at 9 Nov 02:00 UTC by spark, 3 rows added", ""},
+		{"at its tolerance", nightly, last.Add(day + 10*minute),
+			journey.StateOK, "written", "Written at 9 Nov 02:00 UTC by spark, 3 rows added", ""},
+		{"past its tolerance", nightly, last.Add(day + 11*minute),
+			journey.StateLate, "due 02:00", "Late: expected by 10 Nov 02:00 UTC", "Written at 9 Nov 02:00 UTC by spark, 3 rows added"},
+		{"enough snapshots", nightly[4:], last.Add(2 * day),
+			journey.StateLate, "due 10 Nov", "Late: expected by 10 Nov 02:00 UTC", "Written at 9 Nov 02:00 UTC by spark, 3 rows added"},
+		{"too few snapshots", nightly[5:], last.Add(30 * day),
+			journey.StateUnknown, "", "Written at 9 Nov 02:00 UTC by spark, 3 rows added", "no job has been seen writing it: 4 snapshots kept, and a cadence takes 5"},
+		{"one snapshot", nightly[8:], last.Add(30 * day),
+			journey.StateUnknown, "", "Written at 9 Nov 02:00 UTC by spark, 3 rows added", "no job has been seen writing it: 1 snapshot kept, and a cadence takes 5"},
+		{"irregular snapshots", []time.Time{at(11, 1, 2, 0), at(11, 1, 3, 0), at(11, 4, 9, 0), at(11, 4, 9, 30), at(11, 8, 1, 0), last}, last.Add(30 * day),
+			journey.StateUnknown, "", "Written at 9 Nov 02:00 UTC by spark, 3 rows added", "no job has been seen writing it: its snapshots are too irregular to expect the next one"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := health.Snapshots{Asked: true, Found: true, Last: &last, Added: ptr(int64(3)), Engine: "spark", Log: tc.log}
+			v := r.Snapshot(s, nil, tc.now)
+			if v.State != tc.state || v.Figure.Text != tc.figure || v.Status != tc.status || v.Reason != tc.reason {
+				t.Fatalf("got %+v", v)
+			}
+		})
 	}
 }
