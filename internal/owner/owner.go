@@ -106,16 +106,22 @@ func (r Rules) JobTeam(s sender.Sender, job lineage.Ref) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("%w: job namespace %q", ErrNoTeam, job.Namespace)
 	}
-	var teams []string
-	for _, g := range s.Groups {
-		if gt, ok := r.people.team(g); ok {
-			teams = append(teams, gt)
-		}
-	}
-	if !slices.Contains(teams, t) {
+	if !slices.Contains(r.PersonTeams(s.Groups), t) {
 		return "", fmt.Errorf("%w: %s", ErrNotMember, t)
 	}
 	return t, nil
+}
+
+// PersonTeams lists the teams a person's groups name, each once, in order.
+func (r Rules) PersonTeams(groups []string) []string {
+	var teams []string
+	for _, g := range groups {
+		if t, ok := r.people.team(g); ok {
+			teams = append(teams, t)
+		}
+	}
+	slices.Sort(teams)
+	return slices.Compact(teams)
 }
 
 // DatasetTeam is the team a dataset's namespace names, or Unowned.

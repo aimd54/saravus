@@ -1,0 +1,610 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package session_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/aimd54/saravus/internal/config"
+	"github.com/aimd54/saravus/internal/oidc/oidctest"
+	"github.com/aimd54/saravus/internal/session"
+)
+
+// lines is a log several requests write to.
+type lines struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lines) Write(p []byte) (int, error) { l.mu.Lock(); defer l.mu.Unlock(); return l.b.Write(p) }
+func (l *lines) String() string              { l.mu.Lock(); defer l.mu.Unlock(); return l.b.String() }
+
+type clock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *clock) now() time.Time          { c.mu.Lock(); defer c.mu.Unlock(); return c.t }
+func (c *clock) advance(d time.Duration) { c.mu.Lock(); c.t = c.t.Add(d); c.mu.Unlock() }
+
+// site is a web with a login, its provider and a browser.
+type site struct {
+	*oidctest.Provider
+	url     string
+	clock   *clock
+	browser *http.Client
+	log     *lines
+	cookies []string
+}
+
+// teams names a team for each group /team-x.
+func teams(groups []string) []string {
+	var out []string
+	for _, g := range groups {
+		if t, ok := strings.CutPrefix(g, "/team-"); ok {
+			out = append(out, "team-"+t)
+		}
+	}
+	return out
+}
+
+// handler serves the login's routes, /who with who is asking, and a home.
+func handler(t *testing.T, l config.Login, log io.Writer, now func() time.Time) http.Handler {
+	t.Helper()
+	m, err := session.New(l, teams, slog.New(slog.NewJSONHandler(log, nil)), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	m.Register(mux)
+	mux.HandleFunc("GET /who", func(w http.ResponseWriter, r *http.Request) {
+		p, err := m.Person(m.Bind(r).Context())
+		switch {
+		case err == nil:
+			_ = json.NewEncoder(w).Encode(p)
+		case errors.Is(err, session.ErrNone):
+			w.WriteHeader(http.StatusUnauthorized)
+		case errors.Is(err, session.ErrUnconfirmed):
+			w.WriteHeader(http.StatusServiceUnavailable)
+		default:
+			t.Errorf("err %v", err)
+		}
+	})
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) { _, _ = fmt.Fprint(w, "home "+r.URL.RequestURI()) })
+	return mux
+}
+
+// swap is a handler that can be replaced, as a restart does.
+type swap struct {
+	mu sync.Mutex
+	h  http.Handler
+}
+
+func (s *swap) set(h http.Handler) { s.mu.Lock(); s.h = h; s.mu.Unlock() }
+func (s *swap) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	h := s.h
+	s.mu.Unlock()
+	h.ServeHTTP(w, r)
+}
+
+func newBrowser(t *testing.T) *http.Client {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &http.Client{Jar: jar}
+}
+
+// open starts a site. When the test ends, nothing secret may be in its log.
+func open(t *testing.T, change func(*config.Login)) (*site, func()) {
+	t.Helper()
+	s := &site{Provider: oidctest.New(t), clock: &clock{t: time.Now()}, browser: newBrowser(t), log: &lines{}}
+	s.Now = s.clock.now
+	var h swap
+	srv := httptest.NewServer(&h)
+	t.Cleanup(srv.Close)
+	s.url = srv.URL
+	l := s.Login(t, srv.URL)
+	if change != nil {
+		change(&l)
+	}
+	restart := func() { h.set(handler(t, l, s.log, s.clock.now)) }
+	restart()
+	t.Cleanup(func() {
+		u, _ := url.Parse(s.url)
+		for _, c := range s.browser.Jar.Cookies(u) {
+			s.cookies = append(s.cookies, c.Value)
+		}
+		for _, secret := range append(append(s.Issued(), s.cookies...), oidctest.Credential) {
+			if secret != "" && strings.Contains(s.log.String(), secret) {
+				t.Errorf("the log holds the secret %.20s...", secret)
+			}
+		}
+	})
+	return s, restart
+}
+
+func (s *site) get(t *testing.T, path string) (int, string) {
+	t.Helper()
+	res, err := s.browser.Get(s.url + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	b, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.StatusCode, string(b)
+}
+
+func (s *site) enter(t *testing.T) {
+	t.Helper()
+	if code, body := s.get(t, "/auth/login"); code != http.StatusOK || body != "home /" {
+		t.Fatalf("logging in: %d %q", code, body)
+	}
+}
+
+// who is the status of asking who is logged in, and their teams.
+func (s *site) who(t *testing.T) (int, []string) {
+	t.Helper()
+	code, body := s.get(t, "/who")
+	var p session.Person
+	if code == http.StatusOK {
+		if err := json.Unmarshal([]byte(body), &p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return code, p.Teams
+}
+
+func (s *site) want(t *testing.T, when string, status int, teams ...string) {
+	t.Helper()
+	if code, got := s.who(t); code != status || !slices.Equal(got, teams) {
+		t.Fatalf("%s: %d %q, want %d %q; log:\n%s", when, code, got, status, teams, s.log)
+	}
+}
+
+func TestALoginComesBackToThePageAskedFor(t *testing.T) {
+	s, _ := open(t, nil)
+	s.want(t, "before", http.StatusUnauthorized)
+	if code, body := s.get(t, session.LoginPath("/journey/d-1?direction=both&open=j-2")); code != http.StatusOK || body != "home /journey/d-1?direction=both&open=j-2" {
+		t.Fatalf("%d %q", code, body)
+	}
+	s.want(t, "after", http.StatusOK, "team-sales")
+}
+
+func TestAdminsAreNamedByTheirGroupWhole(t *testing.T) {
+	for group, admin := range map[string]bool{"/platform-admins": true, "/platform-admins/old": false, "/team-platform-admins": false} {
+		s, _ := open(t, nil)
+		s.Set(func(b *oidctest.Behaviour) { b.Groups = []string{group} })
+		s.enter(t)
+		if _, body := s.get(t, "/who"); !strings.Contains(body, fmt.Sprintf(`"admin":%t`, admin)) || !strings.Contains(body, `"name":"alice"`) {
+			t.Errorf("%s: %s", group, body)
+		}
+	}
+}
+
+// Every login sets a cookie no script reads and no other site sends.
+func TestTheCookies(t *testing.T) {
+	p := oidctest.New(t)
+	now := time.Now
+	h := handler(t, p.Login(t, "https://saravus.internal"), io.Discard, now)
+	ask := func(path string, cookies ...*http.Cookie) *http.Response {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		for _, c := range cookies {
+			r.AddCookie(c)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Result()
+	}
+	begun := ask("/auth/login")
+	provider := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := provider.Get(begun.Header.Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	back, err := res.Location()
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := ask(back.RequestURI(), begun.Cookies()...)
+	all := append(begun.Cookies(), done.Cookies()...)
+	if len(begun.Cookies()) != 1 || len(done.Cookies()) != 2 {
+		t.Fatalf("cookies %v then %v", begun.Cookies(), done.Cookies())
+	}
+	for _, c := range all {
+		if !strings.HasPrefix(c.Name, "__Host-saravus") || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteLaxMode || c.Path != "/" || c.Domain != "" {
+			t.Errorf("cookie %+v", c)
+		}
+	}
+	if s := done.Cookies()[1]; s.Name != "__Host-saravus" || len(s.Value) != 43 {
+		t.Errorf("the session's cookie is %s, %d characters", s.Name, len(s.Value))
+	}
+	if cleared := done.Cookies()[0]; cleared.Name != begun.Cookies()[0].Name || cleared.MaxAge >= 0 {
+		t.Errorf("the login's cookie is not cleared: %+v", cleared)
+	}
+	for _, r := range []*http.Response{begun, done} {
+		if r.Header.Get("Cache-Control") != "no-store" {
+			t.Errorf("Cache-Control %q", r.Header.Get("Cache-Control"))
+		}
+	}
+	for _, secret := range p.Issued() {
+		if strings.Contains(fmt.Sprint(done.Header), secret) {
+			t.Errorf("the browser is given %.20s...", secret)
+		}
+	}
+}
+
+func TestAReturnNeverLeavesTheSite(t *testing.T) {
+	s, _ := open(t, nil)
+	for _, back := range []string{"https://evil.example/", "//evil.example/", `/\evil.example/`, `\\evil.example`, "/\t/evil.example/", "/\n/evil.example",
+		"evil", "", "/auth/login", "/auth/logout", "/" + strings.Repeat("a", 3000)} {
+		if code, body := s.get(t, session.LoginPath(back)); code != http.StatusOK || body != "home /" {
+			t.Errorf("%.30q: %d %.60q", back, code, body)
+		}
+	}
+}
+
+// page is the status and text of a callback in which something is wrong,
+// with whether it redirects.
+func (s *site) callback(t *testing.T, to string, cookies ...*http.Cookie) (int, string, string) {
+	t.Helper()
+	r, err := http.NewRequest(http.MethodGet, to, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cookies {
+		r.AddCookie(c)
+	}
+	res, err := http.DefaultTransport.RoundTrip(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	b, _ := io.ReadAll(res.Body)
+	for _, c := range res.Cookies() {
+		if c.Name == "saravus" {
+			t.Errorf("a failed callback makes a session")
+		}
+	}
+	return res.StatusCode, string(b), res.Header.Get("Location")
+}
+
+// halfway starts a login and stops at the redirect back from the provider.
+func (s *site) halfway(t *testing.T) (string, *http.Cookie) {
+	t.Helper()
+	res, err := http.DefaultTransport.RoundTrip(httptest.NewRequest(http.MethodGet, s.url+"/auth/login", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	cookie := res.Cookies()[0]
+	s.cookies = append(s.cookies, cookie.Value)
+	res, err = http.DefaultTransport.RoundTrip(httptest.NewRequest(http.MethodGet, res.Header.Get("Location"), nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	return res.Header.Get("Location"), cookie
+}
+
+func TestAFailedCallbackShowsAPageAndNeverRedirects(t *testing.T) {
+	edit := func(to string, change func(url.Values)) string {
+		u, err := url.Parse(to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := u.Query()
+		change(q)
+		u.RawQuery = q.Encode()
+		return u.String()
+	}
+	for name, tc := range map[string]struct {
+		status int
+		run    func(t *testing.T, s *site, to string, c *http.Cookie) (int, string, string)
+	}{
+		"no cookie": {400, func(t *testing.T, s *site, to string, _ *http.Cookie) (int, string, string) { return s.callback(t, to) }},
+		"another login's cookie": {400, func(t *testing.T, s *site, to string, c *http.Cookie) (int, string, string) {
+			_, other := s.halfway(t)
+			other.Name = c.Name
+			return s.callback(t, to, other)
+		}},
+		"a forged cookie": {400, func(t *testing.T, s *site, to string, c *http.Cookie) (int, string, string) {
+			c.Value = "QUJD" + c.Value[4:]
+			return s.callback(t, to, c)
+		}},
+		"too late": {400, func(t *testing.T, s *site, to string, c *http.Cookie) (int, string, string) {
+			s.clock.advance(10 * time.Minute)
+			return s.callback(t, to, c)
+		}},
+		"no state": {400, func(t *testing.T, s *site, to string, c *http.Cookie) (int, string, string) {
+			return s.callback(t, edit(to, func(q url.Values) { q.Del("state") }), c)
+		}},
+		"another issuer": {400, func(t *testing.T, s *site, to string, c *http.Cookie) (int, string, string) {
+			return s.callback(t, edit(to, func(q url.Values) { q.Set("iss", "https://elsewhere.internal") }), c)
+		}},
+		"refused by the provider": {403, func(t *testing.T, s *site, to string, c *http.Cookie) (int, string, string) {
+			return s.callback(t, edit(to, func(q url.Values) { q.Del("code"); q.Set("error", "<b>access_denied") }), c)
+		}},
+		"used twice": {403, func(t *testing.T, s *site, to string, c *http.Cookie) (int, string, string) {
+			res, err := http.DefaultTransport.RoundTrip(func() *http.Request {
+				r := httptest.NewRequest(http.MethodGet, to, nil)
+				r.AddCookie(c)
+				return r
+			}())
+			if err != nil || res.StatusCode != http.StatusFound {
+				t.Fatalf("the first time: %v %v", res, err)
+			}
+			_ = res.Body.Close()
+			return s.callback(t, to, c)
+		}},
+		"a token for another nonce": {403, func(t *testing.T, s *site, to string, c *http.Cookie) (int, string, string) {
+			s.Set(func(b *oidctest.Behaviour) { b.Claims = func(c map[string]any) { c["nonce"] = "n" } })
+			return s.callback(t, to, c)
+		}},
+		"the provider is down": {503, func(t *testing.T, s *site, to string, c *http.Cookie) (int, string, string) {
+			s.Set(func(b *oidctest.Behaviour) { b.Status = 502 })
+			return s.callback(t, to, c)
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := open(t, nil)
+			to, c := s.halfway(t)
+			status, body, location := tc.run(t, s, to, c)
+			if status != tc.status || location != "" || !strings.Contains(body, "You are not logged in") || !strings.Contains(body, `href="/auth/login"`) || strings.Contains(body, "<b>") {
+				t.Fatalf("%d, to %q: %s", status, location, body)
+			}
+		})
+	}
+}
+
+func TestALoginCannotStartWhileTheProviderIsDown(t *testing.T) {
+	s, _ := open(t, nil)
+	s.Set(func(b *oidctest.Behaviour) { b.Status = 503 })
+	if code, body := s.get(t, "/auth/login"); code != http.StatusServiceUnavailable || !strings.Contains(body, "The identity provider cannot be reached.") {
+		t.Fatalf("%d %s", code, body)
+	}
+}
+
+func TestTwoTabsCanLogInAtOnce(t *testing.T) {
+	s, _ := open(t, nil)
+	first, a := s.halfway(t)
+	second, b := s.halfway(t)
+	for _, to := range []string{first, second} {
+		r := httptest.NewRequest(http.MethodGet, to, nil)
+		r.AddCookie(a)
+		r.AddCookie(b)
+		res, err := http.DefaultTransport.RoundTrip(r)
+		if err != nil || res.StatusCode != http.StatusFound || res.Header.Get("Location") != "/" {
+			t.Fatalf("%v %v", res, err)
+		}
+		_ = res.Body.Close()
+	}
+}
+
+func TestTeamsFollowTheGroupsAtEachRefresh(t *testing.T) {
+	s, _ := open(t, nil)
+	s.enter(t)
+	s.Set(func(b *oidctest.Behaviour) { b.Groups = []string{"/team-ops"} })
+	s.clock.advance(5*time.Minute - 31*time.Second)
+	s.want(t, "before the refresh", http.StatusOK, "team-sales")
+	s.clock.advance(2 * time.Second)
+	s.want(t, "after it", http.StatusOK, "team-ops")
+	s.Set(func(b *oidctest.Behaviour) { b.Groups = nil })
+	s.clock.advance(5 * time.Minute)
+	s.want(t, "in no group", http.StatusOK)
+	if n := s.Refreshes(); n != 2 {
+		t.Fatalf("%d refreshes, want 2", n)
+	}
+}
+
+func TestARefusedRefreshEndsTheSession(t *testing.T) {
+	for name, change := range map[string]func(*oidctest.Behaviour){
+		"the provider ended it": func(b *oidctest.Behaviour) { b.Ended = true },
+		"another person": func(b *oidctest.Behaviour) {
+			b.Claims = func(c map[string]any) { c["sub"] = "bob" }
+		},
+		"an unsigned ID token": func(b *oidctest.Behaviour) { b.Sign = oidctest.Unsigned },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := open(t, nil)
+			s.enter(t)
+			s.Set(change)
+			s.clock.advance(5 * time.Minute)
+			s.want(t, "after the refusal", http.StatusUnauthorized)
+			s.Set(func(b *oidctest.Behaviour) { *b = oidctest.Behaviour{Groups: []string{"/team-sales"}} })
+			s.want(t, "once it would be accepted", http.StatusUnauthorized)
+		})
+	}
+}
+
+func TestTheLastGroupsHoldFifteenMinutesWithoutTheProvider(t *testing.T) {
+	s, _ := open(t, nil)
+	s.enter(t)
+	s.Set(func(b *oidctest.Behaviour) { b.Status = 503; b.Groups = []string{"/team-ops"} })
+	s.clock.advance(5 * time.Minute)
+	s.want(t, "as the access token expires", http.StatusOK, "team-sales")
+	s.clock.advance(15*time.Minute - time.Second)
+	s.want(t, "a second before the end", http.StatusOK, "team-sales")
+	s.clock.advance(time.Second)
+	s.want(t, "after it", http.StatusServiceUnavailable)
+	s.Set(func(b *oidctest.Behaviour) { b.Status = 0 })
+	s.clock.advance(10 * time.Second)
+	s.want(t, "once the provider is back", http.StatusOK, "team-ops")
+}
+
+// Each request would otherwise wait for the provider's timeout.
+func TestAProviderThatIsDownIsAskedEveryTenSeconds(t *testing.T) {
+	s, _ := open(t, nil)
+	s.enter(t)
+	s.Set(func(b *oidctest.Behaviour) { b.Status = 503 })
+	s.clock.advance(5 * time.Minute)
+	for range 3 {
+		s.want(t, "down", http.StatusOK, "team-sales")
+	}
+	if n := strings.Count(s.log.String(), "could not be refreshed"); n != 1 {
+		t.Fatalf("asked %d times, want once", n)
+	}
+	s.clock.advance(10 * time.Second)
+	s.want(t, "down", http.StatusOK, "team-sales")
+	if n := strings.Count(s.log.String(), "could not be refreshed"); n != 2 {
+		t.Fatalf("asked %d times, want twice", n)
+	}
+}
+
+func TestARefreshWithoutAnIDTokenKeepsTheGroups(t *testing.T) {
+	s, _ := open(t, nil)
+	s.enter(t)
+	s.Set(func(b *oidctest.Behaviour) { b.NoIDToken = true; b.Groups = []string{"/team-ops"} })
+	for range 4 {
+		s.clock.advance(5 * time.Minute)
+		s.want(t, "refreshed", http.StatusOK, "team-sales")
+	}
+	if n := s.Refreshes(); n != 4 {
+		t.Fatalf("%d refreshes, want 4", n)
+	}
+}
+
+func TestWithoutARefreshTokenTheSessionEndsWithTheAccessToken(t *testing.T) {
+	s, _ := open(t, nil)
+	s.Set(func(b *oidctest.Behaviour) { b.NoRefreshToken = true })
+	s.enter(t)
+	s.clock.advance(5*time.Minute - time.Second)
+	s.want(t, "a second before", http.StatusOK, "team-sales")
+	s.clock.advance(time.Second)
+	s.want(t, "after", http.StatusUnauthorized)
+}
+
+func TestASessionEndsAtItsGreatestAge(t *testing.T) {
+	s, _ := open(t, func(l *config.Login) { l.MaxAge = time.Hour })
+	s.enter(t)
+	for range 14 {
+		s.clock.advance(4*time.Minute + 15*time.Second)
+		s.want(t, "in use", http.StatusOK, "team-sales")
+	}
+	s.clock.advance(30 * time.Second)
+	s.want(t, "after an hour", http.StatusUnauthorized)
+}
+
+func TestRequestsArrivingTogetherShareOneRefresh(t *testing.T) {
+	s, _ := open(t, nil)
+	s.enter(t)
+	asked, release := make(chan struct{}, 9), make(chan struct{})
+	s.Set(func(b *oidctest.Behaviour) { b.Wait = func() { asked <- struct{}{}; <-release } })
+	s.clock.advance(5 * time.Minute)
+	codes := make(chan int, 8)
+	for range 8 {
+		go func() { c, _ := s.who(t); codes <- c }()
+	}
+	<-asked
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	for range 8 {
+		if c := <-codes; c != http.StatusOK {
+			t.Errorf("status %d", c)
+		}
+	}
+	if n := s.Refreshes(); n != 1 {
+		t.Fatalf("%d refreshes, want 1", n)
+	}
+}
+
+func TestARestartForgetsSessionsAndALoginNeedsNoPage(t *testing.T) {
+	s, restart := open(t, nil)
+	s.enter(t)
+	_, pending := s.halfway(t)
+	restart()
+	s.want(t, "after the restart", http.StatusUnauthorized)
+	if code, _, _ := s.callback(t, s.url+"/auth/callback?code=c&state="+strings.TrimPrefix(pending.Name, "saravus-login-"), pending); code != http.StatusBadRequest {
+		t.Errorf("a login begun before the restart: %d", code)
+	}
+	s.enter(t)
+	s.want(t, "logged in again", http.StatusOK, "team-sales")
+}
+
+// logout posts a logout as a page at origin does.
+func (s *site) logout(t *testing.T, header, value string) (int, string) {
+	t.Helper()
+	r, err := http.NewRequest(http.MethodPost, s.url+"/auth/logout", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if header != "" {
+		r.Header.Set(header, value)
+	}
+	res, err := s.browser.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	var a struct{ Next string }
+	_ = json.NewDecoder(res.Body).Decode(&a)
+	return res.StatusCode, a.Next
+}
+
+func TestALogoutEndsTheSessionAndTheProvidersToo(t *testing.T) {
+	s, _ := open(t, nil)
+	s.enter(t)
+	for _, from := range [][2]string{{"", ""}, {"Origin", "https://evil.example"}, {"Origin", "null"}, {"Sec-Fetch-Site", "same-site"}, {"Sec-Fetch-Site", "cross-site"}} {
+		if code, _ := s.logout(t, from[0], from[1]); code != http.StatusForbidden {
+			t.Errorf("from %q: %d, want 403", from, code)
+		}
+	}
+	s.want(t, "after the refused ones", http.StatusOK, "team-sales")
+	u, _ := url.Parse(s.url)
+	kept := s.browser.Jar.Cookies(u)
+	code, next := s.logout(t, "Origin", s.url)
+	if code != http.StatusOK || !strings.HasPrefix(next, s.URL+"/logout?") || !strings.Contains(next, url.QueryEscape(s.url+"/auth/logged-out")) {
+		t.Fatalf("%d, next %q", code, next)
+	}
+	if left := s.browser.Jar.Cookies(u); len(left) != 0 {
+		t.Errorf("cookies left: %v", left)
+	}
+	s.want(t, "after it", http.StatusUnauthorized)
+	s.browser.Jar.SetCookies(u, kept)
+	s.want(t, "with the cookie put back", http.StatusUnauthorized)
+}
+
+func TestALogoutWithoutAnEndpointShowsAPage(t *testing.T) {
+	s, _ := open(t, nil)
+	s.Set(func(b *oidctest.Behaviour) { b.NoEndSession = true })
+	s.enter(t)
+	code, next := s.logout(t, "Sec-Fetch-Site", "same-origin")
+	if code != http.StatusOK || next != "/auth/logged-out" {
+		t.Fatalf("%d, next %q", code, next)
+	}
+	if code, body := s.get(t, next); code != http.StatusOK || !strings.Contains(body, "You are logged out") {
+		t.Fatalf("%d %s", code, body)
+	}
+}
+
+func TestLoggingInAgainEndsTheEarlierSession(t *testing.T) {
+	s, _ := open(t, nil)
+	s.enter(t)
+	u, _ := url.Parse(s.url)
+	earlier := s.browser.Jar.Cookies(u)
+	s.enter(t)
+	s.want(t, "the new one", http.StatusOK, "team-sales")
+	s.browser.Jar.SetCookies(u, earlier)
+	s.want(t, "the earlier one", http.StatusUnauthorized)
+}

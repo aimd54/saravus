@@ -1,0 +1,229 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package session keeps who is logged in to web. The browser holds a
+// random session ID in a cookie; tokens and groups stay in memory, and a
+// session in use renews them at the provider before they expire.
+package session
+
+import (
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/aimd54/saravus/internal/config"
+	"github.com/aimd54/saravus/internal/oidc"
+	"github.com/aimd54/saravus/internal/view"
+)
+
+var (
+	// ErrNone reports a request without a session, or whose session ended.
+	ErrNone = errors.New("log in first")
+	// ErrUnconfirmed reports a session whose groups are too old to go by
+	// while the provider cannot be reached.
+	ErrUnconfirmed = errors.New("the identity provider cannot be reached")
+)
+
+const (
+	// early is how long before its access token expires a session renews.
+	early = 30 * time.Second
+	// grace is how long the last known groups hold once it has expired.
+	grace = 15 * time.Minute
+	// retry is how soon a provider that gave no answer is asked again.
+	retry = 10 * time.Second
+)
+
+// Person is who a session is for.
+type Person struct {
+	Name  string   `json:"name"`
+	Teams []string `json:"teams"`
+	Admin bool     `json:"admin"`
+}
+
+type session struct {
+	id string
+	// born is when the person logged in.
+	born time.Time
+
+	// mu is held for a whole refresh, so requests arriving together share
+	// one.
+	mu      sync.Mutex
+	ended   bool
+	who     oidc.Person
+	person  Person
+	refresh string
+	// renew is when to refresh, and expires when the access token does.
+	renew, expires time.Time
+	tried          time.Time
+}
+
+// Manager holds every session of this process.
+type Manager struct {
+	login  config.Login
+	client *oidc.Client
+	teams  func(groups []string) []string
+	log    *slog.Logger
+	now    func() time.Time
+	seal   cipher.AEAD
+	secure bool // publicURL is https
+
+	mu       sync.Mutex
+	sessions map[string]*session
+}
+
+// New prepares a manager with no session. teams gives a person's teams from
+// their groups.
+func New(l config.Login, teams func(groups []string) []string, log *slog.Logger, now func() time.Time) (*Manager, error) {
+	key := make([]byte, 32)
+	_, _ = rand.Read(key) // never fails
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	seal, err := cipher.NewGCMWithRandomNonce(block)
+	if err != nil {
+		return nil, err
+	}
+	return &Manager{login: l, client: oidc.NewClient(l, now), teams: teams, log: log, now: now, seal: seal,
+		secure: strings.HasPrefix(l.PublicURL, "https://"), sessions: map[string]*session{}}, nil
+}
+
+func secret() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b) // never fails
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+type boundKey struct{}
+
+// Bind puts the session r's cookie names, if any, in its context.
+func (m *Manager) Bind(r *http.Request) *http.Request {
+	if s := m.find(r); s != nil {
+		return r.WithContext(context.WithValue(r.Context(), boundKey{}, s))
+	}
+	return r
+}
+
+func (m *Manager) find(r *http.Request) *session {
+	c, err := r.Cookie(m.cookie())
+	if err != nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sessions[c.Value]
+}
+
+// Viewer is what the session in ctx may see at this moment. It refreshes
+// the session when that is due, and fails with ErrNone or ErrUnconfirmed.
+func (m *Manager) Viewer(ctx context.Context) (view.Viewer, error) {
+	p, err := m.Person(ctx)
+	if err != nil {
+		return view.Viewer{}, err
+	}
+	return view.Viewer{Teams: p.Teams, Admin: p.Admin}, nil
+}
+
+// Person is who the session in ctx is for, under Viewer's conditions.
+func (m *Manager) Person(ctx context.Context) (Person, error) {
+	s, ok := ctx.Value(boundKey{}).(*session)
+	if !ok {
+		return Person{}, ErrNone
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := m.confirm(ctx, s); err != nil {
+		return Person{}, err
+	}
+	return s.person, nil
+}
+
+// confirm refreshes s when that is due; s.mu is held.
+func (m *Manager) confirm(ctx context.Context, s *session) error {
+	now := m.now()
+	switch {
+	case s.ended:
+		return ErrNone
+	case !now.Before(s.born.Add(m.login.MaxAge)):
+		return m.end(s, "it reached its greatest age")
+	case now.Before(s.renew):
+		return nil
+	case s.refresh == "" && now.Before(s.expires):
+		return nil
+	case s.refresh == "":
+		return m.end(s, "its access token expired and the provider gave no refresh token")
+	}
+	if s.tried.IsZero() || !now.Before(s.tried.Add(retry)) {
+		// A request that goes away must not lose the new refresh token.
+		t, err := m.client.Refresh(context.WithoutCancel(ctx), s.refresh, s.who)
+		if t.Refresh != "" {
+			s.refresh = t.Refresh
+		}
+		now = m.now()
+		switch {
+		case err == nil:
+			m.take(s, t, now)
+			return nil
+		case !errors.Is(err, oidc.ErrUnreachable):
+			return m.end(s, err.Error())
+		}
+		s.tried = now
+		m.log.Warn("a session could not be refreshed", "subject", s.who.Subject, "err", err)
+	}
+	if now.Before(s.expires.Add(grace)) {
+		return nil
+	}
+	return ErrUnconfirmed
+}
+
+// take keeps what a login or a refresh gave; s.mu is held.
+func (m *Manager) take(s *session, t oidc.Tokens, now time.Time) {
+	s.tried = time.Time{}
+	s.expires = now.Add(t.Lifetime)
+	s.renew = s.expires.Add(-min(early, t.Lifetime/2))
+	if t.Person == nil {
+		return
+	}
+	nonce := s.who.Nonce
+	s.who = *t.Person
+	if s.who.Nonce == "" {
+		s.who.Nonce = nonce
+	}
+	s.person = Person{Name: s.who.Name, Teams: append([]string{}, m.teams(s.who.Groups)...),
+		Admin: slices.ContainsFunc(s.who.Groups, func(g string) bool { return slices.Contains(m.login.Admins, g) })}
+}
+
+// end ends s for every request and stream that holds it; s.mu is held.
+func (m *Manager) end(s *session, why string) error {
+	s.ended, s.refresh = true, ""
+	m.mu.Lock()
+	delete(m.sessions, s.id)
+	m.mu.Unlock()
+	m.log.Info("a session ended", "subject", s.who.Subject, "why", why)
+	return ErrNone
+}
+
+// start makes a session from a login's tokens and returns its ID.
+func (m *Manager) start(t oidc.Tokens) string {
+	now := m.now()
+	s := &session{id: secret(), born: now, refresh: t.Refresh}
+	m.take(s, t, now)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, old := range m.sessions {
+		if !now.Before(old.born.Add(m.login.MaxAge)) {
+			delete(m.sessions, id)
+		}
+	}
+	m.sessions[s.id] = s
+	return s.id
+}

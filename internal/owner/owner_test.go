@@ -5,6 +5,7 @@ package owner_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/aimd54/saravus/internal/config"
@@ -148,5 +149,19 @@ func TestIdentityPatternsMatchTheWholeValue(t *testing.T) {
 	}
 	if got := r.DatasetTeam(lineage.Ref{Namespace: "kafka://k.internal:9092", Name: "sales.orders"}); got != "team-sales" {
 		t.Errorf("dataset: %q", got)
+	}
+}
+
+func TestAPersonsTeamsAreThoseTheirGroupsName(t *testing.T) {
+	r, err := owner.Compile(config.Ownership{People: []config.Pattern{{Match: "/?team-([a-z]+)", Team: "team-$1"}, {Match: "/leads/([a-z]+)", Team: "team-$1"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := r.PersonTeams([]string{"/team-sales", "/staff", "/leads/sales", "/team-care", "/team-care/old"})
+	if !slices.Equal(got, []string{"team-care", "team-sales"}) {
+		t.Fatalf("teams %q", got)
+	}
+	if got := r.PersonTeams(nil); len(got) != 0 {
+		t.Fatalf("without groups: %q", got)
 	}
 }
