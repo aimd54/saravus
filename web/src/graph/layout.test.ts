@@ -23,6 +23,18 @@ describe('elkEngine', () => {
     expect(f.a2!.y).toBeLessThan(f.a3!.y);
   });
 
+  it('draws a box that both feeds a hop and is fed by it', async () => {
+    const f = await engine([node('a'), node('b'), node('box')],
+      [{ id: 'a>b', from: 'a', to: 'b' }, { id: 'b>box', from: 'b', to: 'box' }, { id: 'box>b', from: 'box', to: 'b' }, { id: 'box>a', from: 'box', to: 'a' }]);
+    const all = [f.a!, f.b!, f.box!];
+    for (const [i, p] of all.entries()) {
+      expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
+      for (const q of all.slice(i + 1)) {
+        expect(p.x + p.width <= q.x || q.x + q.width <= p.x || p.y + p.height <= q.y || q.y + q.height <= p.y).toBe(true);
+      }
+    }
+  });
+
   it('gives an unfolded card its size', async () => {
     const f = await engine([node('a', UNFOLDED)], []);
     expect(f.a).toMatchObject({ width: 420, height: 448 });
