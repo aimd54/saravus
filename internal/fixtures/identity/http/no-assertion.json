@@ -1,0 +1,13 @@
+{
+  "asked": {
+    "assertion": "nothing",
+    "audience": "metrics",
+    "client": "saravus",
+    "grant": "urn:ietf:params:oauth:grant-type:token-exchange",
+    "scope": "metrics",
+    "subjectToken": "alice's, issued to saravus"
+  },
+  "status": 401,
+  "error": "invalid_client",
+  "errorDescription": "Invalid client or Invalid client credentials"
+}

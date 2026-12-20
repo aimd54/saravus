@@ -1,0 +1,50 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Keycloak with no feature flag, importing realm.json, and the two
+# ServiceAccounts whose tokens the driver presents. run.sh fills in the
+# image. The hostname is fixed, so the issuer is the address the driver
+# uses.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: saravus}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: other}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: keycloak}
+spec:
+  selector:
+    matchLabels: {app: keycloak}
+  template:
+    metadata:
+      labels: {app: keycloak}
+    spec:
+      containers:
+        - name: keycloak
+          image: KEYCLOAK_IMAGE
+          args: [start-dev, --import-realm]
+          env:
+            - {name: KC_HOSTNAME, value: "http://127.0.0.1:18180"}
+            - {name: KC_HEALTH_ENABLED, value: "true"}
+          readinessProbe:
+            httpGet: {path: /health/ready, port: 9000}
+            periodSeconds: 5
+            failureThreshold: 120
+          volumeMounts:
+            - {name: realm, mountPath: /opt/keycloak/data/import, readOnly: true}
+      volumes:
+        - name: realm
+          configMap: {name: realm}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: keycloak}
+spec:
+  type: NodePort
+  selector: {app: keycloak}
+  ports:
+    - {port: 8080, targetPort: 8080, nodePort: 30080}

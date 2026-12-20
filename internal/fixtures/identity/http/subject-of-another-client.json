@@ -1,0 +1,13 @@
+{
+  "asked": {
+    "assertion": "saravus's, for the realm",
+    "audience": "metrics",
+    "client": "saravus",
+    "grant": "urn:ietf:params:oauth:grant-type:token-exchange",
+    "scope": "metrics",
+    "subjectToken": "alice's, issued to other"
+  },
+  "status": 403,
+  "error": "access_denied",
+  "errorDescription": "Client is not within the token audience"
+}

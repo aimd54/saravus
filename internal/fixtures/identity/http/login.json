@@ -1,0 +1,30 @@
+{
+  "asked": {
+    "assertion": "saravus's, for the realm",
+    "client": "saravus",
+    "grant": "authorization_code",
+    "scope": "openid"
+  },
+  "status": 200,
+  "returned": [
+    "access_token",
+    "id_token",
+    "refresh_token"
+  ],
+  "expiresIn": 300,
+  "claims": {
+    "azp": "saravus",
+    "exp": 1797762436,
+    "groups": [
+      "/team-sales"
+    ],
+    "iat": 1797762136,
+    "iss": "http://127.0.0.1:18180/realms/people",
+    "jti": "onrtac:d6179e60-2aca-efbe-5a1a-52a6648d07d7",
+    "preferred_username": "alice",
+    "scope": "openid basic groups",
+    "sid": "nEHooQ_fpXjpJyV6EvOSMxSR",
+    "sub": "fa2b5379-bd66-4158-bf51-6dd2e7bb5ee0",
+    "typ": "Bearer"
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "asked": {
+    "assertion": "saravus's, for the realm",
+    "audience": "metrics",
+    "client": "saravus",
+    "grant": "urn:ietf:params:oauth:grant-type:token-exchange",
+    "scope": "metrics",
+    "subjectToken": "alice's, issued to saravus"
+  },
+  "status": 200,
+  "returned": [
+    "access_token"
+  ],
+  "expiresIn": 300,
+  "claims": {
+    "aud": "metrics",
+    "azp": "saravus",
+    "exp": 1797762436,
+    "groups": [
+      "/team-sales"
+    ],
+    "iat": 1797762136,
+    "iss": "http://127.0.0.1:18180/realms/people",
+    "jti": "onrtte:7a561c3d-a4f0-237e-32fb-86fbfcf52600",
+    "preferred_username": "alice",
+    "scope": "metrics basic groups",
+    "sid": "nEHooQ_fpXjpJyV6EvOSMxSR",
+    "sub": "fa2b5379-bd66-4158-bf51-6dd2e7bb5ee0",
+    "typ": "Bearer",
+    "vm_access": {
+      "metrics_extra_filters": [
+        "{team=\"sales\"}"
+      ]
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "asked": {
+    "assertion": "saravus's, for the realm",
+    "audience": "reports",
+    "client": "saravus",
+    "grant": "urn:ietf:params:oauth:grant-type:token-exchange",
+    "subjectToken": "alice's, issued to saravus"
+  },
+  "status": 400,
+  "error": "invalid_request",
+  "errorDescription": "Requested audience not available: reports"
+}

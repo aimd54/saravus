@@ -40,6 +40,11 @@
   Polaris answer while a Flink job runs, and replaces
   `internal/fixtures/answers/`. Run it too after changing a pin in
   `hack/characterize/pins.env` or `hack/characterize/answers/pins.env`.
+- `make characterize-identity` records what Keycloak, in a kind cluster
+  of its own, answers when a client that authenticates with a
+  ServiceAccount token exchanges a person's token, and replaces
+  `internal/fixtures/identity/`. It needs Docker and mise. Run it after
+  changing a pin in `hack/characterize/identity/pins.env`.
 - `make build` builds the interface, then the binary into `bin/`.
 - `make e2e-web` runs the Playwright suite in its pinned container
   image, which is also what CI runs, so screenshots match.

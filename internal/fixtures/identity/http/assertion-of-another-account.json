@@ -1,0 +1,13 @@
+{
+  "asked": {
+    "assertion": "other's, for the realm",
+    "audience": "metrics",
+    "client": "saravus",
+    "grant": "urn:ietf:params:oauth:grant-type:token-exchange",
+    "scope": "metrics",
+    "subjectToken": "alice's, issued to saravus"
+  },
+  "status": 400,
+  "error": "invalid_client",
+  "errorDescription": "client_id parameter does not match authenticated client"
+}

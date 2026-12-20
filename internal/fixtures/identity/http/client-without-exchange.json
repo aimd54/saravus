@@ -1,0 +1,13 @@
+{
+  "asked": {
+    "assertion": "other's, for the realm",
+    "audience": "metrics",
+    "client": "other",
+    "grant": "urn:ietf:params:oauth:grant-type:token-exchange",
+    "scope": "metrics",
+    "subjectToken": "alice's, issued to other"
+  },
+  "status": 400,
+  "error": "invalid_request",
+  "errorDescription": "Standard token exchange is not enabled for the requested client"
+}

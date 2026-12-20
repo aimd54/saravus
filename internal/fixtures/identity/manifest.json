@@ -1,0 +1,27 @@
+{
+  "recorded": "2026-12-20",
+  "platform": "linux/x86_64, Docker 29.10.2",
+  "pins": {
+    "KEYCLOAK_IMAGE": "quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222",
+    "KIND_NODE_IMAGE": "kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5",
+    "KIND_VERSION": "0.33.0"
+  },
+  "files": {
+    "http/assertion-for-another-audience.json": "9b18f6497c845ce7be896324816a039332896a3ecc78d68bb91cdcc84413c068",
+    "http/assertion-of-another-account.json": "ff3a219667781cf01c13da1d55f2017c2c20dea3aa7bb12f64b2ed12f2fcda9e",
+    "http/audience-and-scope-not-allowed.json": "2191ba2de9452719b6fad972683db20f27948f964e01dd6042420c90f7973bc8",
+    "http/audience-not-allowed.json": "60154a0460b6c1b8fb5d2fe9e971ca30d18dc2ab7ff5e5b6479fb9b548e6c7de",
+    "http/audience-unknown.json": "9da94082fc9adef0a04e2948bac1ffe52908d0cdc6a0e84fe2a44ea72dd7eaa6",
+    "http/audience-without-scope.json": "50edb53d72696d3c4b364a90e5dd920ca5b6652925a06b9ae88c49d8102e5285",
+    "http/both-scopes-one-audience.json": "1af33d299e3f68bde91549acb5656b10fc0e915526b2ecfca120a21a5ea6c6e9",
+    "http/catalog.json": "955722ec1a4e544167717828f141bd8371bec853afac34f47e59a4c335b1bc84",
+    "http/client-without-exchange.json": "0dd2df5e1cbe2491824a2148a092342d296967831fd525cf23d59a651202a549",
+    "http/login-other-client.json": "71d2e673b55a666989492bf9a15197f1523a45fcdaf116e940e5fbd02b335047",
+    "http/login.json": "35700f8acf00f4f192705887cadf107707101ca3abfcdae435f83ebd8c474f70",
+    "http/metrics.json": "c6059a0a10686eff9059dfb637403fc88a8462b96bd4327fb4b195333f822671",
+    "http/no-assertion.json": "d80d249a1e0350a7cbecaece1366bef5b41c749f96ed60f05b9f293a7e7035c3",
+    "http/scope-without-audience.json": "3a31e4b02435e94a5e636f84605ebe2033ef75896aa276697ad2037b2bba68c3",
+    "http/subject-of-another-client.json": "21473455306e93a760eb97ffbce0eda97f3ab504df6da0477bb7fff9915d6c5c"
+  },
+  "openRuns": null
+}

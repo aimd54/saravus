@@ -1,0 +1,13 @@
+{
+  "asked": {
+    "assertion": "saravus's, for the realm",
+    "audience": "reports",
+    "client": "saravus",
+    "grant": "urn:ietf:params:oauth:grant-type:token-exchange",
+    "scope": "reports",
+    "subjectToken": "alice's, issued to saravus"
+  },
+  "status": 400,
+  "error": "invalid_scope",
+  "errorDescription": "Invalid scopes: reports"
+}

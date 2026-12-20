@@ -528,6 +528,10 @@ the last journey viewed in the tab.
 - **Recorded answers.** `internal/fixtures/answers` holds what
   VictoriaMetrics, vmalert and Polaris answered while a Flink job ran,
   recorded by `make characterize-answers`. A test ties it to its pins.
+- **The identity provider.** `internal/fixtures/identity` holds what
+  Keycloak answered to token exchanges, recorded by
+  `make characterize-identity`; its README lists the cases. Tests tie it
+  to its pins and check the claims and the refusals.
 - **Postgres.** `make test-postgres` starts Postgres in a container pinned
   by digest, runs the tests tagged `postgres` and removes it; Docker is
   needed. Beside the contract suite, these test the migrator (twice, under

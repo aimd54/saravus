@@ -1,0 +1,13 @@
+{
+  "asked": {
+    "assertion": "saravus's, for https://elsewhere.example",
+    "audience": "metrics",
+    "client": "saravus",
+    "grant": "urn:ietf:params:oauth:grant-type:token-exchange",
+    "scope": "metrics",
+    "subjectToken": "alice's, issued to saravus"
+  },
+  "status": 400,
+  "error": "invalid_client",
+  "errorDescription": "Invalid token audience"
+}
