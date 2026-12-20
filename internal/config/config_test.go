@@ -40,6 +40,53 @@ func TestTheExampleLoads(t *testing.T) {
 	if cat := c.Catalog; cat.URL == "" || cat.Warehouse == "" || cat.Timeout != 5*time.Second || len(cat.Tables) != 1 {
 		t.Fatalf("catalog %+v", c.Catalog)
 	}
+	if l := c.Login; l == nil || l.PublicURL != "https://saravus.internal" || l.AssertionFile == "" || len(l.Admins) != 1 || l.MaxAge != 12*time.Hour {
+		t.Fatalf("login %+v", l)
+	}
+}
+
+const loginYAML = "ownership: {people: [{match: team-a, team: a}]}\n" +
+	"login:\n  issuer: https://sso.internal/realms/platform\n  clientID: saravus\n  publicURL: https://saravus.internal/\n"
+
+func TestLoginFillsItsDefaults(t *testing.T) {
+	c, err := config.Parse([]byte(loginYAML + "  clientSecretFile: /secret\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := c.Login
+	if l.PublicURL != "https://saravus.internal" || !slices.Equal(l.Scopes, []string{"openid"}) || l.GroupsClaim != "groups" || l.MaxAge != 12*time.Hour {
+		t.Fatalf("login %+v", l)
+	}
+	if c, err := config.Parse(nil); err != nil || c.Login != nil {
+		t.Fatalf("without the section: %+v, %v", c.Login, err)
+	}
+}
+
+func TestLoginRefuses(t *testing.T) {
+	for name, tc := range map[string]struct{ in, want string }{
+		"no credential":        {loginYAML, "give one of assertionFile and clientSecretFile"},
+		"two credentials":      {loginYAML + "  assertionFile: /a\n  clientSecretFile: /b\n", "give one of assertionFile and clientSecretFile"},
+		"an empty section":     {"login:\n", "login: the section is empty"},
+		"a section of nothing": {"login: {}\n", "login.clientID is required"},
+		"issuer over http":     {"login: {issuer: 'http://sso.internal'}\n", `login.issuer "http://sso.internal" must use https`},
+		"publicURL over http":  {"login: {publicURL: 'http://saravus.internal'}\n", `login.publicURL "http://saravus.internal" must use https`},
+		"publicURL with path":  {"login: {publicURL: 'https://apps.internal/saravus'}\n", "give the scheme, host and port alone"},
+		"publicURL with user":  {"login: {publicURL: 'https://a:b@apps.internal'}\n", "give the scheme, host and port alone"},
+		"no openid scope":      {loginYAML + "  scopes: [profile]\n", "login.scopes: openid is required"},
+		"an empty admin group": {loginYAML + "  admins: ['']\n", "login.admins: a group is empty"},
+		"a negative maxAge":    {loginYAML + "  maxAge: -1h\n", "login.maxAge -1h0m0s: must be positive"},
+		"nobody has a team":    {"login: {clientID: saravus}\n", "login: ownership.people names no team"},
+		"a metrics token":      {loginYAML + "  assertionFile: /a\nmetrics: {url: 'https://m.internal', tokenFile: /t}\n", "metrics.tokenFile: one token for everyone"},
+		"a catalog token":      {loginYAML + "  assertionFile: /a\ncatalog: {url: 'https://c.internal', tokenFile: /t}\n", "catalog.tokenFile: one token for everyone"},
+	} {
+		if _, err := config.Parse([]byte(tc.in)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err %v, want %q", name, err, tc.want)
+		}
+	}
+	loopback := strings.NewReplacer("https://sso.internal", "http://127.0.0.1:8180", "https://saravus.internal/", "http://localhost:8080").Replace(loginYAML)
+	if _, err := config.Parse([]byte(loopback + "  clientSecretFile: /s\n")); err != nil {
+		t.Errorf("on loopback: %v", err)
+	}
 }
 
 func TestDefaults(t *testing.T) {

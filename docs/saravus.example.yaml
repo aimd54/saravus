@@ -1,7 +1,7 @@
 # Copyright The saravus Authors
 # SPDX-License-Identifier: Apache-2.0
 #
-# An example configuration for saravus intake. The database URL is not
+# An example configuration for saravus intake and web. The database URL is not
 # here: it is read from SARAVUS_DATABASE_URL.
 
 # Issuers whose tokens intake accepts, each for saravus's own audience.
@@ -93,8 +93,9 @@ health:
 # and those hops stay unknown.
 metrics:
   url: https://metrics.internal
-  # Read on every request; without it no token is sent.
-  tokenFile: /var/run/secrets/saravus/metrics-token
+  # Read on every request; without it no token is sent. Refused beside
+  # login: everyone would see what this one token may read.
+  # tokenFile: /var/run/secrets/saravus/metrics-token
   timeout: 5s
   # Placeholders go inside a quoted label value: {{job.name}} is the name
   # in lineage, {{job.metricName}} the same with every character outside
@@ -120,8 +121,9 @@ metrics:
 catalog:
   url: https://catalog.internal/api/catalog
   warehouse: lake
-  # Read on every request; without it no token is sent.
-  tokenFile: /var/run/secrets/saravus/catalog-token
+  # Read on every request; without it no token is sent. Refused beside
+  # login: everyone would see what this one token may read.
+  # tokenFile: /var/run/secrets/saravus/catalog-token
   timeout: 5s
   # The first map whose match covers a dataset's whole namespace/name,
   # after aliases, names its table, with $1 and so on taken from the
@@ -131,3 +133,27 @@ catalog:
     - match: iceberg://lakehouse/lake\.([^.]+)\.([^.]+)
       namespace: $1
       table: $2
+
+# Who may see what: web logs people in through an OpenID Connect provider
+# and shows each person their teams' hops. Without this section web has no
+# login and shows everything to whoever reaches it.
+login:
+  issuer: https://sso.internal/realms/platform
+  clientID: saravus
+  # Where people reach web. The provider must allow the redirect to
+  # publicURL/auth/callback and, after a logout, to
+  # publicURL/auth/logged-out.
+  publicURL: https://saravus.internal
+  # How web authenticates to the provider; one of the two, read on every
+  # request. An assertion is a token the provider trusts, such as a
+  # projected ServiceAccount token.
+  assertionFile: /var/run/secrets/saravus/idp-token
+  # clientSecretFile: /var/run/secrets/saravus/client-secret
+  scopes: [openid]
+  # The ID token's claim listing a person's groups; ownership.people gives
+  # them their teams.
+  groupsClaim: groups
+  # Groups, matched whole, whose members see every hop in full.
+  admins: [/platform-admins]
+  # How long a session lasts at most.
+  maxAge: 12h

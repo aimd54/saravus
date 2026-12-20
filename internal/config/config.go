@@ -37,6 +37,8 @@ type Config struct {
 	Health    Health    `yaml:"health"`
 	Metrics   Metrics   `yaml:"metrics"`
 	Catalog   Catalog   `yaml:"catalog"`
+	// Login is nil when web has no login.
+	Login *Login `yaml:"login"`
 }
 
 // Catalog is the Iceberg REST catalog tables are judged by, and which
@@ -227,6 +229,24 @@ type Rate struct {
 	Burst     int     `yaml:"burst"`
 }
 
+// Login is the OpenID Connect provider web logs people in through.
+type Login struct {
+	Issuer   string `yaml:"issuer"`
+	ClientID string `yaml:"clientID"`
+	// PublicURL is the origin people reach web at.
+	PublicURL string `yaml:"publicURL"`
+	// AssertionFile holds a token sent as the client's assertion, and
+	// ClientSecretFile a secret. One of them is set.
+	AssertionFile    string   `yaml:"assertionFile"`
+	ClientSecretFile string   `yaml:"clientSecretFile"`
+	Scopes           []string `yaml:"scopes"`
+	GroupsClaim      string   `yaml:"groupsClaim"`
+	// Admins are groups whose members see everything.
+	Admins []string `yaml:"admins"`
+	// MaxAge is how long a session lasts at most.
+	MaxAge time.Duration `yaml:"maxAge"`
+}
+
 const maxEventBytes = 16 << 20
 
 // Load reads and checks the file at path.
@@ -285,6 +305,28 @@ func Parse(b []byte) (Config, error) {
 	}
 	if c.Catalog.Timeout == 0 {
 		c.Catalog.Timeout = 5 * time.Second
+	}
+	if c.Login == nil {
+		// A login section left empty decodes as none, and web would show
+		// everything to everyone.
+		var sections map[string]any
+		if err := yaml.Unmarshal(b, &sections); err != nil {
+			return Config{}, err
+		}
+		if _, ok := sections["login"]; ok {
+			return Config{}, errors.New("login: the section is empty")
+		}
+		return c, c.validate()
+	}
+	c.Login.PublicURL = strings.TrimSuffix(c.Login.PublicURL, "/")
+	if len(c.Login.Scopes) == 0 {
+		c.Login.Scopes = []string{"openid"}
+	}
+	if c.Login.GroupsClaim == "" {
+		c.Login.GroupsClaim = "groups"
+	}
+	if c.Login.MaxAge == 0 {
+		c.Login.MaxAge = 12 * time.Hour
 	}
 	return c, c.validate()
 }
@@ -380,6 +422,7 @@ func (c Config) validate() error {
 	}
 	errs = append(errs, c.Metrics.validate()...)
 	errs = append(errs, c.Catalog.validate()...)
+	errs = append(errs, c.validateLogin()...)
 	// The patterns come from a map, so sort for a stable message.
 	slices.SortStableFunc(errs, func(a, b error) int { return cmp.Compare(a.Error(), b.Error()) })
 	return errors.Join(errs...)
@@ -456,6 +499,51 @@ func (c Catalog) validate() []error {
 	}
 	if c.Timeout < 0 {
 		add("catalog.timeout %v: must be positive", c.Timeout)
+	}
+	return errs
+}
+
+func (c Config) validateLogin() []error {
+	l := c.Login
+	if l == nil {
+		return nil
+	}
+	var errs []error
+	add := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
+	for _, f := range []struct{ name, value string }{{"issuer", l.Issuer}, {"publicURL", l.PublicURL}} {
+		u, err := url.Parse(f.value)
+		switch {
+		case err != nil || u.Host == "":
+			add("login.%s %q is not a URL", f.name, f.value)
+		case !Secure(u):
+			add("login.%s %q must use https", f.name, f.value)
+		case f.name == "publicURL" && f.value != u.Scheme+"://"+u.Host:
+			add("login.publicURL %q: give the scheme, host and port alone", f.value)
+		}
+	}
+	if l.ClientID == "" {
+		add("login.clientID is required")
+	}
+	if (l.AssertionFile == "") == (l.ClientSecretFile == "") {
+		add("login: give one of assertionFile and clientSecretFile")
+	}
+	if !slices.Contains(l.Scopes, "openid") {
+		add("login.scopes: openid is required")
+	}
+	if slices.Contains(l.Admins, "") {
+		add("login.admins: a group is empty")
+	}
+	if l.MaxAge < 0 {
+		add("login.maxAge %v: must be positive", l.MaxAge)
+	}
+	if len(c.Ownership.People) == 0 {
+		add("login: ownership.people names no team for the people who log in")
+	}
+	if c.Metrics.TokenFile != "" {
+		add("metrics.tokenFile: one token for everyone cannot be used beside login")
+	}
+	if c.Catalog.TokenFile != "" {
+		add("catalog.tokenFile: one token for everyone cannot be used beside login")
 	}
 	return errs
 }
