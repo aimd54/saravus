@@ -174,6 +174,10 @@ func (r Rules) Table(jobs []Job, now time.Time) Verdict {
 	return r.table(jobs, w, nil, now)
 }
 
+// noWriter starts the reason of a table without a known writer whose
+// snapshots give no cadence.
+const noWriter = "no job has been seen writing it: "
+
 // write is a table's last write: when, by whom, and how many rows it
 // added when that is known.
 type write struct {
@@ -225,7 +229,7 @@ func (r Rules) table(jobs []Job, w write, log []time.Time, now time.Time) Verdic
 		if stream >= 0 {
 			name = jobs[stream].Name
 		} else {
-			missing = "no job has been seen writing it: " + noCadence(len(log))
+			missing = noWriter + noCadence(len(log))
 		}
 		expect(name, due, ok, c.Tolerance)
 	}

@@ -53,6 +53,26 @@ func (r Rules) Snapshot(s Snapshots, writers []Job, now time.Time) Verdict {
 	return r.table(writers, write{at: s.Last, by: writer(s, writers), added: s.Added}, s.Log, now)
 }
 
+// Neighbour judges another team's table by the catalog alone: its current
+// snapshot, and the times of those it keeps. own are the viewer's jobs
+// writing it, which only name the writer. Without the catalog's answer the
+// table is unknown, whatever the runs say.
+func (r Rules) Neighbour(s Snapshots, own []Job, now time.Time) Verdict {
+	switch {
+	case !s.Asked:
+		return unknown("", "Unknown", "another team's table is judged by the catalog alone, and it was not read")
+	case s.Err != nil:
+		return unknown("", "Unknown", "another team's table is judged by the catalog alone; catalog unavailable: "+s.Err.Error())
+	case !s.Found:
+		return unknown("", "Unknown", "another team's table is judged by the catalog alone, which has no such table")
+	case s.Last == nil:
+		return unknown("no write", "Unknown", "the catalog holds no snapshot of it")
+	}
+	v := r.table(nil, write{at: s.Last, by: writer(s, own), added: s.Added}, s.Log, now)
+	v.Reason = strings.TrimPrefix(v.Reason, noWriter)
+	return v
+}
+
 // writer names the job whose run has the snapshot's engine ID, or else the
 // engine.
 func writer(s Snapshots, jobs []Job) string {

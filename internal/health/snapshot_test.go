@@ -163,3 +163,40 @@ func TestSnapshotWithNoKnownWriter(t *testing.T) {
 		})
 	}
 }
+
+// Another team's table is judged by the catalog alone: the viewer's own
+// runs never give it a state, and only name the writer.
+func TestNeighbour(t *testing.T) {
+	r := health.Defaults()
+	nightly := every(at(11, 1, 2, 0), day, 9)
+	last := nightly[len(nightly)-1]
+	own := r.NewJob("mine", store.Batch, []store.JobRun{ran(last, minute, func(run *store.JobRun) { run.EngineID = "abc" })})
+	found := health.Snapshots{Asked: true, Found: true, Last: &last, Added: ptr(int64(3)), Engine: "spark", Log: nightly}
+	with := func(change func(*health.Snapshots)) health.Snapshots { s := found; change(&s); return s }
+	for _, tc := range []struct {
+		name                   string
+		s                      health.Snapshots
+		now                    time.Time
+		state                  journey.State
+		figure, status, reason string
+	}{
+		{"not asked", health.Snapshots{}, last, journey.StateUnknown, "", "Unknown", "another team's table is judged by the catalog alone, and it was not read"},
+		{"refused", health.Snapshots{Asked: true, Err: errors.New("the catalog refused the request (403)")}, last, journey.StateUnknown, "", "Unknown",
+			"another team's table is judged by the catalog alone; catalog unavailable: the catalog refused the request (403)"},
+		{"no such table", health.Snapshots{Asked: true}, last, journey.StateUnknown, "", "Unknown", "another team's table is judged by the catalog alone, which has no such table"},
+		{"never written", with(func(s *health.Snapshots) { s.Last, s.Log = nil, nil }), last, journey.StateUnknown, "no write", "Unknown", "the catalog holds no snapshot of it"},
+		{"on time", found, last.Add(12 * time.Hour), journey.StateOK, "written", "Written at 9 Nov 02:00 UTC by spark, 3 rows added", ""},
+		{"written by the viewer's job", with(func(s *health.Snapshots) { s.EngineID = "ABC" }), last.Add(12 * time.Hour), journey.StateOK, "written",
+			"Written at 9 Nov 02:00 UTC by mine, 3 rows added", ""},
+		{"overdue", found, last.Add(day + 11*minute), journey.StateLate, "due 02:00", "Late: expected by 10 Nov 02:00 UTC", "Written at 9 Nov 02:00 UTC by spark, 3 rows added"},
+		{"too few snapshots", with(func(s *health.Snapshots) { s.Log = nightly[6:] }), last, journey.StateUnknown, "",
+			"Written at 9 Nov 02:00 UTC by spark, 3 rows added", "3 snapshots kept, and a cadence takes 5"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := r.Neighbour(tc.s, []health.Job{own}, tc.now)
+			if v.State != tc.state || v.Figure.Text != tc.figure || v.Status != tc.status || v.Reason != tc.reason {
+				t.Fatalf("got %+v", v)
+			}
+		})
+	}
+}
