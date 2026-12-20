@@ -1,0 +1,11 @@
+{
+  "asked": {
+    "after": "an administrator logged alice out",
+    "assertion": "saravus's, for the realm",
+    "client": "saravus",
+    "grant": "refresh_token"
+  },
+  "status": 400,
+  "error": "invalid_grant",
+  "errorDescription": "Session not active"
+}

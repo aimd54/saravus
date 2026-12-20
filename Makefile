@@ -84,7 +84,7 @@ characterize-answers: ## Record what a metrics API and a catalog answer (Docker;
 	hack/characterize/answers/run.sh
 
 .PHONY: characterize-identity
-characterize-identity: ## Record how Keycloak answers token exchanges (Docker, mise; a few minutes)
+characterize-identity: ## Record how Keycloak answers logins, exchanges and refreshes (Docker, mise; a few minutes)
 	hack/characterize/identity/run.sh
 
 .PHONY: check

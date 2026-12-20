@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Command identity logs a person in to Keycloak as a client that
-// authenticates with a Kubernetes ServiceAccount token, then puts each
-// token exchange once and records the answers. It writes one file per
+// authenticates with a Kubernetes ServiceAccount token, puts each token
+// exchange once, then refreshes the session as the person changes group
+// and is logged out, and records the answers. It writes one file per
 // case: what was asked, the status, and either the error or the claims of
-// the token granted. No token is written. run.sh calls it.
+// the tokens granted. No token is written. run.sh calls it.
 package main
 
 import (
@@ -45,6 +46,12 @@ type record struct {
 	Returned  []string       `json:"returned,omitempty"`
 	ExpiresIn int            `json:"expiresIn,omitempty"`
 	Claims    map[string]any `json:"claims,omitempty"`
+	IDClaims  map[string]any `json:"idClaims,omitempty"`
+}
+
+// tokens is what the token endpoint granted.
+type tokens struct {
+	access, refresh string
 }
 
 type driver struct {
@@ -76,14 +83,23 @@ func (d driver) run() error {
 		return err
 	}
 
-	person, err := d.login("login", "saravus", saravus)
+	browser, err := newBrowser()
 	if err != nil {
 		return err
 	}
-	personOfOther, err := d.login("login-other-client", "other", other)
+	session, err := d.login("login", browser, "saravus", saravus)
 	if err != nil {
 		return err
 	}
+	otherBrowser, err := newBrowser()
+	if err != nil {
+		return err
+	}
+	otherSession, err := d.login("login-other-client", otherBrowser, "other", other)
+	if err != nil {
+		return err
+	}
+	person, personOfOther := session.access, otherSession.access
 
 	type exchange struct {
 		name, client, assertion, presents, subject, of, audience, scope string
@@ -125,7 +141,53 @@ func (d driver) run() error {
 			return err
 		}
 	}
-	return nil
+	return d.sessions(browser, session, saravus)
+}
+
+// sessions records what becomes of alice's session: the same browser
+// logging in again, a refresh before and after they change group, and a
+// refresh and an exchange once an administrator has logged them out.
+func (d driver) sessions(browser *http.Client, s tokens, assertion string) error {
+	if _, err := d.login("login-again", browser, "saravus", assertion); err != nil {
+		return err
+	}
+	refresh := func(name, after string) error {
+		asked := map[string]string{"client": "saravus", "assertion": "saravus's, for the realm", "after": after}
+		got, err := d.token(name, asked, "saravus", assertion, url.Values{
+			"grant_type": {"refresh_token"}, "refresh_token": {s.refresh},
+		})
+		if got.refresh != "" {
+			s = got
+		}
+		return err
+	}
+	if err := refresh("refresh", "the login"); err != nil {
+		return err
+	}
+	a, err := d.admin()
+	if err != nil {
+		return err
+	}
+	if err := a.move("alice", "team-sales", "team-ops"); err != nil {
+		return err
+	}
+	if err := refresh("refresh-after-group-change", "alice moved from team-sales to team-ops"); err != nil {
+		return err
+	}
+	if err := a.logout("alice"); err != nil {
+		return err
+	}
+	if err := refresh("refresh-after-logout", "an administrator logged alice out"); err != nil {
+		return err
+	}
+	_, err = d.token("exchange-after-logout", map[string]string{
+		"client": "saravus", "assertion": "saravus's, for the realm", "subjectToken": "alice's, issued to saravus",
+		"audience": "metrics", "scope": "metrics", "after": "an administrator logged alice out",
+	}, "saravus", assertion, url.Values{
+		"grant_type": {exchangeGrant}, "subject_token": {s.access}, "subject_token_type": {accessToken},
+		"audience": {"metrics"}, "scope": {"metrics"},
+	})
+	return err
 }
 
 // serviceAccountToken asks the API server for a token of account, valid
@@ -142,58 +204,62 @@ func (d driver) serviceAccountToken(account, audience string) (string, error) {
 
 var formAction = regexp.MustCompile(`<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"`)
 
-// login takes alice through the authorization code flow and returns their
-// access token.
-func (d driver) login(name, client, assertion string) (string, error) {
+func newBrowser() (*http.Client, error) {
 	jar, err := cookiejar.New(nil)
-	if err != nil {
-		return "", err
-	}
-	browser := &http.Client{
+	return &http.Client{
 		Jar: jar, Timeout: 30 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
+	}, err
+}
+
+// login takes alice through the authorization code flow in browser and
+// returns their tokens. The record says whether a login page was shown.
+func (d driver) login(name string, browser *http.Client, client, assertion string) (tokens, error) {
 	res, err := browser.Get(d.issuer + "/protocol/openid-connect/auth?" + url.Values{
-		"client_id": {client}, "redirect_uri": {redirect}, "response_type": {"code"}, "scope": {"openid"}, "state": {"s"},
+		"client_id": {client}, "redirect_uri": {redirect}, "response_type": {"code"}, "scope": {"openid"}, "state": {"s"}, "nonce": {"n-" + name},
 	}.Encode())
 	if err != nil {
-		return "", err
+		return tokens{}, err
 	}
 	page, err := io.ReadAll(res.Body)
 	_ = res.Body.Close()
 	if err != nil {
-		return "", err
+		return tokens{}, err
 	}
-	action := formAction.FindSubmatch(page)
-	if action == nil {
-		return "", fmt.Errorf("%s: no login form, status %d", name, res.StatusCode)
+	shown := "none"
+	if res.StatusCode == http.StatusOK {
+		shown = "login form"
+		action := formAction.FindSubmatch(page)
+		if action == nil {
+			return tokens{}, fmt.Errorf("%s: no login form", name)
+		}
+		res, err = browser.PostForm(html.UnescapeString(string(action[1])), url.Values{"username": {"alice"}, "password": {"s3cr3t"}})
+		if err != nil {
+			return tokens{}, err
+		}
+		_ = res.Body.Close()
 	}
-	res, err = browser.PostForm(html.UnescapeString(string(action[1])), url.Values{"username": {"alice"}, "password": {"s3cr3t"}})
-	if err != nil {
-		return "", err
-	}
-	_ = res.Body.Close()
 	back, err := res.Location()
 	if err != nil {
-		return "", fmt.Errorf("%s: no redirect after the password, status %d", name, res.StatusCode)
+		return tokens{}, fmt.Errorf("%s: no redirect to the client, status %d", name, res.StatusCode)
 	}
 	code := back.Query().Get("code")
 	if code == "" {
-		return "", fmt.Errorf("%s: no code in the redirect", name)
+		return tokens{}, fmt.Errorf("%s: no code in the redirect", name)
 	}
-	asked := map[string]string{"client": client, "assertion": client + "'s, for the realm", "scope": "openid"}
-	token, err := d.token(name, asked, client, assertion, url.Values{
+	asked := map[string]string{"client": client, "assertion": client + "'s, for the realm", "scope": "openid", "page": shown}
+	got, err := d.token(name, asked, client, assertion, url.Values{
 		"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {redirect},
 	})
-	if err == nil && token == "" {
+	if err == nil && got.access == "" {
 		err = fmt.Errorf("%s: no token for the code", name)
 	}
-	return token, err
+	return got, err
 }
 
 // token posts form to the token endpoint, records the answer as name and
-// returns the access token, empty when refused.
-func (d driver) token(name string, asked map[string]string, client, assertion string, form url.Values) (string, error) {
+// returns the tokens granted, empty when refused.
+func (d driver) token(name string, asked map[string]string, client, assertion string, form url.Values) (tokens, error) {
 	asked["grant"] = form.Get("grant_type")
 	form.Set("client_id", client)
 	if assertion != "" {
@@ -202,12 +268,12 @@ func (d driver) token(name string, asked map[string]string, client, assertion st
 	}
 	res, err := (&http.Client{Timeout: 30 * time.Second}).PostForm(d.issuer+"/protocol/openid-connect/token", form)
 	if err != nil {
-		return "", err
+		return tokens{}, err
 	}
 	defer func() { _ = res.Body.Close() }()
 	var answer map[string]any
 	if err := json.NewDecoder(res.Body).Decode(&answer); err != nil {
-		return "", fmt.Errorf("%s: status %d: %w", name, res.StatusCode, err)
+		return tokens{}, fmt.Errorf("%s: status %d: %w", name, res.StatusCode, err)
 	}
 	r := record{Asked: asked, Status: res.StatusCode}
 	r.Error, _ = answer["error"].(string)
@@ -215,7 +281,12 @@ func (d driver) token(name string, asked map[string]string, client, assertion st
 	token, _ := answer["access_token"].(string)
 	if token != "" {
 		if r.Claims, err = claims(token); err != nil {
-			return "", fmt.Errorf("%s: %w", name, err)
+			return tokens{}, fmt.Errorf("%s: %w", name, err)
+		}
+		if id, _ := answer["id_token"].(string); id != "" {
+			if r.IDClaims, err = claims(id); err != nil {
+				return tokens{}, fmt.Errorf("%s: the ID token: %w", name, err)
+			}
 		}
 		if seconds, ok := answer["expires_in"].(float64); ok {
 			r.ExpiresIn = int(seconds)
@@ -228,17 +299,18 @@ func (d driver) token(name string, asked map[string]string, client, assertion st
 	}
 	b, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
-		return "", err
+		return tokens{}, err
 	}
 	log.Printf("%-32s %d %s %s", name, r.Status, r.Error, r.Detail)
-	return token, os.WriteFile(filepath.Join(d.out, name+".json"), append(b, '\n'), 0o600)
+	refresh, _ := answer["refresh_token"].(string)
+	return tokens{token, refresh}, os.WriteFile(filepath.Join(d.out, name+".json"), append(b, '\n'), 0o600)
 }
 
 // claims decodes a token's payload without checking its signature.
 func claims(token string) (map[string]any, error) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
-		return nil, errors.New("the access token is not a JWT")
+		return nil, errors.New("not a JWT")
 	}
 	b, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {

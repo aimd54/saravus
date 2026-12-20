@@ -140,6 +140,14 @@
           "{team=\"sales\"}"
         ]
       }
+    },
+    {
+      "name": "team-ops",
+      "attributes": {
+        "vm_metrics_filter": [
+          "{team=\"ops\"}"
+        ]
+      }
     }
   ],
   "users": [

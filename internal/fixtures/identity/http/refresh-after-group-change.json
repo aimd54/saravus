@@ -1,0 +1,46 @@
+{
+  "asked": {
+    "after": "alice moved from team-sales to team-ops",
+    "assertion": "saravus's, for the realm",
+    "client": "saravus",
+    "grant": "refresh_token"
+  },
+  "status": 200,
+  "returned": [
+    "access_token",
+    "id_token",
+    "refresh_token"
+  ],
+  "expiresIn": 300,
+  "claims": {
+    "azp": "saravus",
+    "exp": 1797768876,
+    "groups": [
+      "/team-ops"
+    ],
+    "iat": 1797768576,
+    "iss": "http://127.0.0.1:18180/realms/people",
+    "jti": "onrtrt:ec088aad-828d-c1d6-3754-a3d80260bfc5",
+    "preferred_username": "alice",
+    "scope": "openid basic groups",
+    "sid": "VSWOmhBfD2nPKZDtXCeW-fc6",
+    "sub": "787924da-6d59-48fa-8b7a-2dfa9a57a825",
+    "typ": "Bearer"
+  },
+  "idClaims": {
+    "at_hash": "oKx9KFBDSABLknAFe9qENA",
+    "aud": "saravus",
+    "azp": "saravus",
+    "exp": 1797768876,
+    "groups": [
+      "/team-ops"
+    ],
+    "iat": 1797768576,
+    "iss": "http://127.0.0.1:18180/realms/people",
+    "jti": "02b84a5d-6bfb-79b7-9035-6e9d806cb9f6",
+    "preferred_username": "alice",
+    "sid": "VSWOmhBfD2nPKZDtXCeW-fc6",
+    "sub": "787924da-6d59-48fa-8b7a-2dfa9a57a825",
+    "typ": "ID"
+  }
+}

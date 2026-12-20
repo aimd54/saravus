@@ -11,21 +11,21 @@
   "returned": [
     "access_token"
   ],
-  "expiresIn": 299,
+  "expiresIn": 300,
   "claims": {
     "aud": "metrics",
     "azp": "saravus",
-    "exp": 1797762436,
+    "exp": 1797768875,
     "groups": [
       "/team-sales"
     ],
-    "iat": 1797762137,
+    "iat": 1797768575,
     "iss": "http://127.0.0.1:18180/realms/people",
-    "jti": "onrtte:f91b4684-f2e6-8bf9-3b45-d6383c73f100",
+    "jti": "onrtte:12dfea4d-28b1-cb92-41bc-d609ebaa3c34",
     "preferred_username": "alice",
-    "scope": "catalog metrics basic groups",
-    "sid": "nEHooQ_fpXjpJyV6EvOSMxSR",
-    "sub": "fa2b5379-bd66-4158-bf51-6dd2e7bb5ee0",
+    "scope": "basic catalog metrics groups",
+    "sid": "VSWOmhBfD2nPKZDtXCeW-fc6",
+    "sub": "787924da-6d59-48fa-8b7a-2dfa9a57a825",
     "typ": "Bearer",
     "vm_access": {
       "metrics_extra_filters": [

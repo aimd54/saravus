@@ -35,6 +35,8 @@ type answer struct {
 	Detail   string `json:"errorDescription"`
 	Returned []string
 	Claims   map[string]any
+	IDClaims map[string]any
+	Asked    map[string]string
 }
 
 func read(t *testing.T, name string) answer {
@@ -91,9 +93,45 @@ func TestWhatKeycloakRefuses(t *testing.T) {
 		"no-assertion":                   {Status: 401, Error: "invalid_client", Detail: "Invalid client or Invalid client credentials"},
 		"client-without-exchange":        {Status: 400, Error: "invalid_request", Detail: "Standard token exchange is not enabled for the requested client"},
 		"subject-of-another-client":      {Status: 403, Error: "access_denied", Detail: "Client is not within the token audience"},
+		"refresh-after-logout":           {Status: 400, Error: "invalid_grant", Detail: "Session not active"},
+		"exchange-after-logout":          {Status: 400, Error: "invalid_request", Detail: "Invalid token"},
 	} {
-		if got := read(t, name); !reflect.DeepEqual(got, want) {
+		got := read(t, name)
+		got.Asked = nil
+		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: %+v, want %+v", name, got, want)
+		}
+	}
+}
+
+func TestASecondLoginShowsNoPage(t *testing.T) {
+	first, again := read(t, "login"), read(t, "login-again")
+	if first.Asked["page"] != "login form" || again.Asked["page"] != "none" {
+		t.Errorf("pages shown: %q, then %q", first.Asked["page"], again.Asked["page"])
+	}
+	if sid := first.IDClaims["sid"]; sid == nil || again.IDClaims["sid"] != sid {
+		t.Errorf("sessions %v, then %v", sid, again.IDClaims["sid"])
+	}
+	for name, a := range map[string]answer{"login": first, "login-again": again} {
+		if a.IDClaims["nonce"] != "n-"+name {
+			t.Errorf("%s: nonce %v", name, a.IDClaims["nonce"])
+		}
+	}
+}
+
+func TestARefreshCarriesTheGroupsOfTheMoment(t *testing.T) {
+	for name, group := range map[string]string{"refresh": "/team-sales", "refresh-after-group-change": "/team-ops"} {
+		a := read(t, name)
+		if a.Status != 200 || !reflect.DeepEqual(a.Returned, []string{"access_token", "id_token", "refresh_token"}) {
+			t.Errorf("%s: status %d, returned %v", name, a.Status, a.Returned)
+		}
+		for token, claims := range map[string]map[string]any{"access": a.Claims, "ID": a.IDClaims} {
+			if !reflect.DeepEqual(claims["groups"], []any{group}) {
+				t.Errorf("%s: the %s token's groups are %v, want %s", name, token, claims["groups"], group)
+			}
+		}
+		if _, ok := a.IDClaims["nonce"]; ok {
+			t.Errorf("%s: the ID token has a nonce", name)
 		}
 	}
 }

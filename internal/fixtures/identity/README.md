@@ -1,12 +1,13 @@
-# Recorded token exchanges
+# Recorded logins, exchanges and refreshes
 
 What Keycloak 26.8.3, with no feature flag, answered to a client that
-authenticates with a Kubernetes ServiceAccount token and exchanges a
-person's token for one per audience. `make characterize-identity` makes
+authenticates with a Kubernetes ServiceAccount token, exchanges a
+person's token for one per audience and refreshes their session. `make characterize-identity` makes
 them; edit nothing here by hand.
 
 - `http/`: one request per file, with what was asked, the status, and the
-  error or the claims of the token granted. Tokens are not kept.
+  error or the claims of the tokens granted, the ID token's under
+  `idClaims`. Tokens are not kept.
 - `manifest.json`: the pins they were made with and each file's SHA-256.
 
 ## The setup
@@ -17,10 +18,12 @@ identity provider names the cluster's ServiceAccount issuer. The client
 one ServiceAccount, and `standard.token.exchange.enabled` is on. Two
 optional client scopes, `metrics` and `catalog`, each add the audience of
 the same name; `metrics` adds `vm_access`, read from an attribute of the
-person's group. A third audience, `reports`, exists, and its scope is not
+person's groups. A third audience, `reports`, exists, and its scope is not
 given to the client. Alice, in `team-sales`, logs in through the
 authorization code flow. The ServiceAccount tokens come from the API
-server's TokenRequest, valid for one hour.
+server's TokenRequest, valid for one hour. The last five cases run in
+the order listed, after the exchanges; Keycloak's admin API moves Alice
+to `team-ops` and then logs them out.
 
 ## The answers
 
@@ -41,6 +44,11 @@ server's TokenRequest, valid for one hour.
 | `no-assertion` | `metrics`, with no client assertion | 401 `invalid_client` |
 | `client-without-exchange` | `metrics`, as `other`, whose exchange switch is off | 400 `invalid_request` |
 | `subject-of-another-client` | `metrics`, with Alice's token issued to `other` | 403 `access_denied` |
+| `login-again` | A second login from the same browser | 200, with no page shown: the redirect carries a code at once |
+| `refresh` | Alice's refresh token | 200, with a new access, ID and refresh token; the ID token has no `nonce` |
+| `refresh-after-group-change` | The same, once Alice has moved to `team-ops` | 200: both tokens name `/team-ops` alone |
+| `refresh-after-logout` | The same, once an administrator has logged Alice out | 400 `invalid_grant`: session not active |
+| `exchange-after-logout` | `metrics`, with Alice's unexpired access token, after the same logout | 400 `invalid_request`: invalid token |
 
 A request must name the scope that carries the audience: the audience
 alone is refused with the same answer as one the client may not have.

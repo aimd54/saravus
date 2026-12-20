@@ -3,6 +3,7 @@
     "assertion": "other's, for the realm",
     "client": "other",
     "grant": "authorization_code",
+    "page": "login form",
     "scope": "openid"
   },
   "status": 200,
@@ -14,17 +15,34 @@
   "expiresIn": 300,
   "claims": {
     "azp": "other",
-    "exp": 1797762436,
+    "exp": 1797768875,
     "groups": [
       "/team-sales"
     ],
-    "iat": 1797762136,
+    "iat": 1797768575,
     "iss": "http://127.0.0.1:18180/realms/people",
-    "jti": "onrtac:891e367a-a587-221f-dd37-cb5105b79bf1",
+    "jti": "onrtac:14e23de2-6d3f-78d4-48b9-233d8789615a",
     "preferred_username": "alice",
     "scope": "openid basic groups",
-    "sid": "cyTfaY87LuDOewYQd8TiaUpU",
-    "sub": "fa2b5379-bd66-4158-bf51-6dd2e7bb5ee0",
+    "sid": "foIc8IuwdJHM5gTu3coTsgD1",
+    "sub": "787924da-6d59-48fa-8b7a-2dfa9a57a825",
     "typ": "Bearer"
+  },
+  "idClaims": {
+    "at_hash": "2cW2B_iYw-DjQD38-9cpxA",
+    "aud": "other",
+    "azp": "other",
+    "exp": 1797768875,
+    "groups": [
+      "/team-sales"
+    ],
+    "iat": 1797768575,
+    "iss": "http://127.0.0.1:18180/realms/people",
+    "jti": "208d5698-6ac9-72f8-d117-064ea3370496",
+    "nonce": "n-login-other-client",
+    "preferred_username": "alice",
+    "sid": "foIc8IuwdJHM5gTu3coTsgD1",
+    "sub": "787924da-6d59-48fa-8b7a-2dfa9a57a825",
+    "typ": "ID"
   }
 }
