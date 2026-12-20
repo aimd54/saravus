@@ -236,26 +236,40 @@ func TestAStoreThatLosesTheRunsIsUnavailable(t *testing.T) {
 	}
 }
 
-func TestSubscribeTicksOnChangesAndOnTheRefresh(t *testing.T) {
+func TestSubscribeTellsEventsFromRefreshes(t *testing.T) {
 	st := memory.New()
 	s := storesrc.New(st, health.Defaults(), time.Hour, time.Now)
-	ch, stop := s.Subscribe()
+	refreshes, events, stop := s.Subscribe()
 	defer stop()
 	if _, err := st.Record(ctx, storetest.Sales()[0]); err != nil {
 		t.Fatal(err)
 	}
 	select {
-	case <-ch:
+	case <-events:
+	case <-refreshes:
+		t.Fatal("a recorded event was told as a refresh")
 	case <-time.After(5 * time.Second):
-		t.Fatal("no tick after a recorded event")
+		t.Fatal("not told of a recorded event")
 	}
-	quick := storesrc.New(memory.New(), health.Defaults(), 50*time.Millisecond, time.Now)
-	qch, qstop := quick.Subscribe()
+	// An event nobody has taken yet must not hide the refresh.
+	st = memory.New()
+	quick := storesrc.New(st, health.Defaults(), 50*time.Millisecond, time.Now)
+	refreshes, events, qstop := quick.Subscribe()
 	defer qstop()
+	if _, err := st.Record(ctx, storetest.Sales()[0]); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		select {
+		case <-refreshes:
+		case <-time.After(5 * time.Second):
+			t.Fatal("not told of the refresh")
+		}
+	}
 	select {
-	case <-qch:
+	case <-events:
 	case <-time.After(5 * time.Second):
-		t.Fatal("no tick on the refresh")
+		t.Fatal("the recorded event was lost to the refreshes")
 	}
 }
 

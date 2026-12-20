@@ -284,10 +284,15 @@ late it is drawn.
 
 ### Server-Sent Events
 
-`/live` sends a `journey` event on connect and one per refresh, each
-carrying the whole document. When a refresh fails, it sends a `failed`
-event with the message and the status a plain request would have got,
-then closes; the client closes its `EventSource` and asks with a plain
+`/live` sends a `journey` event on connect, one per refresh, and one after
+a recorded event that changes what the recorded events say in that
+journey. Each carries the whole document. A recorded event that changes
+nothing the viewer sees sends nothing, so the timing of a stream does not
+show when other teams are active. Figures read live and the passing of
+time are not compared: they reach the viewer at the next refresh, or with
+the next change. When building a journey fails, the stream sends a
+`failed` event with the message and the status a plain request would have
+got, then closes; the client closes its `EventSource` and asks with a plain
 request. A dropped stream is the `EventSource`'s to reconnect. When the
 browser gives up because the connect was refused, the client falls back
 to a plain request at once, then after 3 seconds, doubling up to 30
@@ -313,13 +318,15 @@ A change to the document fails on one side of the wire until both agree.
 ### Source
 
 The server reads journeys through the `Source` interface in
-`internal/server`: `Journey`, `Summaries`, `History` and `Subscribe`, the
-last of which tells a stream when to refresh. `internal/demo` implements
-it for `demo` and `internal/storesrc` for `web`. The server validates
-what a source returns before answering, so an invalid journey answers 500
-and is logged. The first three take the viewer, whom the server asks for
-at every request and at every refresh of a stream; without one it asks as
-someone who sees nothing. `web` has no login, so its viewer sees every
+`internal/server`: `Journey`, `Follow`, `Summaries`, `History` and
+`Subscribe`. `Subscribe` tells a stream of refreshes and of recorded
+events on separate channels, and `Follow` returns a journey with a
+function that says whether the recorded events still draw it the same.
+`internal/demo` implements it for `demo` and `internal/storesrc` for
+`web`. The server validates what a source returns before answering, so an
+invalid journey answers 500 and is logged. All but `Subscribe` take the
+viewer, whom the server asks for at every request, refresh and recorded
+event; without one it asks as someone who sees nothing. `web` has no login, so its viewer sees every
 hop.
 
 `storesrc` draws the recorded jobs, datasets and edges, with the state
@@ -681,7 +688,8 @@ than a limit. The largest journey timed so far has 26 hops.
 
 Drawing a journey reads the runs of every recorded job in one query, so
 its time grows with the jobs in the store rather than the hops on the
-journey, and each open view draws its journey again on every refresh.
+journey, and each open view draws its journey again on every refresh and
+every recorded event.
 `BenchmarkJourneyYear` in `internal/storesrc` times it against Postgres
 18.6 in a container on the same machine, on 2026-12-18, with the store's
 statistics up to date. Each job is an Airflow task run daily with a

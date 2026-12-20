@@ -23,12 +23,22 @@ import (
 // with what the viewer may see, and ErrNotFound for a hop hidden from them.
 type Source interface {
 	Journey(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int) (journey.Journey, error)
+	// Follow is Journey for a stream, with what tells whether a recorded
+	// event changed it.
+	Follow(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int) (journey.Journey, Same, error)
 	Summaries(ctx context.Context, v view.Viewer) (journey.Summaries, error)
 	History(ctx context.Context, v view.Viewer, id string) (journey.History, error)
-	// Subscribe returns a channel told of every refresh, and a function that
-	// stops it.
-	Subscribe() (<-chan struct{}, func())
+	// Subscribe returns a channel told of every refresh, one told of
+	// recorded events between them, and a function that stops both. A source
+	// without recorded events returns a nil channel for them.
+	Subscribe() (refreshes, events <-chan struct{}, stop func())
 }
+
+// Same reports whether the recorded events still draw a journey for v as
+// they did when it was built. Neither the passing of time nor a figure read
+// live counts as a change: each would show v that an event came in which
+// they may not see.
+type Same = func(ctx context.Context, v view.Viewer) (bool, error)
 
 // Options tunes the handler.
 type Options struct {
@@ -38,7 +48,8 @@ type Options struct {
 	// when zero.
 	Alive time.Duration
 	// Viewer says who is asking, from a request's context. A stream asks
-	// again at every refresh. Nil means a viewer who sees nothing.
+	// again at every refresh and recorded event. Nil means a viewer who
+	// sees nothing.
 	Viewer func(ctx context.Context) view.Viewer
 }
 
@@ -133,21 +144,27 @@ func parse(r *http.Request) (query, error) {
 // returns the status and message to answer with.
 func (s *server) build(ctx context.Context, q query) (journey.Journey, int, string) {
 	j, err := s.src.Journey(ctx, s.viewer(ctx), q.root, q.dir, q.depth)
+	status, msg := s.answer(q, j, err)
+	return j, status, msg
+}
+
+// answer is the status and message for what the source built, checked.
+func (s *server) answer(q query, j journey.Journey, err error) (int, string) {
 	switch {
 	case errors.Is(err, journey.ErrNotFound):
-		return j, http.StatusNotFound, "no such hop"
+		return http.StatusNotFound, "no such hop"
 	case errors.Is(err, journey.ErrUnavailable):
 		s.log.Warn("the store cannot be reached", "root", q.root, "err", err)
-		return j, http.StatusServiceUnavailable, unavailableMsg
+		return http.StatusServiceUnavailable, unavailableMsg
 	case err != nil:
 		s.log.Error("building a journey", "root", q.root, "err", err)
-		return j, http.StatusInternalServerError, "the journey could not be built"
+		return http.StatusInternalServerError, "the journey could not be built"
 	}
 	if err := journey.Validate(j); err != nil {
 		s.log.Error("the source built an invalid journey", "root", q.root, "err", err)
-		return j, http.StatusInternalServerError, "the journey could not be built"
+		return http.StatusInternalServerError, "the journey could not be built"
 	}
-	return j, http.StatusOK, ""
+	return http.StatusOK, ""
 }
 
 func (s *server) journey(w http.ResponseWriter, r *http.Request) {

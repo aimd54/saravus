@@ -12,6 +12,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -222,15 +223,15 @@ func judge(h *journey.Hop, v health.Verdict) {
 	h.Detail.Status, h.Detail.Reason = v.Status, v.Reason
 }
 
-// build draws the whole graph for v. Hops are classed before anything is
-// written about them, and hidden ones become boxes before risk is marked,
-// so no text, state or count comes from what v may not see.
-func (s *Source) build(ctx context.Context, v view.Viewer) (built, error) {
+// build draws the whole graph for v as judged at now. Hops are classed
+// before anything is written about them, and hidden ones become boxes
+// before risk is marked, so no text, state or count comes from what v may
+// not see.
+func (s *Source) build(ctx context.Context, v view.Viewer, now time.Time) (built, error) {
 	g, err := s.st.Graph(ctx)
 	if err != nil {
 		return built{}, wrap(err)
 	}
-	now := s.now()
 	b := built{viewer: v, key: s.key, jobs: map[string]store.Job{}, sets: map[string]store.Dataset{}, writers: map[string][]lineage.Ref{}, read: map[string]bool{},
 		now: now, judged: map[string]health.Job{}, consumers: map[string][]store.Job{}, at: map[string]int{}}
 	runs, err := s.st.AllJobRuns(ctx, judgedRuns)
@@ -401,19 +402,57 @@ func (s *Source) build(ctx context.Context, v view.Viewer) (built, error) {
 }
 
 func (s *Source) Journey(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int) (journey.Journey, error) {
-	b, err := s.build(ctx, v)
+	j, _, err := s.Follow(ctx, v, root, dir, depth)
+	return j, err
+}
+
+// Follow is Journey, with what tells whether the recorded events still draw
+// it the same.
+func (s *Source) Follow(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int) (journey.Journey, func(context.Context, view.Viewer) (bool, error), error) {
+	now := s.now()
+	b, j, err := s.walk(ctx, v, root, dir, depth, now)
 	if err != nil {
-		return journey.Journey{}, err
+		return journey.Journey{}, nil, err
 	}
-	if _, err := b.find(root); err != nil {
-		return journey.Journey{}, err
+	drawn, err := digest(j)
+	if err != nil {
+		return journey.Journey{}, nil, err
 	}
-	j, err := b.graph.Walk(root, dir, depth, b.now.UTC())
-	if err != nil || s.live == nil {
-		return j, err
+	// Judged at the same instant, two drawings differ only by what was
+	// recorded between them.
+	same := func(ctx context.Context, v view.Viewer) (bool, error) {
+		_, j, err := s.walk(ctx, v, root, dir, depth, now)
+		if err != nil {
+			return false, err
+		}
+		d, err := digest(j)
+		return d == drawn, err
+	}
+	if s.live == nil {
+		return j, same, nil
 	}
 	s.read(ctx, &b, j.Hops)
-	return b.graph.Walk(root, dir, depth, b.now.UTC())
+	j, err = b.graph.Walk(root, dir, depth, now.UTC())
+	return j, same, err
+}
+
+// digest stands for everything a journey says.
+func digest(j journey.Journey) ([sha256.Size]byte, error) {
+	b, err := json.Marshal(j)
+	return sha256.Sum256(b), err
+}
+
+// walk draws the journey the recorded events alone give, judged at now.
+func (s *Source) walk(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int, now time.Time) (built, journey.Journey, error) {
+	b, err := s.build(ctx, v, now)
+	if err != nil {
+		return built{}, journey.Journey{}, err
+	}
+	if _, err := b.find(root); err != nil {
+		return built{}, journey.Journey{}, err
+	}
+	j, err := b.graph.Walk(root, dir, depth, now.UTC())
+	return b, j, err
 }
 
 // read asks about hops all at once, within one deadline, judges them
@@ -475,7 +514,7 @@ func (s *Source) read(ctx context.Context, b *built, hops []journey.Hop) {
 }
 
 func (s *Source) Summaries(ctx context.Context, v view.Viewer) (journey.Summaries, error) {
-	b, err := s.build(ctx, v)
+	b, err := s.build(ctx, v, s.now())
 	if err != nil {
 		return journey.Summaries{}, err
 	}
@@ -495,7 +534,7 @@ func (s *Source) Summaries(ctx context.Context, v view.Viewer) (journey.Summarie
 }
 
 func (s *Source) History(ctx context.Context, v view.Viewer, hopID string) (journey.History, error) {
-	b, err := s.build(ctx, v)
+	b, err := s.build(ctx, v, s.now())
 	if err != nil {
 		return journey.History{}, err
 	}
@@ -549,20 +588,24 @@ func (s *Source) History(ctx context.Context, v view.Viewer, hopID string) (jour
 	return h, nil
 }
 
-// Subscribe ticks after every recorded event and every refresh.
-func (s *Source) Subscribe() (<-chan struct{}, func()) {
-	changes, stop := s.st.Changes()
-	out := make(chan struct{}, 1)
+// Subscribe tells of refreshes and of recorded events, each on its own
+// channel, so that one waiting to be taken never stands for the other.
+func (s *Source) Subscribe() (refreshes, events <-chan struct{}, stop func()) {
+	changes, unsubscribe := s.st.Changes()
+	ticks, recorded := make(chan struct{}, 1), make(chan struct{}, 1)
 	done := make(chan struct{})
 	go func() {
 		t := time.NewTicker(s.refresh)
 		defer t.Stop()
 		for {
+			var out chan struct{}
 			select {
 			case <-done:
 				return
 			case <-changes:
+				out = recorded
 			case <-t.C:
+				out = ticks
 			}
 			select {
 			case out <- struct{}{}:
@@ -571,5 +614,5 @@ func (s *Source) Subscribe() (<-chan struct{}, func()) {
 		}
 	}()
 	var once sync.Once
-	return out, func() { once.Do(func() { stop(); close(done) }) }
+	return ticks, recorded, func() { once.Do(func() { unsubscribe(); close(done) }) }
 }

@@ -31,9 +31,12 @@ type fake struct {
 	// script, when set, shapes the answer of the n-th call to Journey, from 1.
 	script func(n int, j journey.Journey) (journey.Journey, error)
 	// sums and hist, when set, replace the valid summaries and history.
-	sums    *journey.Summaries
-	hist    *journey.History
+	sums *journey.Summaries
+	hist *journey.History
+	// same, when set, answers whether the recorded events still draw a journey.
+	same    func(j journey.Journey) (bool, error)
 	ticks   chan struct{}
+	events  chan struct{}
 	stopped chan struct{}
 
 	mu     sync.Mutex
@@ -121,8 +124,16 @@ func (f *fake) History(_ context.Context, v view.Viewer, id string) (journey.His
 	}, nil
 }
 
-func (f *fake) Subscribe() (<-chan struct{}, func()) {
-	return f.ticks, func() { close(f.stopped) }
+func (f *fake) Follow(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int) (journey.Journey, Same, error) {
+	j, err := f.Journey(ctx, v, root, dir, depth)
+	return j, func(_ context.Context, v view.Viewer) (bool, error) {
+		f.ask(v)
+		return f.same(j)
+	}, err
+}
+
+func (f *fake) Subscribe() (refreshes, events <-chan struct{}, stop func()) {
+	return f.ticks, f.events, func() { close(f.stopped) }
 }
 
 // refresh tells the subscriber of a refresh, unless it has stopped, as a
@@ -137,7 +148,7 @@ func (f *fake) refresh() {
 
 // liveFake is a fake whose subscription a test can drive and watch.
 func liveFake(j journey.Journey) *fake {
-	return &fake{j: j, ticks: make(chan struct{}, 1), stopped: make(chan struct{})}
+	return &fake{j: j, ticks: make(chan struct{}, 1), events: make(chan struct{}), stopped: make(chan struct{})}
 }
 
 func oneHop() journey.Journey {
@@ -367,6 +378,61 @@ func TestLiveSendsOnConnectAndPerRefresh(t *testing.T) {
 	}
 	_ = res.Body.Close()
 	released(t, f, "when the client left")
+}
+
+// A recorded event sends a journey only when it changes what the recorded
+// events draw. The source here draws another journey at every call, as one
+// reading live figures does, so only its own answer can hold a message back.
+func TestLiveSendsOnlyTheEventsThatChangeTheJourney(t *testing.T) {
+	f := liveFake(oneHop())
+	start := time.Date(2026, 10, 16, 2, 40, 0, 0, time.UTC)
+	f.script = func(n int, j journey.Journey) (journey.Journey, error) {
+		j.ObservedAt = start.Add(time.Duration(n) * time.Minute)
+		return j, nil
+	}
+	type answer struct {
+		same bool
+		err  error
+	}
+	answers, compared := make(chan answer, 1), make(chan journey.Journey, 1)
+	f.same = func(j journey.Journey) (bool, error) {
+		compared <- j
+		a := <-answers
+		return a.same, a.err
+	}
+	in := lines(openLive(t, serve(t, f, ui).URL+"/api/v1/journeys/dash/live").Body)
+	block(t, in, "the retry hint")
+	journeyEvent(t, in, "on connect")
+	event := func(a answer, against int, what string) {
+		t.Helper()
+		answers <- a
+		f.events <- struct{}{}
+		select {
+		case j := <-compared:
+			if want := start.Add(time.Duration(against) * time.Minute); !j.ObservedAt.Equal(want) {
+				t.Fatalf("%s: compared with the journey observed %v, want the last one sent, %v", what, j.ObservedAt, want)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s: the source was not asked whether the journey changed", what)
+		}
+	}
+	sent := func(n int, what string) {
+		t.Helper()
+		if j := journeyEvent(t, in, what); !j.ObservedAt.Equal(start.Add(time.Duration(n) * time.Minute)) {
+			t.Fatalf("%s: sent the journey observed %v, want build %d", what, j.ObservedAt, n)
+		}
+	}
+	event(answer{same: true}, 1, "an event that changes nothing")
+	event(answer{same: true}, 1, "another that changes nothing")
+	f.refresh()
+	sent(2, "a refresh after events that changed nothing")
+	event(answer{same: false}, 2, "an event that changes the journey")
+	sent(3, "an event that changes the journey")
+	event(answer{err: errors.New("store lost")}, 3, "an event that cannot be compared")
+	sent(4, "an event that cannot be compared")
+	if n := f.called(); n != 4 {
+		t.Fatalf("the journey was built %d times, want 4", n)
+	}
 }
 
 // A stream with nothing to send still says it is there, so a client can

@@ -18,6 +18,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -138,7 +139,7 @@ func names(body, name string) bool {
 }
 
 // get reads a path of h; of a stream, its first two journeys.
-func get(t *testing.T, h *httptest.Server, st *memory.Store, path string) (int, string) {
+func get(t *testing.T, h *httptest.Server, path string) (int, string) {
 	t.Helper()
 	c, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -169,13 +170,6 @@ func get(t *testing.T, h *httptest.Server, st *memory.Store, path string) (int, 
 		body.WriteString(lines.Text() + "\n")
 		if strings.HasPrefix(lines.Text(), "data: ") {
 			seen++
-			if seen == 1 {
-				again := store.Record{Key: path, ReceivedAt: boardNow, Time: boardNow.Add(-time.Hour), Team: "team-a",
-					Datasets: []store.Dataset{{Ref: tableRef("a.daily"), Team: "team-a"}}}
-				if _, err := st.Record(ctx, again); err != nil {
-					t.Fatal(err)
-				}
-			}
 		}
 	}
 	return resp.StatusCode, body.String()
@@ -198,8 +192,8 @@ func TestNothingHiddenIsServed(t *testing.T) {
 		{"an admin", view.Viewer{Admin: true}, everyName, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			st := shared(t)
-			src := storesrc.New(st, health.Defaults(), time.Hour, func() time.Time { return boardNow })
+			// A stream sends its second journey at the refresh.
+			src := storesrc.New(shared(t), health.Defaults(), 20*time.Millisecond, func() time.Time { return boardNow })
 			h := httptest.NewServer(server.New(src, fstest.MapFS{}, slog.New(slog.DiscardHandler),
 				server.Options{Viewer: func(context.Context) view.Viewer { return c.viewer }}))
 			defer h.Close()
@@ -208,13 +202,13 @@ func TestNothingHiddenIsServed(t *testing.T) {
 			var bodies []string
 			read := func(path string, want int) {
 				t.Helper()
-				status, body := get(t, h, st, path)
+				status, body := get(t, h, path)
 				if status != want {
 					t.Errorf("%s answered %d, want %d: %s", path, status, want, body)
 				}
 				bodies = append(bodies, body)
 			}
-			_, missing := get(t, h, st, "/api/v1/journeys/d-000000000000")
+			_, missing := get(t, h, "/api/v1/journeys/d-000000000000")
 			read("/api/v1/journeys", http.StatusOK)
 			for _, n := range everyName {
 				want := http.StatusNotFound
@@ -395,6 +389,64 @@ func TestLiveAnswersAboutOtherTeams(t *testing.T) {
 	if e := hop["a.events"]; e.Detail.Reason != "metrics unavailable for a job of team-b: the metrics API gave no answer" {
 		t.Errorf("a.events: %+v", e.Detail)
 	}
+}
+
+// drifting is a Live whose every answer about a stream differs from the last.
+type drifting struct {
+	answering
+	n *atomic.Int64
+}
+
+func (d drifting) Stream(context.Context, string, string) (health.StreamAnswers, []journey.Number) {
+	return health.StreamAnswers{}, []journey.Number{{Label: "records", Value: fmt.Sprint(d.n.Add(1))}}
+}
+
+// What team a is sent must not say when another team is active: their
+// events leave its journey the same, however far the clock and the live
+// figures have moved since it was drawn.
+func TestOnlyWhatAViewerSeesChangesTheirJourney(t *testing.T) {
+	a := view.Viewer{Teams: []string{"team-a"}}
+	b := &board{t: t, st: shared(t), n: 1000, team: map[string]string{
+		"b.raw": "team-b", "b.mid": "team-b", "b.secret": "team-b", "a.daily": "team-a", "a.events": "team-a"}, topics: map[string]bool{"a.events": true}}
+	at := boardNow.Add(-30 * time.Minute)
+	b.run("team-a", "pump", store.Stream, storetest.RunID(20), at, []string{"a.daily"}, []string{"a.events"}, lineage.Start, "", "")
+	now := boardNow
+	s := storesrc.New(b.st, health.Defaults(), time.Hour, func() time.Time { return now }).Reading(drifting{n: new(atomic.Int64)}, time.Second)
+	root := storesrc.DatasetID(tableRef("a.daily"))
+	follow := func(v view.Viewer) (journey.Journey, server.Same) {
+		t.Helper()
+		j, same, err := s.Follow(ctx, v, root, journey.Both, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return j, same
+	}
+	check := func(same server.Same, v view.Viewer, want bool, what string) {
+		t.Helper()
+		if got, err := same(ctx, v); err != nil || got != want {
+			t.Fatalf("%s: same %v (%v), want %v", what, got, err, want)
+		}
+	}
+	j, same := follow(a)
+	live := slices.ContainsFunc(j.Hops, func(h journey.Hop) bool {
+		return h.Name == "pump" && slices.ContainsFunc(h.Detail.Numbers, func(n journey.Number) bool { return n.Label == "records" })
+	})
+	if !live {
+		t.Fatal("the journey holds no live figure")
+	}
+	_, all := follow(view.Everything())
+	check(same, a, true, "nothing recorded")
+	now = boardNow.Add(48 * time.Hour)
+	check(same, a, true, "two days later")
+	b.run("team-b", "load", store.Batch, storetest.RunID(21), now, []string{"b.raw"}, []string{"b.mid"}, lineage.Complete, "", "")
+	b.run("team-b", "secret", store.Batch, storetest.RunID(22), now, nil, []string{"b.secret"}, lineage.Complete, "", "")
+	check(same, a, true, "events of hidden jobs")
+	check(all, view.Everything(), false, "the same events, for someone who sees them")
+	check(same, view.Viewer{Teams: []string{"team-b"}}, false, "a viewer whose teams changed")
+	b.run("team-a", "build", store.Batch, storetest.RunID(23), now, []string{"b.shared"}, []string{"a.daily"}, lineage.Complete, "", "")
+	check(same, a, false, "a run of their own job")
+	_, same = follow(a)
+	check(same, a, true, "the journey drawn after it")
 }
 
 // varied is a random graph. fixed decides what team a sees; hidden decides
