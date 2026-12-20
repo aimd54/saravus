@@ -13,13 +13,16 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
 
 	"github.com/aimd54/saravus/internal/journey"
+	"github.com/aimd54/saravus/internal/view"
 )
 
 type fake struct {
@@ -37,9 +40,25 @@ type fake struct {
 	calls  int
 	gotDir journey.Direction
 	gotDep int
+	gotWho view.Viewer
 }
 
-func (f *fake) Journey(_ context.Context, root string, dir journey.Direction, depth int) (journey.Journey, error) {
+// ask remembers who the source was asked as.
+func (f *fake) ask(v view.Viewer) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.gotWho = v
+}
+
+// viewer is who the source was last asked as.
+func (f *fake) viewer() view.Viewer {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.gotWho
+}
+
+func (f *fake) Journey(_ context.Context, v view.Viewer, root string, dir journey.Direction, depth int) (journey.Journey, error) {
+	f.ask(v)
 	f.mu.Lock()
 	f.calls++
 	n := f.calls
@@ -70,7 +89,8 @@ func (f *fake) called() int {
 	return f.calls
 }
 
-func (f *fake) Summaries(_ context.Context) (journey.Summaries, error) {
+func (f *fake) Summaries(_ context.Context, v view.Viewer) (journey.Summaries, error) {
+	f.ask(v)
 	if f.err != nil {
 		return journey.Summaries{}, f.err
 	}
@@ -83,7 +103,8 @@ func (f *fake) Summaries(_ context.Context) (journey.Summaries, error) {
 	}}}, nil
 }
 
-func (f *fake) History(_ context.Context, id string) (journey.History, error) {
+func (f *fake) History(_ context.Context, v view.Viewer, id string) (journey.History, error) {
+	f.ask(v)
 	if f.err != nil {
 		return journey.History{}, f.err
 	}
@@ -544,5 +565,43 @@ func TestReadyz(t *testing.T) {
 		if res.StatusCode != tc.code {
 			t.Errorf("readyz: %d, want %d", res.StatusCode, tc.code)
 		}
+	}
+}
+
+// Every answer is asked for as the viewer of its request, and a stream
+// finds out again who is watching at every refresh. Without a Viewer the
+// source is asked as someone who sees nothing.
+func TestTheSourceIsAskedAsTheViewer(t *testing.T) {
+	f := liveFake(oneHop())
+	var n atomic.Int32
+	srv := httptest.NewServer(New(f, fstest.MapFS{}, slog.New(slog.DiscardHandler), Options{Viewer: func(context.Context) view.Viewer {
+		return view.Viewer{Teams: []string{fmt.Sprint("team-", n.Add(1))}}
+	}}))
+	t.Cleanup(srv.Close)
+	want := func(team string) {
+		t.Helper()
+		if v := f.viewer(); v.Admin || !slices.Equal(v.Teams, []string{team}) {
+			t.Fatalf("asked as %+v, want %s", v, team)
+		}
+	}
+	for i, path := range []string{"/api/v1/journeys", "/api/v1/journeys/dash", "/api/v1/hops/job/history"} {
+		if res, body := get(t, srv.URL+path); res.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, res.StatusCode, body)
+		}
+		want(fmt.Sprint("team-", i+1))
+	}
+	in := lines(openLive(t, srv.URL+"/api/v1/journeys/dash/live").Body)
+	block(t, in, "the retry hint")
+	journeyEvent(t, in, "on connect")
+	want("team-4")
+	f.refresh()
+	journeyEvent(t, in, "on a refresh")
+	want("team-5")
+
+	if _, body := get(t, serve(t, f, ui).URL+"/api/v1/journeys/dash"); body == "" {
+		t.Fatal("no answer")
+	}
+	if v := f.viewer(); v.Admin || len(v.Teams) != 0 {
+		t.Fatalf("asked as %+v without a Viewer", v)
 	}
 }

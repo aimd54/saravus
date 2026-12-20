@@ -24,6 +24,7 @@ import (
 	"github.com/aimd54/saravus/internal/store/memory"
 	"github.com/aimd54/saravus/internal/store/storetest"
 	"github.com/aimd54/saravus/internal/storesrc"
+	"github.com/aimd54/saravus/internal/view"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files")
@@ -89,7 +90,7 @@ func judged(t *testing.T, hops []journey.Hop, want map[string]string) {
 
 func TestTheDashboardsJourney(t *testing.T) {
 	s := recorded(t)
-	j, err := s.Journey(ctx, storesrc.JobID(storetest.Dash), journey.Upstream, 5)
+	j, err := s.Journey(ctx, view.Everything(), storesrc.JobID(storetest.Dash), journey.Upstream, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +138,7 @@ func TestTheDashboardsJourney(t *testing.T) {
 
 func TestSummariesAndHistory(t *testing.T) {
 	s := recorded(t)
-	sum, err := s.Summaries(ctx)
+	sum, err := s.Summaries(ctx, view.Everything())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +156,7 @@ func TestSummariesAndHistory(t *testing.T) {
 		}
 	}
 	golden(t, "summaries.json", sum)
-	h, err := s.History(ctx, storesrc.JobID(storetest.Spark))
+	h, err := s.History(ctx, view.Everything(), storesrc.JobID(storetest.Spark))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +168,7 @@ func TestSummariesAndHistory(t *testing.T) {
 	}
 	judged(t, []journey.Hop{h.Hop}, map[string]string{"SPARK gold-revenue-daily": "unknown"})
 	golden(t, "history-daily.json", h)
-	if _, err := s.History(ctx, "j-nothing"); !errors.Is(err, journey.ErrNotFound) {
+	if _, err := s.History(ctx, view.Everything(), "j-nothing"); !errors.Is(err, journey.ErrNotFound) {
 		t.Fatalf("an unknown hop: %v", err)
 	}
 }
@@ -178,13 +179,13 @@ func (down) Graph(context.Context) (store.Graph, error) { return store.Graph{}, 
 
 func TestAStoreThatCannotBeReached(t *testing.T) {
 	s := storesrc.New(down{memory.New()}, health.Defaults(), time.Hour, time.Now)
-	if _, err := s.Journey(ctx, "j-x", journey.Upstream, 3); !errors.Is(err, journey.ErrUnavailable) {
+	if _, err := s.Journey(ctx, view.Everything(), "j-x", journey.Upstream, 3); !errors.Is(err, journey.ErrUnavailable) {
 		t.Fatalf("journey: %v", err)
 	}
-	if _, err := s.Summaries(ctx); !errors.Is(err, journey.ErrUnavailable) {
+	if _, err := s.Summaries(ctx, view.Everything()); !errors.Is(err, journey.ErrUnavailable) {
 		t.Fatalf("summaries: %v", err)
 	}
-	if _, err := s.History(ctx, "j-x"); !errors.Is(err, journey.ErrUnavailable) {
+	if _, err := s.History(ctx, view.Everything(), "j-x"); !errors.Is(err, journey.ErrUnavailable) {
 		t.Fatalf("history: %v", err)
 	}
 }
@@ -218,18 +219,18 @@ func TestAStoreThatLosesTheRunsIsUnavailable(t *testing.T) {
 		}
 	}
 	s := storesrc.New(runsDown{Store: st}, health.Defaults(), time.Hour, time.Now)
-	if _, err := s.Journey(ctx, storesrc.JobID(storetest.Dash), journey.Upstream, 3); !errors.Is(err, journey.ErrUnavailable) {
+	if _, err := s.Journey(ctx, view.Everything(), storesrc.JobID(storetest.Dash), journey.Upstream, 3); !errors.Is(err, journey.ErrUnavailable) {
 		t.Fatalf("journey: %v", err)
 	}
-	if _, err := s.Summaries(ctx); !errors.Is(err, journey.ErrUnavailable) {
+	if _, err := s.Summaries(ctx, view.Everything()); !errors.Is(err, journey.ErrUnavailable) {
 		t.Fatalf("summaries: %v", err)
 	}
 	long := storesrc.New(runsDown{Store: st, long: true}, health.Defaults(), time.Hour, time.Now)
-	if _, err := long.Journey(ctx, storesrc.JobID(storetest.Dash), journey.Upstream, 3); err != nil {
+	if _, err := long.Journey(ctx, view.Everything(), storesrc.JobID(storetest.Dash), journey.Upstream, 3); err != nil {
 		t.Fatalf("journey with short reads answered: %v", err)
 	}
 	for _, id := range []string{storesrc.JobID(storetest.Spark), storesrc.DatasetID(storetest.Gold)} {
-		if _, err := long.History(ctx, id); !errors.Is(err, journey.ErrUnavailable) {
+		if _, err := long.History(ctx, view.Everything(), id); !errors.Is(err, journey.ErrUnavailable) {
 			t.Fatalf("history of %s: %v", id, err)
 		}
 	}
@@ -298,7 +299,7 @@ func TestAnIncident(t *testing.T) {
 	see := func(at time.Time, want map[string]string, risk string, flow journey.Flow) {
 		t.Helper()
 		now = at
-		j, err := s.Journey(ctx, storesrc.JobID(storetest.Dash), journey.Upstream, 3)
+		j, err := s.Journey(ctx, view.Everything(), storesrc.JobID(storetest.Dash), journey.Upstream, 3)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -339,7 +340,7 @@ func TestAnIncident(t *testing.T) {
 	if _, err := st.Record(ctx, store.Record{Key: "lone", ReceivedAt: now, Time: now, Team: "team-sales", Datasets: []store.Dataset{lone}}); err != nil {
 		t.Fatal(err)
 	}
-	sum, err := s.Summaries(ctx)
+	sum, err := s.Summaries(ctx, view.Everything())
 	if err != nil || len(sum.Journeys) != 2 || sum.Journeys[0].Name != "revenue" || sum.Journeys[0].AtRisk == nil ||
 		sum.Journeys[0].AtRisk.Cause != daily || sum.Journeys[1].AtRisk != nil {
 		t.Fatalf("summaries: %v %+v", err, sum.Journeys)
@@ -352,7 +353,7 @@ func TestAnIncident(t *testing.T) {
 
 	// Two weeks without a run or a view: the edges fade, and the job stays late.
 	now = storetest.At(22, 4, 0, 0)
-	j, err := s.Journey(ctx, daily, journey.Both, 3)
+	j, err := s.Journey(ctx, view.Everything(), daily, journey.Both, 3)
 	if err != nil || len(j.Edges) != 0 {
 		t.Fatalf("two weeks on: %v, edges %+v", err, j.Edges)
 	}

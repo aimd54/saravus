@@ -1,0 +1,528 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package storesrc_test
+
+import (
+	"bufio"
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"maps"
+	"math/rand/v2"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/aimd54/saravus/internal/health"
+	"github.com/aimd54/saravus/internal/journey"
+	"github.com/aimd54/saravus/internal/lineage"
+	"github.com/aimd54/saravus/internal/server"
+	"github.com/aimd54/saravus/internal/store"
+	"github.com/aimd54/saravus/internal/store/memory"
+	"github.com/aimd54/saravus/internal/store/storetest"
+	"github.com/aimd54/saravus/internal/storesrc"
+	"github.com/aimd54/saravus/internal/view"
+)
+
+func tableRef(name string) lineage.Ref { return lineage.Ref{Namespace: "iceberg://lake", Name: name} }
+
+// jobRef is a job whose namespace is its team.
+func jobRef(team, name string) lineage.Ref { return lineage.Ref{Namespace: team, Name: name} }
+
+// board records runs by hand.
+type board struct {
+	t  testing.TB
+	st *memory.Store
+	// team owns each table; topics are read by streams.
+	team   map[string]string
+	topics map[string]bool
+	n      int
+}
+
+// run records one run of a job that reads and writes tables; reason fails
+// it, and parent names the run above it.
+func (b *board) run(team, name string, kind store.JobKind, id string, at time.Time, reads, writes []string, typ lineage.Type, reason, parent string) {
+	b.t.Helper()
+	b.n++
+	rows := int64(7_654_321)
+	r := store.Record{Key: fmt.Sprint(b.n), ReceivedAt: at, Time: at, Team: team,
+		Job: &store.JobClaim{Ref: jobRef(team, name), Kind: kind}, Run: &store.RunUpdate{ID: id, Type: typ, Error: reason, Parent: parent, Rows: &rows}}
+	for access, names := range map[store.Access][]string{store.Reads: reads, store.Writes: writes} {
+		for _, n := range names {
+			r.Datasets = append(r.Datasets, store.Dataset{Ref: tableRef(n), Team: b.team[n], Topic: b.topics[n]})
+			r.Edges = append(r.Edges, store.EdgeClaim{Dataset: tableRef(n), Access: access})
+		}
+	}
+	if ok, err := b.st.Record(ctx, r); err != nil || !ok {
+		b.t.Fatalf("recording %s: %v %v", name, ok, err)
+	}
+}
+
+var boardNow = storetest.At(5, 12, 0, 0)
+
+// shared is three teams' graph. Team a owns build, peek and a.daily; b's
+// jobs feed it, c's read it, and b reads c's copy, so its path is a cycle
+// through both:
+//
+//	b.raw -> load -> b.mid -> relay -> b.shared -> build -> a.daily
+//	a.daily -> copy -> c.copy -> back -> b.raw
+//	a.daily <-> fix and patch (b), a.daily -> board (c)
+//	free -> build, free.far -> load, load -> b.private
+//	a.events -> tail (b)
+//
+// peek claims a read of b.private, which nothing else of a's touches.
+// build failed without an error of its own, under a run of b's dag.
+func shared(t testing.TB) *memory.Store {
+	b := &board{t: t, st: memory.New(), topics: map[string]bool{"a.events": true}, team: map[string]string{
+		"b.raw": "team-b", "b.mid": "team-b", "b.shared": "team-b", "b.private": "team-b", "a.daily": "team-a", "a.events": "team-a",
+		"c.copy": "team-c", "free": "unowned", "free.far": "unowned"}}
+	at := boardNow.Add(-time.Hour)
+	id := storetest.RunID
+	b.run("team-b", "dag", store.Batch, id(1), at, nil, nil, lineage.Fail, "dag-reason", "")
+	b.run("team-b", "load", store.Batch, id(2), at, []string{"b.raw", "free.far"}, []string{"b.mid", "b.private"}, lineage.Fail, "load-reason", "")
+	b.run("team-b", "relay", store.Batch, id(3), at, []string{"b.mid"}, []string{"b.shared"}, lineage.Fail, "relay-reason", "")
+	b.run("team-a", "build", store.Batch, id(4), at, []string{"b.shared", "free"}, []string{"a.daily"}, lineage.Fail, "", id(1))
+	b.run("team-b", "fix", store.Batch, id(5), at.Add(time.Minute), []string{"a.daily"}, []string{"a.daily"}, lineage.Complete, "", "")
+	b.run("team-b", "patch", store.Batch, id(6), at.Add(2*time.Minute), []string{"a.daily"}, []string{"a.daily"}, lineage.Fail, "patch-reason", "")
+	b.run("team-c", "copy", store.Batch, id(7), at, []string{"a.daily"}, []string{"c.copy"}, lineage.Fail, "copy-reason", "")
+	b.run("team-b", "back", store.Batch, id(8), at, []string{"c.copy"}, []string{"b.raw"}, lineage.Complete, "", "")
+	b.run("team-c", "board", store.Dashboard, id(9), at.Add(3*time.Minute), []string{"a.daily"}, nil, lineage.Complete, "", "")
+	b.run("team-a", "peek", store.Batch, id(10), at, []string{"b.private"}, nil, lineage.Complete, "", "")
+	b.run("team-b", "tail", store.Stream, id(11), at, []string{"a.events"}, nil, lineage.Start, "", "")
+	return b.st
+}
+
+// secrets are the words of one hop that an answer may hold.
+type secrets struct {
+	id string
+	// name is how the hop's name is written in JSON.
+	name string
+	rest []string
+}
+
+func hops() map[string]secrets {
+	out := map[string]secrets{}
+	for _, n := range []string{"b.raw", "b.mid", "b.shared", "b.private", "a.daily", "a.events", "c.copy", "free", "free.far"} {
+		out[n] = secrets{id: storesrc.DatasetID(tableRef(n)), name: n}
+	}
+	for n, team := range map[string]string{"dag": "team-b", "load": "team-b", "relay": "team-b", "build": "team-a", "fix": "team-b", "patch": "team-b",
+		"copy": "team-c", "back": "team-b", "board": "team-c", "peek": "team-a", "tail": "team-b"} {
+		out[n] = secrets{id: storesrc.JobID(jobRef(team, n)), name: n, rest: []string{n + "-reason"}}
+	}
+	for i, n := range []string{"dag", "load", "relay", "build", "fix", "patch", "copy", "back", "board", "peek", "tail"} {
+		s := out[n]
+		s.rest = append(s.rest, storetest.RunID(i+1))
+		out[n] = s
+	}
+	return out
+}
+
+// names reports whether body writes name as a word: alone in quotes, or
+// between spaces in a sentence.
+func names(body, name string) bool {
+	for _, around := range []string{`"` + name + `"`, " " + name + `"`, " " + name + " ", " " + name + ",", " " + name + ":", `"` + name + " "} {
+		if strings.Contains(body, around) {
+			return true
+		}
+	}
+	return false
+}
+
+// get reads a path of h; of a stream, its first two journeys.
+func get(t *testing.T, h *httptest.Server, st *memory.Store, path string) (int, string) {
+	t.Helper()
+	c, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(c, http.MethodGet, h.URL+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := h.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		b, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, string(b)
+	}
+	var body strings.Builder
+	seen := 0
+	lines := bufio.NewScanner(resp.Body)
+	lines.Buffer(nil, 1<<20)
+	for seen < 2 {
+		if !lines.Scan() {
+			t.Fatalf("%s ended after %d journeys: %v", path, seen, lines.Err())
+		}
+		body.WriteString(lines.Text() + "\n")
+		if strings.HasPrefix(lines.Text(), "data: ") {
+			seen++
+			if seen == 1 {
+				again := store.Record{Key: path, ReceivedAt: boardNow, Time: boardNow.Add(-time.Hour), Team: "team-a",
+					Datasets: []store.Dataset{{Ref: tableRef("a.daily"), Team: "team-a"}}}
+				if _, err := st.Record(ctx, again); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	return resp.StatusCode, body.String()
+}
+
+func TestNothingHiddenIsServed(t *testing.T) {
+	all := hops()
+	everyName := slices.Sorted(maps.Keys(all))
+	ofA := []string{"build", "peek", "a.daily", "a.events"}
+	ofB := []string{"dag", "load", "relay", "fix", "patch", "back", "tail", "b.raw", "b.mid", "b.shared", "b.private"}
+	for _, c := range []struct {
+		name   string
+		viewer view.Viewer
+		// full hops, and those of which only the name is shown.
+		full, named []string
+	}{
+		{"one team", view.Viewer{Teams: []string{"team-a"}}, ofA, []string{"b.shared", "b.private", "free"}},
+		{"two teams", view.Viewer{Teams: []string{"team-a", "team-b"}}, append(slices.Clone(ofA), ofB...), []string{"free", "free.far", "c.copy"}},
+		{"no team", view.Viewer{}, nil, nil},
+		{"an admin", view.Viewer{Admin: true}, everyName, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			st := shared(t)
+			src := storesrc.New(st, health.Defaults(), time.Hour, func() time.Time { return boardNow })
+			h := httptest.NewServer(server.New(src, fstest.MapFS{}, slog.New(slog.DiscardHandler),
+				server.Options{Viewer: func(context.Context) view.Viewer { return c.viewer }}))
+			defer h.Close()
+
+			visible := append(slices.Clone(c.full), c.named...)
+			var bodies []string
+			read := func(path string, want int) {
+				t.Helper()
+				status, body := get(t, h, st, path)
+				if status != want {
+					t.Errorf("%s answered %d, want %d: %s", path, status, want, body)
+				}
+				bodies = append(bodies, body)
+			}
+			_, missing := get(t, h, st, "/api/v1/journeys/d-000000000000")
+			read("/api/v1/journeys", http.StatusOK)
+			for _, n := range everyName {
+				want := http.StatusNotFound
+				if slices.Contains(visible, n) {
+					want = http.StatusOK
+				}
+				from := len(bodies)
+				for _, dir := range []string{"upstream", "downstream", "both"} {
+					for _, depth := range []int{1, 2, 3, 10} {
+						read(fmt.Sprintf("/api/v1/journeys/%s?direction=%s&depth=%d", all[n].id, dir, depth), want)
+					}
+				}
+				read("/api/v1/journeys/"+all[n].id+"/live?direction=both&depth=10", want)
+				read("/api/v1/hops/"+all[n].id+"/history", want)
+				for _, body := range bodies[from:] {
+					if want == http.StatusNotFound && body != missing {
+						t.Errorf("hidden %s answers %q, and a hop that does not exist %q", n, body, missing)
+					}
+				}
+			}
+
+			whole := strings.Join(bodies, "\n")
+			for _, n := range everyName {
+				s := all[n]
+				if got, want := names(whole, s.name), slices.Contains(visible, n); got != want {
+					t.Errorf("the name %s is served: %v, want %v", n, got, want)
+				}
+				if got, want := strings.Contains(whole, s.id), slices.Contains(visible, n); got != want {
+					t.Errorf("the hop ID of %s is served: %v, want %v", n, got, want)
+				}
+				for _, word := range s.rest {
+					if strings.Contains(whole, word) && !slices.Contains(c.full, n) {
+						t.Errorf("%s of hidden %s is served", word, n)
+					}
+				}
+			}
+			for _, body := range bodies {
+				var j journey.Journey
+				if json.Unmarshal([]byte(body), &j) != nil {
+					continue
+				}
+				for _, hop := range j.Hops {
+					if hop.Role == journey.RoleCollapsed {
+						read("/api/v1/journeys/"+hop.ID, http.StatusNotFound)
+						read("/api/v1/hops/"+hop.ID+"/history", http.StatusNotFound)
+					}
+				}
+			}
+		})
+	}
+}
+
+// see draws the board from a hop for a viewer, by hop name; a box is named
+// by its team.
+func see(t *testing.T, s *storesrc.Source, v view.Viewer, root string) (journey.Journey, map[string]journey.Hop) {
+	t.Helper()
+	j, err := s.Journey(ctx, v, root, journey.Both, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := journey.Validate(j); err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]journey.Hop{}
+	for _, h := range j.Hops {
+		byName[h.Name] = h
+	}
+	return j, byName
+}
+
+func TestWhatATeamSeesOfTheOthers(t *testing.T) {
+	a := view.Viewer{Teams: []string{"team-a"}}
+	s := storesrc.New(shared(t), health.Defaults(), time.Hour, func() time.Time { return boardNow })
+	daily := storesrc.DatasetID(tableRef("a.daily"))
+	j, hop := see(t, s, a, daily)
+
+	own := hop["a.daily"]
+	if got := own.Detail.Inputs; !slices.Equal(got, []string{"a job of team-b", "build"}) && !slices.Equal(got, []string{"build", "a job of team-b"}) {
+		t.Errorf("a.daily is written by %q", got)
+	}
+	if got := slices.Sorted(slices.Values(own.Detail.Outputs)); !slices.Equal(got, []string{"a job of team-b", "a job of team-c"}) {
+		t.Errorf("a.daily is read by %q", got)
+	}
+	if own.Evidence[0].Summary != "written by a job of team-b" || !strings.HasSuffix(own.Detail.Status, "by a job of team-b") {
+		t.Errorf("a.daily: evidence %+v, status %q", own.Evidence, own.Detail.Status)
+	}
+	// Its own failure is shown; the reason came from another team's run.
+	if b := hop["build"]; b.State != journey.StateFailed || b.Detail.Reason != "its run gave no error message" {
+		t.Errorf("build: %s, %q", b.State, b.Detail.Reason)
+	}
+	// build feeds b.shared through hidden hops only, so no risk gets there.
+	if n := hop["b.shared"]; n.State != journey.StateUnknown || n.AtRisk != nil || !strings.Contains(n.Detail.Reason, "was not read") ||
+		!slices.Equal(n.Detail.Outputs, []string{"build"}) || n.Detail.Inputs != nil || n.Evidence[0].Summary != "read by build" {
+		t.Errorf("b.shared: %+v, %+v", n, n.Detail)
+	}
+	boxes := map[string]bool{}
+	for _, h := range j.Hops {
+		if h.Role == journey.RoleCollapsed {
+			boxes[h.ID] = true
+		}
+	}
+	back := false
+	for _, e := range j.Edges {
+		if (boxes[e.From] || boxes[e.To]) && e.Flow != journey.FlowIdle {
+			t.Errorf("an edge of a box is %s", e.Flow)
+		}
+		back = back || e.From == daily && boxes[e.To] && slices.ContainsFunc(j.Edges, func(o journey.Edge) bool { return o.From == e.To && o.To == daily })
+	}
+	if !back {
+		t.Error("no box both reads and writes a.daily")
+	}
+
+	// The forged read shows the table's name and nothing of its state.
+	_, hop = see(t, s, a, storesrc.JobID(jobRef("team-a", "peek")))
+	if p := hop["b.private"]; p.State != journey.StateUnknown || p.Figure != nil || p.AtRisk != nil || p.Detail.Inputs != nil {
+		t.Errorf("b.private: %+v, %+v", p, p.Detail)
+	}
+
+	// A hidden job's runs on the viewer's table: times and states alone.
+	h, err := s.History(ctx, a, daily)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[journey.State]int{}
+	for _, r := range h.Runs {
+		got[r.State]++
+		if r.ID != storetest.RunID(4) && (!strings.HasPrefix(r.ID, "r-") || r.Rows != nil || r.Reason != "" || r.Start.IsZero()) {
+			t.Errorf("a hidden run: %+v", r)
+		}
+	}
+	if len(h.Runs) != 3 || got[journey.StateOK] != 1 || got[journey.StateFailed] != 2 {
+		t.Errorf("runs of a.daily: %+v", h.Runs)
+	}
+	if h, err = s.History(ctx, a, storesrc.DatasetID(tableRef("b.shared"))); err != nil || len(h.Runs) != 0 {
+		t.Errorf("runs of b.shared: %v %+v", err, h.Runs)
+	}
+
+	// a.daily is read by others, so it is no end; nothing of the others is.
+	sum, err := s.Summaries(ctx, a)
+	if err != nil || len(sum.Journeys) != 0 {
+		t.Errorf("summaries: %v %+v", err, sum.Journeys)
+	}
+}
+
+// answering is a Live that gives every question the same answer.
+type answering struct {
+	table health.Snapshots
+	lag   health.Answer
+}
+
+func (answering) Stream(context.Context, string, string) (health.StreamAnswers, []journey.Number) {
+	return health.StreamAnswers{}, nil
+}
+func (a answering) Lag(context.Context, string, string) health.Answer   { return a.lag }
+func (a answering) Table(context.Context, lineage.Ref) health.Snapshots { return a.table }
+
+func TestLiveAnswersAboutOtherTeams(t *testing.T) {
+	a := view.Viewer{Teams: []string{"team-a"}}
+	var log []time.Time
+	for i := range 9 {
+		log = append(log, boardNow.Add(-time.Duration(9-i)*time.Hour))
+	}
+	live := func(l answering) *storesrc.Source {
+		return storesrc.New(shared(t), health.Defaults(), time.Hour, func() time.Time { return boardNow }).Reading(l, time.Second)
+	}
+	s := live(answering{table: health.Snapshots{Asked: true, Found: true, Last: &log[8], Engine: "spark", Log: log}})
+	_, hop := see(t, s, a, storesrc.DatasetID(tableRef("a.daily")))
+	if n := hop["b.shared"]; n.State != journey.StateOK || !strings.HasSuffix(n.Detail.Status, "by spark") {
+		t.Errorf("b.shared, read in the catalog: %s %+v", n.State, n.Detail)
+	}
+	s = live(answering{table: health.Snapshots{Asked: true, Err: io.ErrUnexpectedEOF}, lag: health.Answer{Asked: true, Err: fmt.Errorf(`bad query lag{job="tail"}`)}})
+	_, hop = see(t, s, a, storesrc.DatasetID(tableRef("a.daily")))
+	if n := hop["b.shared"]; n.State != journey.StateUnknown ||
+		n.Detail.Reason != "another team's table is judged by the catalog alone; catalog unavailable: unexpected EOF" {
+		t.Errorf("b.shared, with the catalog down: %s %+v", n.State, n.Detail)
+	}
+	_, hop = see(t, s, a, storesrc.DatasetID(tableRef("a.events")))
+	if e := hop["a.events"]; e.Detail.Reason != "metrics unavailable for a job of team-b: the metrics API gave no answer" {
+		t.Errorf("a.events: %+v", e.Detail)
+	}
+}
+
+// varied is a random graph. fixed decides what team a sees; hidden decides
+// the names, states and number of the hops it does not. Each other team
+// has one connected set of hidden hops.
+func varied(t *testing.T, fixed, hidden uint64) *memory.Store {
+	f, r := rand.New(rand.NewPCG(fixed, 0)), rand.New(rand.NewPCG(fixed, hidden))
+	b := &board{t: t, st: memory.New(), team: map[string]string{}}
+	at := boardNow.Add(-2 * time.Hour)
+	ends := []lineage.Type{lineage.Start, lineage.Complete, lineage.Fail, lineage.Abort}
+	table := func(team, name string) string { b.team[name] = team; return name }
+	id := func() string { b.n++; return storetest.RunID(1000*int(hidden) + b.n) }
+	teams := 2 + f.IntN(3)
+	var own []string
+	for i := range 2 + f.IntN(3) {
+		own = append(own, table("team-a", fmt.Sprintf("own%d", i)))
+	}
+	for i := range teams {
+		team := fmt.Sprintf("team-h%d", i)
+		given, taken := table(team, "given"+team), table(team, "taken"+team)
+		ends := ends[1:]
+		b.run("team-a", "use"+team, store.Batch, storetest.RunID(i+1), at.Add(time.Duration(f.IntN(60))*time.Minute),
+			[]string{given, own[f.IntN(len(own))]}, []string{taken, own[f.IntN(len(own))]}, ends[f.IntN(len(ends))], "", "")
+	}
+	// Whether a team's hidden hops feed the next team's.
+	var feeds []bool
+	for range teams {
+		feeds = append(feeds, f.IntN(2) == 0)
+	}
+	for i := range teams {
+		team := fmt.Sprintf("team-h%d", i)
+		name := func(what string) string { return fmt.Sprintf("%s-%s-%d", what, team, r.IntN(1e9)) }
+		hub := table(team, name("hub"))
+		when := func() time.Time { return at.Add(time.Duration(r.IntN(100)) * time.Minute) }
+		end := func() lineage.Type { return ends[r.IntN(len(ends))] }
+		b.run(team, name("in"), store.Batch, id(), when(), []string{"taken" + team}, []string{hub}, end(), "hidden reason", "")
+		b.run(team, name("out"), store.Batch, id(), when(), []string{hub}, []string{"given" + team}, end(), "hidden reason", "")
+		for range r.IntN(5) {
+			b.run(team, name("more"), store.Batch, id(), when(), []string{hub}, []string{table(team, name("more"))}, end(), "hidden reason", "")
+		}
+		if next := i + 1; next < teams && feeds[i] {
+			b.run(fmt.Sprintf("team-h%d", next), name("cross"), store.Batch, id(), when(), []string{hub}, []string{"given" + fmt.Sprintf("team-h%d", next)}, end(), "", "")
+		}
+	}
+	return b.st
+}
+
+// unboxed writes v with each box's ID replaced by its team, and the edges
+// in the order of their new IDs.
+func unboxed(t *testing.T, v any) []byte {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, ok := v.(journey.Journey)
+	if !ok {
+		return raw
+	}
+	for _, h := range j.Hops {
+		if h.Role == journey.RoleCollapsed {
+			raw = bytes.ReplaceAll(raw, []byte(h.ID), []byte("box of "+h.Team))
+		}
+	}
+	if err := json.Unmarshal(raw, &j); err != nil {
+		t.Fatal(err)
+	}
+	slices.SortFunc(j.Edges, func(a, b journey.Edge) int { return cmp.Compare(a.ID, b.ID) })
+	if raw, err = json.Marshal(j); err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+// Names, states and the number of hidden hops change nothing a viewer is
+// served but the IDs of boxes.
+func TestHiddenHopsChangeNothingServed(t *testing.T) {
+	a := view.Viewer{Teams: []string{"team-a"}}
+	answers := func(fixed, hidden uint64) map[string][]byte {
+		s := storesrc.New(varied(t, fixed, hidden), health.Defaults(), time.Hour, func() time.Time { return boardNow })
+		out := map[string][]byte{}
+		sum, err := s.Summaries(ctx, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out["summaries"] = unboxed(t, sum)
+		whole, err := s.Journey(ctx, a, storesrc.JobID(jobRef("team-a", "useteam-h0")), journey.Both, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, h := range whole.Hops {
+			if h.Role == journey.RoleCollapsed {
+				continue
+			}
+			for _, dir := range []journey.Direction{journey.Upstream, journey.Downstream, journey.Both} {
+				for _, depth := range []int{1, 2, 4, 10} {
+					j, err := s.Journey(ctx, a, h.ID, dir, depth)
+					if err != nil {
+						t.Fatal(err)
+					}
+					out[fmt.Sprintf("%s %s %d", h.Name, dir, depth)] = unboxed(t, j)
+				}
+			}
+			hist, err := s.History(ctx, a, h.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out["history of "+h.Name] = unboxed(t, hist)
+		}
+		return out
+	}
+	boxed := false
+	for fixed := range uint64(20) {
+		want := answers(fixed, 1)
+		for hidden := uint64(2); hidden < 5; hidden++ {
+			got := answers(fixed, hidden)
+			if len(got) != len(want) {
+				t.Fatalf("graph %d: %d answers and %d", fixed, len(got), len(want))
+			}
+			for q, w := range want {
+				boxed = boxed || bytes.Contains(w, []byte(`"box of`))
+				if !bytes.Equal(got[q], w) {
+					t.Fatalf("graph %d, %s:\n%s\n%s", fixed, q, w, got[q])
+				}
+			}
+		}
+	}
+	if !boxed {
+		t.Fatal("no answer held a box")
+	}
+}

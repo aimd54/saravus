@@ -22,6 +22,7 @@ import (
 	"github.com/aimd54/saravus/internal/store/postgres"
 	"github.com/aimd54/saravus/internal/store/postgres/pgtest"
 	"github.com/aimd54/saravus/internal/storesrc"
+	"github.com/aimd54/saravus/internal/view"
 )
 
 // chain is how many jobs feed each other in a row; a journey from the
@@ -138,7 +139,7 @@ func BenchmarkJourneyYear(b *testing.B) {
 
 			src := storesrc.New(st, health.Defaults(), 15*time.Second, func() time.Time { return now })
 			root := storesrc.DatasetID(lineage.Ref{Namespace: "s3://lake", Name: fmt.Sprintf("c000.t%02d", chain)})
-			j, err := src.Journey(ctx, root, journey.Upstream, 2*chain)
+			j, err := src.Journey(ctx, view.Everything(), root, journey.Upstream, 2*chain)
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -152,7 +153,7 @@ func BenchmarkJourneyYear(b *testing.B) {
 				}
 			}
 			for b.Loop() {
-				if _, err := src.Journey(ctx, root, journey.Upstream, 2*chain); err != nil {
+				if _, err := src.Journey(ctx, view.Everything(), root, journey.Upstream, 2*chain); err != nil {
 					b.Fatal(err)
 				}
 			}

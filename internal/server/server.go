@@ -16,13 +16,15 @@ import (
 	"time"
 
 	"github.com/aimd54/saravus/internal/journey"
+	"github.com/aimd54/saravus/internal/view"
 )
 
-// Source is where journeys come from: the demo here, the store later.
+// Source is where journeys come from: the demo, or the store. It answers
+// with what the viewer may see, and ErrNotFound for a hop hidden from them.
 type Source interface {
-	Journey(ctx context.Context, root string, dir journey.Direction, depth int) (journey.Journey, error)
-	Summaries(ctx context.Context) (journey.Summaries, error)
-	History(ctx context.Context, id string) (journey.History, error)
+	Journey(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int) (journey.Journey, error)
+	Summaries(ctx context.Context, v view.Viewer) (journey.Summaries, error)
+	History(ctx context.Context, v view.Viewer, id string) (journey.History, error)
 	// Subscribe returns a channel told of every refresh, and a function that
 	// stops it.
 	Subscribe() (<-chan struct{}, func())
@@ -35,6 +37,9 @@ type Options struct {
 	// Alive is how often the live stream says it is still there; 10 s
 	// when zero.
 	Alive time.Duration
+	// Viewer says who is asking, from a request's context. A stream asks
+	// again at every refresh. Nil means a viewer who sees nothing.
+	Viewer func(ctx context.Context) view.Viewer
 }
 
 const (
@@ -45,15 +50,19 @@ const (
 )
 
 type server struct {
-	src   Source
-	ui    fs.FS
-	log   *slog.Logger
-	alive time.Duration
+	src    Source
+	ui     fs.FS
+	log    *slog.Logger
+	alive  time.Duration
+	viewer func(ctx context.Context) view.Viewer
 }
 
 // New returns the handler for every route.
 func New(src Source, ui fs.FS, log *slog.Logger, o Options) http.Handler {
-	s := &server{src: src, ui: ui, log: log, alive: o.Alive}
+	s := &server{src: src, ui: ui, log: log, alive: o.Alive, viewer: o.Viewer}
+	if s.viewer == nil {
+		s.viewer = func(context.Context) view.Viewer { return view.Viewer{} }
+	}
 	if s.alive == 0 {
 		s.alive = 10 * time.Second
 	}
@@ -123,7 +132,7 @@ func parse(r *http.Request) (query, error) {
 // build asks the source for a journey and validates it. On failure it
 // returns the status and message to answer with.
 func (s *server) build(ctx context.Context, q query) (journey.Journey, int, string) {
-	j, err := s.src.Journey(ctx, q.root, q.dir, q.depth)
+	j, err := s.src.Journey(ctx, s.viewer(ctx), q.root, q.dir, q.depth)
 	switch {
 	case errors.Is(err, journey.ErrNotFound):
 		return j, http.StatusNotFound, "no such hop"
@@ -156,7 +165,7 @@ func (s *server) journey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) summaries(w http.ResponseWriter, r *http.Request) {
-	sum, err := s.src.Summaries(r.Context())
+	sum, err := s.src.Summaries(r.Context(), s.viewer(r.Context()))
 	switch {
 	case errors.Is(err, journey.ErrUnavailable):
 		s.log.Warn("the store cannot be reached", "err", err)
@@ -176,7 +185,7 @@ func (s *server) summaries(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) history(w http.ResponseWriter, r *http.Request) {
-	h, err := s.src.History(r.Context(), r.PathValue("id"))
+	h, err := s.src.History(r.Context(), s.viewer(r.Context()), r.PathValue("id"))
 	switch {
 	case errors.Is(err, journey.ErrNotFound):
 		writeError(w, http.StatusNotFound, "no such hop")

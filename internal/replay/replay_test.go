@@ -38,6 +38,7 @@ import (
 	"github.com/aimd54/saravus/internal/store"
 	"github.com/aimd54/saravus/internal/store/memory"
 	"github.com/aimd54/saravus/internal/storesrc"
+	"github.com/aimd54/saravus/internal/view"
 )
 
 var ctx = context.Background()
@@ -189,7 +190,7 @@ func replayTwice(t *testing.T, st store.Store) {
 	// From Kafka to the dashboard and to Trino's table, across four engines.
 	src := storesrc.New(r.st, health.Defaults(), time.Hour, func() time.Time { return time.Date(2026, 12, 15, 18, 0, 0, 0, time.UTC) })
 	gold := lineage.Ref{Namespace: "iceberg://lakehouse", Name: "lake.gold.revenue"}
-	j, err := src.Journey(ctx, storesrc.DatasetID(gold), journey.Both, 4)
+	j, err := src.Journey(ctx, view.Everything(), storesrc.DatasetID(gold), journey.Both, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +241,7 @@ func replayTwice(t *testing.T, st store.Store) {
 			t.Errorf("%s: %s, %q", h.Name, h.State, h.Detail.Reason)
 		}
 	}
-	dag, err := src.History(ctx, storesrc.JobID(lineage.Ref{Namespace: "team-sales", Name: "daily_revenue"}))
+	dag, err := src.History(ctx, view.Everything(), storesrc.JobID(lineage.Ref{Namespace: "team-sales", Name: "daily_revenue"}))
 	if err != nil || len(dag.Runs) != 5 || dag.Runs[0].State != journey.StateFailed || dag.Hop.State != journey.StateFailed {
 		t.Errorf("the DAG: %v, state %s, %d runs", err, dag.Hop.State, len(dag.Runs))
 	}

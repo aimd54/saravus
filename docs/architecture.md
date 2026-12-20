@@ -317,7 +317,10 @@ The server reads journeys through the `Source` interface in
 last of which tells a stream when to refresh. `internal/demo` implements
 it for `demo` and `internal/storesrc` for `web`. The server validates
 what a source returns before answering, so an invalid journey answers 500
-and is logged.
+and is logged. The first three take the viewer, whom the server asks for
+at every request and at every refresh of a stream; without one it asks as
+someone who sees nothing. `web` has no login, so its viewer sees every
+hop.
 
 `storesrc` draws the recorded jobs, datasets and edges, with the state
 the health rules give each hop. What was recorded about it is shown as
@@ -327,6 +330,35 @@ that last read or wrote it. A hop's identifier is `j-` for a job or `d-` for a
 dataset, followed by the first 12 hexadecimal digits of the SHA-256 of
 its namespace and name, so it stays the same across restarts and fits in
 a URL. When the store cannot be reached, every route answers 503.
+
+### What a viewer sees
+
+`internal/view` holds the rule of
+[ADR-0015](adr/0015-what-a-viewer-sees.md) as two functions without I/O.
+`Classify` says of each hop whether the viewer sees it in full, as a
+neighbour's dataset, or not at all. `storesrc` calls it before it writes
+anything about a hop, so a hidden job is "a job of" its team everywhere
+its name would be read. `Collapse` then replaces hidden hops by boxes,
+before risk is marked and before the walk.
+
+| Served | What is withheld |
+|---|---|
+| Inputs, outputs, evidence and status of the viewer's dataset | the names of other teams' jobs; several of one team are listed once |
+| The history of the viewer's dataset | for another team's run: its ID, which is replaced, its failure reason, and its row count, which covers every table it wrote |
+| A failed run of the viewer's job | a reason taken from a run above it that belongs to another team |
+| The lag of another team's stream on the viewer's topic | the metrics API's error message, which can quote the job's name |
+| Another team's dataset | everything but its name, kind, team and the viewer's own jobs on it, until the catalog answers |
+
+A box's identifier is `b-` and 12 hexadecimal digits of an HMAC of its
+members' smallest identifier, under a key made at start, so it changes
+when `web` restarts, and can change when the box hides one more hop. Boxes and their edges come last in a journey, and a
+neighbour's dataset is placed by when the viewer's own jobs first named
+it, so the order of hops says nothing about hidden ones. A box says that
+the path goes through a team, not that a given input feeds a given
+output. It cannot be opened, and a hidden hop answers 404 like a hop that
+does not exist. Since a read is the sender's claim, a team that claims to
+read a table it can name learns whether other teams' jobs touch it, and
+which teams.
 
 ## Health
 
@@ -526,6 +558,9 @@ the last journey viewed in the tab.
   when the clocks change. One test goes through every kind of job, number
   of runs and outcome, and checks that a hop is `ok` only on evidence.
   `internal/storesrc` plays an incident from the failure to the recovery.
+  For several viewers, another searches every answer for the names, run
+  IDs and reasons they must not be served, and a third varies the hidden
+  hops of random graphs and expects the same answers.
 - **Recorded answers.** `internal/fixtures/answers` holds what
   VictoriaMetrics, vmalert and Polaris answered while a Flink job ran,
   recorded by `make characterize-answers`. A test ties it to its pins.

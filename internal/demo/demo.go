@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/aimd54/saravus/internal/journey"
+	"github.com/aimd54/saravus/internal/view"
 )
 
 // Options sets the demo's timeline.
@@ -130,14 +131,14 @@ func (d *Demo) graph() (journey.Graph, time.Time) {
 }
 
 // Journey walks the graph from root.
-func (d *Demo) Journey(_ context.Context, root string, dir journey.Direction, depth int) (journey.Journey, error) {
+func (d *Demo) Journey(_ context.Context, _ view.Viewer, root string, dir journey.Direction, depth int) (journey.Journey, error) {
 	g, now := d.graph()
 	return g.Walk(root, dir, depth, now)
 }
 
 // Summaries lists dashboards and end tables, then by name within each rank:
 // failed, late, at risk, unknown, ok.
-func (d *Demo) Summaries(_ context.Context) (journey.Summaries, error) {
+func (d *Demo) Summaries(_ context.Context, _ view.Viewer) (journey.Summaries, error) {
 	g, now := d.graph()
 	feeds := map[string]bool{}
 	for _, e := range g.Edges {
@@ -157,7 +158,7 @@ func (d *Demo) Summaries(_ context.Context) (journey.Summaries, error) {
 }
 
 // History is a hop's full history: 90 runs for a batch job, none otherwise.
-func (d *Demo) History(_ context.Context, id string) (journey.History, error) {
+func (d *Demo) History(_ context.Context, _ view.Viewer, id string) (journey.History, error) {
 	g, now := d.graph()
 	for _, h := range g.Hops {
 		if h.ID != id {

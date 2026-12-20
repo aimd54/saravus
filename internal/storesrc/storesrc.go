@@ -9,6 +9,7 @@ package storesrc
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -23,6 +24,7 @@ import (
 	"github.com/aimd54/saravus/internal/journey"
 	"github.com/aimd54/saravus/internal/lineage"
 	"github.com/aimd54/saravus/internal/store"
+	"github.com/aimd54/saravus/internal/view"
 )
 
 const (
@@ -34,6 +36,9 @@ const (
 	source      = "openlineage"
 )
 
+// errNoLag stands for what the metrics API said about a hidden job.
+var errNoLag = errors.New("the metrics API gave no answer")
+
 // Source is a server.Source over a store.
 type Source struct {
 	st      store.Store
@@ -42,10 +47,14 @@ type Source struct {
 	rules   health.Rules
 	live    Live
 	within  time.Duration
+	// key names boxes and other teams' runs. It lives as long as the
+	// source, so a restart gives them new names.
+	key []byte
 }
 
 // Live answers questions about hops as they stand, from metrics and a
-// catalog.
+// catalog. What the catalog answers about another team's table is shown to
+// the viewer, so it must be asked with that viewer's own rights.
 type Live interface {
 	Stream(ctx context.Context, job, team string) (health.StreamAnswers, []journey.Number)
 	Lag(ctx context.Context, job, team string) health.Answer
@@ -62,7 +71,9 @@ func (s *Source) Reading(l Live, within time.Duration) *Source {
 // New returns a source that judges hops by rules, and refreshes open
 // views on every recorded event and every refresh.
 func New(st store.Store, rules health.Rules, refresh time.Duration, now func() time.Time) *Source {
-	return &Source{st: st, rules: rules, refresh: refresh, now: now}
+	key := make([]byte, 32)
+	_, _ = rand.Read(key) // never fails
+	return &Source{st: st, rules: rules, refresh: refresh, now: now, key: key}
 }
 
 func id(prefix string, r lineage.Ref) string {
@@ -83,10 +94,16 @@ func wrap(err error) error {
 	return err
 }
 
+// built is the graph as one viewer sees it.
 type built struct {
 	graph journey.Graph
-	jobs  map[string]store.Job     // by hop ID
-	sets  map[string]store.Dataset // by hop ID
+	// viewer and classes say what is withheld. Each hidden job is called
+	// by its team in judged, the only place its name is read from.
+	viewer  view.Viewer
+	classes map[string]view.Class
+	key     []byte
+	jobs    map[string]store.Job     // by hop ID
+	sets    map[string]store.Dataset // by hop ID
 	// writers lists every job that wrote each dataset, faded or not, by the dataset's hop ID.
 	writers map[string][]lineage.Ref
 	// read marks datasets some job reads.
@@ -158,6 +175,44 @@ func duration(r store.JobRun) int {
 	return int(r.End.Sub(*r.Start).Seconds())
 }
 
+// job is how much of a job the viewer sees. A job that is not in the graph
+// is hidden from all but an admin.
+func (b *built) job(r lineage.Ref) view.Class {
+	if b.viewer.Admin {
+		return view.Full
+	}
+	return b.classes[JobID(r)]
+}
+
+// counts reports whether job may say anything about the dataset with hop
+// ID d: every job about the viewer's own dataset, and only the viewer's
+// jobs about another team's.
+func (b *built) counts(d string, job lineage.Ref) bool {
+	return b.classes[d] == view.Full || b.classes[d] == view.Neighbour && b.job(job) == view.Full
+}
+
+// withhold removes from a run what the viewer may not read: the ID and the
+// error of a hidden job's run, and the reason a run takes from one.
+func (b *built) withhold(r store.JobRun) store.JobRun {
+	if b.job(r.Job) != view.Full {
+		r.ID, r.Parent, r.Error, r.Reason = view.Pseudonym(b.key, "r", r.ID), "", "", ""
+	}
+	if b.job(r.ReasonJob) != view.Full {
+		r.Reason = ""
+	}
+	return r
+}
+
+// find gives a visible hop. A box is not one: it cannot be opened.
+func (b *built) find(id string) (journey.Hop, error) {
+	for _, h := range b.graph.Hops {
+		if h.ID == id && h.Role != journey.RoleCollapsed {
+			return h, nil
+		}
+	}
+	return journey.Hop{}, fmt.Errorf("%w: %s", journey.ErrNotFound, id)
+}
+
 // judge puts a verdict on a hop.
 func judge(h *journey.Hop, v health.Verdict) {
 	h.State, h.Figure = v.State, nil
@@ -167,13 +222,16 @@ func judge(h *journey.Hop, v health.Verdict) {
 	h.Detail.Status, h.Detail.Reason = v.Status, v.Reason
 }
 
-func (s *Source) build(ctx context.Context) (built, error) {
+// build draws the whole graph for v. Hops are classed before anything is
+// written about them, and hidden ones become boxes before risk is marked,
+// so no text, state or count comes from what v may not see.
+func (s *Source) build(ctx context.Context, v view.Viewer) (built, error) {
 	g, err := s.st.Graph(ctx)
 	if err != nil {
 		return built{}, wrap(err)
 	}
 	now := s.now()
-	b := built{jobs: map[string]store.Job{}, sets: map[string]store.Dataset{}, writers: map[string][]lineage.Ref{}, read: map[string]bool{},
+	b := built{viewer: v, key: s.key, jobs: map[string]store.Job{}, sets: map[string]store.Dataset{}, writers: map[string][]lineage.Ref{}, read: map[string]bool{},
 		now: now, judged: map[string]health.Job{}, consumers: map[string][]store.Job{}, at: map[string]int{}}
 	runs, err := s.st.AllJobRuns(ctx, judgedRuns)
 	if err != nil {
@@ -185,32 +243,72 @@ func (s *Source) build(ctx context.Context) (built, error) {
 		byRef[j.Ref] = j
 		jobs[j.Ref] = s.rules.NewJob(j.Name, j.Kind, runs[j.Ref])
 	}
+	var drawn []store.Edge
+	var links []view.Link
+	for _, e := range g.Edges {
+		if !s.rules.Faded(jobs[e.Job], e.LastSeen, now) {
+			drawn = append(drawn, e)
+			links = append(links, view.Link{Job: JobID(e.Job), Dataset: DatasetID(e.Dataset)})
+		}
+		if e.Access == store.Writes {
+			b.writers[DatasetID(e.Dataset)] = append(b.writers[DatasetID(e.Dataset)], e.Job)
+		}
+	}
+	hops := make([]view.Node, 0, len(g.Datasets)+len(g.Jobs))
+	for _, d := range g.Datasets {
+		hops = append(hops, view.Node{ID: DatasetID(d.Ref), Team: d.Team, Dataset: true})
+	}
+	for _, j := range g.Jobs {
+		hops = append(hops, view.Node{ID: JobID(j.Ref), Team: j.Team})
+	}
+	b.classes = view.Classify(hops, links, v)
+	for _, j := range g.Jobs {
+		job := jobs[j.Ref]
+		if b.job(j.Ref) != view.Full {
+			job.Name = "a job of " + j.Team
+		}
+		known := make([]store.JobRun, len(job.Runs))
+		for i, r := range job.Runs {
+			known[i] = b.withhold(r)
+		}
+		job.Runs = known
+		jobs[j.Ref] = job
+	}
 	inputs, outputs := map[string][]string{}, map[string][]string{}
 	writing := map[string][]health.Job{} // by the dataset's hop ID
 	latest := map[string]store.Edge{}    // the newest edge naming each dataset, writes first
-	for _, e := range g.Edges {
-		d, j := DatasetID(e.Dataset), JobID(e.Job)
-		if e.Access == store.Writes {
-			b.writers[d] = append(b.writers[d], e.Job)
-		}
-		job := jobs[e.Job]
-		if s.rules.Faded(job, e.LastSeen, now) {
-			continue
-		}
+	first := map[string]time.Time{}      // when an edge first named each dataset
+	for _, e := range drawn {
+		d, j, job := DatasetID(e.Dataset), JobID(e.Job), jobs[e.Job]
 		flow := job.Flow(e.Access, now, s.refresh)
 		if e.Access == store.Reads {
 			b.read[d] = true
+			inputs[j] = append(inputs[j], e.Dataset.Name)
+			b.graph.Edges = append(b.graph.Edges, journey.Edge{ID: d + ">" + j, From: d, To: j, Flow: flow})
+		} else {
+			outputs[j] = append(outputs[j], e.Dataset.Name)
+			b.graph.Edges = append(b.graph.Edges, journey.Edge{ID: j + ">" + d, From: j, To: d, Flow: flow})
+		}
+		if !b.counts(d, e.Job) {
+			continue
+		}
+		if at, ok := first[d]; !ok || e.FirstSeen.Before(at) {
+			first[d] = e.FirstSeen
+		}
+		// Several hidden jobs of one team share a name, listed once.
+		hidden := b.job(e.Job) != view.Full
+		if e.Access == store.Reads {
 			if byRef[e.Job].Kind == store.Stream {
 				b.consumers[d] = append(b.consumers[d], byRef[e.Job])
 			}
-			inputs[j] = append(inputs[j], e.Dataset.Name)
-			outputs[d] = append(outputs[d], e.Job.Name)
-			b.graph.Edges = append(b.graph.Edges, journey.Edge{ID: d + ">" + j, From: d, To: j, Flow: flow})
+			if !hidden || !slices.Contains(outputs[d], job.Name) {
+				outputs[d] = append(outputs[d], job.Name)
+			}
 		} else {
 			writing[d] = append(writing[d], job)
-			outputs[j] = append(outputs[j], e.Dataset.Name)
-			inputs[d] = append(inputs[d], e.Job.Name)
-			b.graph.Edges = append(b.graph.Edges, journey.Edge{ID: j + ">" + d, From: j, To: d, Flow: flow})
+			if !hidden || !slices.Contains(inputs[d], job.Name) {
+				inputs[d] = append(inputs[d], job.Name)
+			}
 		}
 		cur, ok := latest[d]
 		better := !ok || (e.Access == store.Writes && cur.Access == store.Reads) ||
@@ -229,11 +327,18 @@ func (s *Source) build(ctx context.Context) (built, error) {
 		hid := DatasetID(d.Ref)
 		b.sets[hid] = d
 		kind, label := datasetLabel(d)
+		if b.classes[hid] == view.Hidden {
+			nodes = append(nodes, node{d.FirstSeen, d.Ref, journey.Hop{ID: hid, Role: journey.RoleDataset, Kind: kind, Team: d.Team}})
+			continue
+		}
 		h := journey.Hop{ID: hid, Role: journey.RoleDataset, Kind: kind, KindLabel: label, Name: d.Name, Team: d.Team,
 			Detail: &journey.Detail{Inputs: inputs[hid], Outputs: outputs[hid]}}
-		if d.Topic {
+		switch {
+		case d.Topic:
 			judge(&h, health.Topic())
-		} else {
+		case b.classes[hid] == view.Neighbour:
+			judge(&h, s.rules.Neighbour(health.Snapshots{}, writing[hid], now))
+		default:
 			judge(&h, s.rules.Table(writing[hid], now))
 		}
 		if e, ok := latest[hid]; ok {
@@ -241,14 +346,23 @@ func (s *Source) build(ctx context.Context) (built, error) {
 			if e.Access == store.Writes {
 				verb = "written by "
 			}
-			h.Evidence = []journey.Evidence{{Source: source, ObservedAt: e.LastSeen, Summary: verb + e.Job.Name}}
+			h.Evidence = []journey.Evidence{{Source: source, ObservedAt: e.LastSeen, Summary: verb + jobs[e.Job].Name}}
 		}
-		nodes = append(nodes, node{d.FirstSeen, d.Ref, h})
+		seen := d.FirstSeen
+		if b.classes[hid] == view.Neighbour {
+			// The order must not say when another team first named it.
+			seen = first[hid]
+		}
+		nodes = append(nodes, node{seen, d.Ref, h})
 	}
 	for _, j := range g.Jobs {
 		hid, job := JobID(j.Ref), jobs[j.Ref]
 		b.jobs[hid], b.judged[hid] = j, job
 		role, kind, label := jobLabel(j)
+		if b.job(j.Ref) != view.Full {
+			nodes = append(nodes, node{j.FirstSeen, j.Ref, journey.Hop{ID: hid, Role: role, Kind: kind, Team: j.Team}})
+			continue
+		}
 		d := &journey.Detail{Inputs: inputs[hid], Outputs: outputs[hid]}
 		if j.Kind == store.Batch {
 			d.Cadence = job.Cadence.Text()
@@ -274,18 +388,24 @@ func (s *Source) build(ctx context.Context) (built, error) {
 		return cmp.Or(a.first.Compare(b.first), cmp.Compare(a.ref.Namespace, b.ref.Namespace), cmp.Compare(a.ref.Name, b.ref.Name))
 	})
 	b.graph.Hops = make([]journey.Hop, 0, len(nodes))
-	for i, n := range nodes {
-		b.at[n.hop.ID] = i
+	for _, n := range nodes {
 		b.graph.Hops = append(b.graph.Hops, n.hop)
+	}
+	b.graph = view.Collapse(b.graph, b.classes, s.key)
+	for i, h := range b.graph.Hops {
+		b.at[h.ID] = i
 	}
 	b.writing = writing
 	health.MarkRisk(&b.graph)
 	return b, nil
 }
 
-func (s *Source) Journey(ctx context.Context, root string, dir journey.Direction, depth int) (journey.Journey, error) {
-	b, err := s.build(ctx)
+func (s *Source) Journey(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int) (journey.Journey, error) {
+	b, err := s.build(ctx, v)
 	if err != nil {
+		return journey.Journey{}, err
+	}
+	if _, err := b.find(root); err != nil {
 		return journey.Journey{}, err
 	}
 	j, err := b.graph.Walk(root, dir, depth, b.now.UTC())
@@ -321,14 +441,22 @@ func (s *Source) read(ctx context.Context, b *built, hops []journey.Hop) {
 			wg.Go(func() {
 				names, lags := make([]string, len(consumers)), make([]health.Answer, len(consumers))
 				for k, c := range consumers {
-					names[k], lags[k] = c.Name, s.live.Lag(ctx, c.Name, c.Team)
+					names[k], lags[k] = b.judged[JobID(c.Ref)].Name, s.live.Lag(ctx, c.Name, c.Team)
+					if lags[k].Err != nil && b.job(c.Ref) != view.Full {
+						// The API's own message can quote the question, and
+						// the job's name with it.
+						lags[k].Err = errNoLag
+					}
 				}
 				got[i] = reading{asked: true, verdict: health.Lag(names, lags)}
 			})
 		case journey.KindTable:
-			d, writers := b.sets[h.ID], b.writing[h.ID]
+			d, writers, rule := b.sets[h.ID], b.writing[h.ID], s.rules.Snapshot
+			if b.classes[h.ID] == view.Neighbour {
+				rule = s.rules.Neighbour
+			}
 			wg.Go(func() {
-				got[i] = reading{asked: true, verdict: s.rules.Snapshot(s.live.Table(ctx, d.Ref), writers, b.now)}
+				got[i] = reading{asked: true, verdict: rule(s.live.Table(ctx, d.Ref), writers, b.now)}
 			})
 		}
 	}
@@ -346,8 +474,8 @@ func (s *Source) read(ctx context.Context, b *built, hops []journey.Hop) {
 	health.MarkRisk(&b.graph)
 }
 
-func (s *Source) Summaries(ctx context.Context) (journey.Summaries, error) {
-	b, err := s.build(ctx)
+func (s *Source) Summaries(ctx context.Context, v view.Viewer) (journey.Summaries, error) {
+	b, err := s.build(ctx, v)
 	if err != nil {
 		return journey.Summaries{}, err
 	}
@@ -366,26 +494,24 @@ func (s *Source) Summaries(ctx context.Context) (journey.Summaries, error) {
 	return out, nil
 }
 
-func (s *Source) History(ctx context.Context, hopID string) (journey.History, error) {
-	b, err := s.build(ctx)
+func (s *Source) History(ctx context.Context, v view.Viewer, hopID string) (journey.History, error) {
+	b, err := s.build(ctx, v)
 	if err != nil {
 		return journey.History{}, err
 	}
-	var hop journey.Hop
-	found := false
-	for _, h := range b.graph.Hops {
-		if h.ID == hopID {
-			hop, found = h, true
-		}
-	}
-	if !found {
-		return journey.History{}, fmt.Errorf("%w: %s", journey.ErrNotFound, hopID)
+	hop, err := b.find(hopID)
+	if err != nil {
+		return journey.History{}, err
 	}
 	var jobs []lineage.Ref
 	if j, ok := b.jobs[hopID]; ok {
 		jobs = []lineage.Ref{j.Ref}
 	} else {
-		jobs = b.writers[hopID]
+		for _, w := range b.writers[hopID] {
+			if b.counts(hopID, w) {
+				jobs = append(jobs, w)
+			}
+		}
 	}
 	var runs []store.JobRun
 	for _, j := range jobs {
@@ -393,7 +519,14 @@ func (s *Source) History(ctx context.Context, hopID string) (journey.History, er
 		if err != nil {
 			return journey.History{}, wrap(err)
 		}
-		runs = append(runs, rs...)
+		for _, r := range rs {
+			r = b.withhold(r)
+			if b.job(j) != view.Full {
+				// The count covers every table the run wrote.
+				r.Rows = nil
+			}
+			runs = append(runs, r)
+		}
 	}
 	at := func(r store.JobRun) time.Time {
 		if r.Start != nil {

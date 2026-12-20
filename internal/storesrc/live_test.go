@@ -27,6 +27,7 @@ import (
 	"github.com/aimd54/saravus/internal/store/memory"
 	"github.com/aimd54/saravus/internal/store/storetest"
 	"github.com/aimd54/saravus/internal/storesrc"
+	"github.com/aimd54/saravus/internal/view"
 )
 
 // The recorded answers were given at recordedAt; the store's journeys are
@@ -175,7 +176,7 @@ func source(t *testing.T, a *adapters) *storesrc.Source {
 
 func dashboard(t *testing.T, s *storesrc.Source) journey.Journey {
 	t.Helper()
-	j, err := s.Journey(ctx, storesrc.JobID(storetest.Dash), journey.Upstream, 5)
+	j, err := s.Journey(ctx, view.Everything(), storesrc.JobID(storetest.Dash), journey.Upstream, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,10 +223,10 @@ func TestALiveJourney(t *testing.T) {
 
 	// The list of journeys stays on the runs.
 	asked := a.asked.Load()
-	if _, err := s.Summaries(ctx); err != nil {
+	if _, err := s.Summaries(ctx, view.Everything()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.History(ctx, storesrc.JobID(storetest.Flink)); err != nil {
+	if _, err := s.History(ctx, view.Everything(), storesrc.JobID(storetest.Flink)); err != nil {
 		t.Fatal(err)
 	}
 	if a.asked.Load() != asked {
@@ -238,7 +239,7 @@ func TestALiveJourney(t *testing.T) {
 func TestOnlyTheWalkedHopsAreAsked(t *testing.T) {
 	a := &adapters{metrics: metricsAnswers, catalog: ingestOnly(movedTable(t))}
 	s := source(t, a)
-	if _, err := s.Journey(ctx, storesrc.JobID(storetest.Dash), journey.Upstream, 1); err != nil {
+	if _, err := s.Journey(ctx, view.Everything(), storesrc.JobID(storetest.Dash), journey.Upstream, 1); err != nil {
 		t.Fatal(err)
 	}
 	if m, c := a.metricsN.Load(), a.catalogN.Load(); m != 0 || c != 2 {
@@ -293,7 +294,7 @@ func TestOnlyStreamsAreATopicsConsumers(t *testing.T) {
 	}
 	a := &adapters{metrics: metricsAnswers, catalog: ingestOnly(movedTable(t))}
 	s := storesrc.New(st, health.Defaults(), time.Hour, func() time.Time { return storeNow }).Reading(a.reader(t), adapterTimeout)
-	j, err := s.Journey(ctx, storesrc.DatasetID(storetest.Topic), journey.Downstream, 1)
+	j, err := s.Journey(ctx, view.Everything(), storesrc.DatasetID(storetest.Topic), journey.Downstream, 1)
 	if err != nil {
 		t.Fatal(err)
 	}

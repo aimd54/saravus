@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/aimd54/saravus/internal/server"
 	"github.com/aimd54/saravus/internal/storesrc"
 	"github.com/aimd54/saravus/internal/token"
+	"github.com/aimd54/saravus/internal/view"
 	"github.com/aimd54/saravus/web"
 )
 
@@ -64,7 +66,8 @@ func newWebCmd() *cobra.Command {
 			if reader != nil {
 				src.Reading(reader, within)
 			}
-			return serve(ctx, cmd, "web", addr, server.New(src, ui, log, server.Options{Ready: st.Ping, Alive: alive}))
+			everyone := func(context.Context) view.Viewer { return view.Everything() }
+			return serve(ctx, cmd, "web", addr, server.New(src, ui, log, server.Options{Ready: st.Ping, Alive: alive, Viewer: everyone}))
 		},
 	}
 	f := cmd.Flags()
