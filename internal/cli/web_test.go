@@ -6,6 +6,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -74,5 +75,42 @@ func TestLiveReader(t *testing.T) {
 	}
 	if a := r.Lag(context.Background(), "ingest-orders", ""); a.Err != nil || len(a.Series) != 1 || auth.Load() != "Bearer s3cret" {
 		t.Fatalf("lag %+v with %q", a, auth.Load())
+	}
+}
+
+func TestWebLogin(t *testing.T) {
+	log := slog.New(slog.DiscardHandler)
+	if m, err := webLogin("", log); m != nil || err != nil {
+		t.Fatalf("without a file: %v %v", m, err)
+	}
+	path := filepath.Join(t.TempDir(), "saravus.yaml")
+	write := func(s string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const read = "metrics: {url: 'https://metrics.internal'}\ncatalog: {url: 'https://catalog.internal'}\n"
+	write(read)
+	if m, err := webLogin(path, log); m != nil || err != nil {
+		t.Fatalf("without a login: %v %v", m, err)
+	}
+	if r, _, err := liveReader(path, time.Second); r == nil || err != nil {
+		t.Fatalf("live state without a login: %v %v", r, err)
+	}
+	const login = "ownership: {people: [{match: /team-(.+), team: team-$1}]}\n" +
+		"login: {issuer: 'https://sso.internal', clientID: saravus, publicURL: 'https://saravus.internal', assertionFile: /nowhere"
+	write(read + login + "}\n")
+	if m, err := webLogin(path, log); m == nil || err != nil {
+		t.Fatalf("with a login: %v %v", m, err)
+	}
+	// It would be read with one credential for everyone.
+	if r, _, err := liveReader(path, time.Second); r != nil || err != nil {
+		t.Fatalf("live state beside a login: %v %v", r, err)
+	}
+	write(read + login + ", clientSecretFile: /nowhere}\n")
+	var out, errb bytes.Buffer
+	if code := Execute(context.Background(), []string{"web", "--config", path}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "give one of assertionFile and clientSecretFile") {
+		t.Fatalf("web with two credentials: exit %d, stderr %q", code, errb.String())
 	}
 }

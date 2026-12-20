@@ -12,13 +12,15 @@ import (
 	"time"
 
 	"github.com/aimd54/saravus/internal/journey"
+	"github.com/aimd54/saravus/internal/view"
 )
 
 // live streams the journey as Server-Sent Events: once on connect, then
 // once per refresh and after each recorded event that changes it, with an
 // alive event between, until the client leaves. It subscribes before the
-// first build, so no refresh falls between the two.
-func (s *server) live(w http.ResponseWriter, r *http.Request) {
+// first build, so no refresh falls between the two. It asks who the viewer
+// is before each event, so it ends with their session.
+func (s *server) live(w http.ResponseWriter, r *http.Request, v view.Viewer) {
 	q, err := parse(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -26,7 +28,7 @@ func (s *server) live(w http.ResponseWriter, r *http.Request) {
 	}
 	refreshes, events, stop := s.src.Subscribe()
 	defer stop()
-	j, same, status, msg := s.follow(r.Context(), q)
+	j, same, status, msg := s.follow(r.Context(), v, q)
 	if status != http.StatusOK {
 		writeError(w, status, msg)
 		return
@@ -68,10 +70,22 @@ func (s *server) live(w http.ResponseWriter, r *http.Request) {
 	if send(j) != nil {
 		return
 	}
-	// again sends the journey as it stands, and reports whether the stream
-	// goes on.
+	// known asks who the viewer is at this moment, and reports whether the
+	// stream goes on.
+	known := func() bool {
+		now, err := s.viewer(r.Context())
+		if err != nil {
+			status, msg := refusal(err)
+			sendError(w, rc, status, msg)
+			return false
+		}
+		v = now
+		return true
+	}
+	// again sends v the journey as it stands, and reports whether the
+	// stream goes on.
 	again := func() bool {
-		j, same, status, msg = s.follow(r.Context(), q)
+		j, same, status, msg = s.follow(r.Context(), v, q)
 		if status != http.StatusOK {
 			// The hop went away or the source failed. A stream cannot
 			// change its status, so say why in an event and close; the
@@ -86,19 +100,19 @@ func (s *server) live(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-beat.C:
-			if alive() != nil {
+			if !known() || alive() != nil {
 				return
 			}
 		case _, ok := <-refreshes:
-			if !ok || !again() {
+			if !ok || !known() || !again() {
 				return
 			}
 		case _, ok := <-events:
-			if !ok {
+			if !ok || !known() {
 				return
 			}
 			// What cannot be compared is built, which says what is wrong.
-			if unchanged, err := same(r.Context(), s.viewer(r.Context())); err == nil && unchanged {
+			if unchanged, err := same(r.Context(), v); err == nil && unchanged {
 				continue
 			}
 			if !again() {
@@ -109,8 +123,8 @@ func (s *server) live(w http.ResponseWriter, r *http.Request) {
 }
 
 // follow builds the journey a stream sends.
-func (s *server) follow(ctx context.Context, q query) (journey.Journey, Same, int, string) {
-	j, same, err := s.src.Follow(ctx, s.viewer(ctx), q.root, q.dir, q.depth)
+func (s *server) follow(ctx context.Context, v view.Viewer, q query) (journey.Journey, Same, int, string) {
+	j, same, err := s.src.Follow(ctx, v, q.root, q.dir, q.depth)
 	status, msg := s.answer(q, j, err)
 	return j, same, status, msg
 }

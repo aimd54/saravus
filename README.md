@@ -38,6 +38,10 @@ metrics API and an Iceberg REST catalog in the same file, `web` also
 judges streams, topics and tables by what those answer while a journey
 is open.
 
+With a `login` section in that file, `web` logs people in through an
+OpenID Connect provider and shows each person what their teams may see.
+Without one it shows everything, so it listens on loopback by default.
+
 See [docs/architecture.md](docs/architecture.md) for how it fits
 together.
 

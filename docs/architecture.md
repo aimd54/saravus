@@ -34,11 +34,12 @@ Its commands, the first two of which are the roles
 - `saravus version` prints the version, commit and build date.
 
 `intake` and `web` read the database URL from `SARAVUS_DATABASE_URL` and
-bring the schema up to date at start. `web` shows every team's names to
-whoever can reach it, so it listens on loopback by default, like the
-other serving commands. Each serving command answers `GET /healthz` with
-`ok` while the process runs, and `GET /readyz` with `ok`, or for
-`intake` and `web` with 503 while the store cannot be reached.
+bring the schema up to date at start. Without a login, `web` shows every
+team's names to whoever can reach it, so it listens on loopback by
+default, like the other serving commands. Each serving command answers
+`GET /healthz` with `ok` while the process runs, and `GET /readyz` with
+`ok`, or for `intake` and `web` with 503 while the store cannot be
+reached.
 
 `saravus intake` takes these flags:
 
@@ -51,7 +52,7 @@ other serving commands. Each serving command answers `GET /healthz` with
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--config` | none | the configuration file, read for its `health`, `metrics` and `catalog` sections |
+| `--config` | none | the configuration file, read for its `health`, `metrics`, `catalog`, `login` and `ownership` sections |
 | `--addr` | `127.0.0.1:8080` | address to listen on |
 | `--refresh` | `15s` | how often open views are refreshed when no event arrives |
 | `--alive-every` | `10s` | how often a live stream says it is still there |
@@ -183,6 +184,9 @@ A sender is a workload or a person, by its issuer's `kind`, and
   `datasets` patterns, after its alias is applied. One no pattern names
   is `unowned`.
 
+`internal/oidc` holds the checks on a token and the cache of keys, which
+logins use too.
+
 A job's team is fixed by its first event. An event for that job from
 another team is refused with 403 and changes nothing, so every edge is a
 claim made by the job's own team.
@@ -197,8 +201,9 @@ kind, and where to find the keys), the `ownership` patterns, the
 `intake` limits. The database URL is read only from
 `SARAVUS_DATABASE_URL`, so the file can sit in a ConfigMap and the URL in
 a Secret. `web` needs only the URL; given the same file, it reads the
-`health` section (see "Health"), and the `metrics` and `catalog`
-sections (see "Live state").
+`health` section (see "Health"), the `metrics` and `catalog` sections
+(see "Live state"), and the `login` section with `ownership.people` (see
+"Login and sessions").
 
 Ownership patterns are regular expressions. A workload's namespace, a
 person's group and a person's job namespace must match a pattern whole; a
@@ -215,6 +220,68 @@ dataset's `namespace/name` whole, and the first that matches decides. A
 changed alias applies to events received afterwards.
 [docs/saravus.example.yaml](saravus.example.yaml) documents every key,
 and a test loads it.
+
+## Login and sessions
+
+With a `login` section, `web` logs people in through an OpenID Connect
+provider ([ADR-0014](adr/0014-login-and-sessions.md)). Without one it has
+no login and every view is whole; `demo` never has one. `web` starts
+while the provider is down: it reads the provider's discovery document at
+the first login, and checks that it names the configured issuer and only
+https endpoints.
+
+| Route | Does |
+|---|---|
+| `GET /auth/login?return=` | sends the browser to the provider; `return` is the path to come back to |
+| `GET /auth/callback` | redeems the code, makes the session and goes back to that path |
+| `POST /auth/logout` | drops the session and answers `{"next":"..."}`, the page to go to |
+| `GET /auth/logged-out` | says that the session has ended |
+| `GET /api/v1/me` | the person's name and teams, and whether they are an admin; 404 without a login |
+
+A login uses the authorization code flow with PKCE, `state` and `nonce`,
+which travel with the return path in a cookie sealed under a key made at
+start and valid for ten minutes. Each login has its own cookie, so
+several tabs can log in at once. `web` authenticates to the provider with
+`assertionFile`, a token sent as a client assertion, or with
+`clientSecretFile`; either is read on every request. The ID token is
+checked as senders' tokens are, then its `azp` and its nonce. A callback
+that fails shows a page with the reason and a link, and never redirects.
+
+Without a session a page redirects to `/auth/login` and every route under
+`/api/` answers 401, on which the interface goes to log in and comes back
+to the same URL. `/healthz`, `/readyz` and the interface's files stay
+open; they hold nothing recorded.
+
+The session's cookie, `__Host-saravus`, holds 32 random bytes and is
+HttpOnly, Secure and `SameSite=Lax`. When `publicURL` is http on a
+loopback address it is `saravus`, without Secure. `internal/session`
+keeps the sessions in memory, with the refresh token and the teams that
+`ownership.people` gives the person's groups. A session in use, by a
+request or an open stream, refreshes 30 seconds before its access token
+expires; requests arriving together share one refresh.
+
+| Event | Result |
+|---|---|
+| the refresh gives an ID token | the teams are those of its groups |
+| the refresh gives none | the teams stay as they were until the next login |
+| the provider refuses the refresh, or its ID token is not valid or names someone else | the session ends |
+| the provider gives no usable answer (none, 5xx, 408, 429) | it is asked again every 10 seconds; the last teams hold until 15 minutes after the access token expired, then requests get 503 |
+| the provider issued no refresh token | the session ends with its access token |
+| `login.maxAge` after the login (12 hours by default) | the session ends |
+| `web` restarts | every session is gone; browsers log in again, with no page shown while the provider's session lasts |
+
+A stream asks for its viewer before each thing it sends, `alive` events
+included, so it ends with its session: it sends `failed` with the status
+a plain request would get.
+
+A logout must come from the same origin. `next` is the provider's
+`end_session_endpoint` when it has one, with `/auth/logged-out` to come
+back to. No token is put in that URL, so a provider may ask the person to
+confirm, as Keycloak does.
+
+Beside a login, a `tokenFile` for metrics or the catalog is refused at
+start, since everyone would see what that one token may read, and `web`
+asks neither of them: hops judged by them are `unknown`.
 
 ## The store
 
@@ -326,8 +393,9 @@ function that says whether the recorded events still draw it the same.
 `web`. The server validates what a source returns before answering, so an
 invalid journey answers 500 and is logged. All but `Subscribe` take the
 viewer, whom the server asks for at every request, refresh and recorded
-event; without one it asks as someone who sees nothing. `web` has no login, so its viewer sees every
-hop.
+event; without one it asks as someone who sees nothing. The viewer is the
+session's (see "Login and sessions"); `web` without a login asks as
+someone who sees every hop.
 
 `storesrc` draws the recorded jobs, datasets and edges, with the state
 the health rules give each hop. What was recorded about it is shown as
@@ -525,11 +593,13 @@ the last journey viewed in the tab.
   canvas, moving no card, giving its observation time, and the live indicator
   reads "reconnecting" until the next event. A stream that falls silent
   reads the same.
-- **Store unreachable:** the journey stays on screen with a banner saying
-  the store cannot be reached and when the journey was observed, and the
-  page asks again on the same schedule as a refused stream. The live
-  indicator reads "store unavailable" meanwhile. A page with no journey yet
-  says the store cannot be reached.
+- **Store or identity provider unreachable:** the journey stays on screen
+  with a banner saying which cannot be reached and when the journey was
+  observed, and the page asks again on the same schedule as a refused
+  stream. The live indicator reads "unavailable" meanwhile. A page with no
+  journey yet says the same.
+- **In no team:** the home page says that none of the person's groups names
+  a team.
 - **Failed:** the page gives the message. A layout that fails, or a layout
   worker that does not load, says so in a banner over the canvas.
 - **Missing evidence:** the hop is grey and `unknown`, with the reason in
@@ -575,6 +645,10 @@ the last journey viewed in the tab.
   Keycloak answered to token exchanges, recorded by
   `make characterize-identity`; its README lists the cases. Tests tie it
   to its pins and check the claims and the refusals.
+  `internal/oidc/oidctest` runs a provider in process that answers with
+  them, with tokens signed there. The tests of `internal/session` log in
+  through it with a clock they move, and fail if a token, a code or a
+  cookie's value appears in the log.
 - **Postgres.** `make test-postgres` starts Postgres in a container pinned
   by digest, runs the tests tagged `postgres` and removes it; Docker is
   needed. Beside the contract suite, these test the migrator (twice, under

@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/aimd54/saravus/internal/oidc/oidctest"
 	"github.com/aimd54/saravus/internal/store/postgres"
 	"github.com/aimd54/saravus/internal/store/postgres/pgtest"
 	"github.com/aimd54/saravus/internal/store/storetest"
@@ -89,5 +90,23 @@ func TestWebServesRecordedJourneysAndSaysWhenTheStoreGoes(t *testing.T) {
 	}
 	if code, _ := fetch(t, url+"/readyz"); code != http.StatusServiceUnavailable {
 		t.Fatalf("readyz with the store gone: %d", code)
+	}
+}
+
+func TestWebWithALoginServesNothingWithoutASession(t *testing.T) {
+	t.Setenv("SARAVUS_DATABASE_URL", pgtest.NewDB(t))
+	p := oidctest.New(t)
+	l := p.Login(t, "https://saravus.internal")
+	cfgPath := filepath.Join(t.TempDir(), "saravus.yaml")
+	if err := os.WriteFile(cfgPath, []byte("ownership: {people: [{match: /team-(.+), team: team-$1}]}\nlogin: {issuer: '"+l.Issuer+
+		"', clientID: saravus, publicURL: '"+l.PublicURL+"', assertionFile: '"+l.AssertionFile+"'}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	url := start(t, "web", "--addr", "127.0.0.1:0", "--config", cfgPath)
+	if code, body := fetch(t, url+"/api/v1/journeys"); code != http.StatusUnauthorized {
+		t.Fatalf("journeys: %d %s", code, body)
+	}
+	if code, _ := fetch(t, url+"/healthz"); code != http.StatusOK {
+		t.Fatalf("healthz: %d", code)
 	}
 }

@@ -15,8 +15,10 @@ import (
 	"github.com/aimd54/saravus/internal/health"
 	"github.com/aimd54/saravus/internal/iceberg"
 	"github.com/aimd54/saravus/internal/live"
+	"github.com/aimd54/saravus/internal/owner"
 	"github.com/aimd54/saravus/internal/prom"
 	"github.com/aimd54/saravus/internal/server"
+	"github.com/aimd54/saravus/internal/session"
 	"github.com/aimd54/saravus/internal/storesrc"
 	"github.com/aimd54/saravus/internal/token"
 	"github.com/aimd54/saravus/internal/view"
@@ -30,7 +32,8 @@ func newWebCmd() *cobra.Command {
 		Use:   "web",
 		Short: "Serve the interface over the recorded journeys",
 		Long: "Serve the interface and the journey API over the journeys recorded in Postgres.\n" +
-			"It shows every team's names to whoever can reach it, so it listens on loopback by default.",
+			"Without a login section in its configuration it shows every team's names to whoever can\n" +
+			"reach it, so it listens on loopback by default.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if refresh <= 0 {
@@ -48,6 +51,11 @@ func newWebCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			log := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), nil))
+			login, err := webLogin(cfgPath, log)
+			if err != nil {
+				return err
+			}
 			url, err := config.DatabaseURL()
 			if err != nil {
 				return err
@@ -61,17 +69,19 @@ func newWebCmd() *cobra.Command {
 				return err
 			}
 			defer st.Close()
-			log := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), nil))
 			src := storesrc.New(st, rules, refresh, time.Now)
 			if reader != nil {
 				src.Reading(reader, within)
 			}
-			everyone := func(context.Context) view.Viewer { return view.Everything() }
-			return serve(ctx, cmd, "web", addr, server.New(src, ui, log, server.Options{Ready: st.Ping, Alive: alive, Viewer: everyone}))
+			o := server.Options{Ready: st.Ping, Alive: alive, Login: login}
+			if login == nil {
+				o.Viewer = func(context.Context) view.Viewer { return view.Everything() }
+			}
+			return serve(ctx, cmd, "web", addr, server.New(src, ui, log, o))
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&cfgPath, "config", "", "the configuration file, for its health, metrics and catalog sections")
+	f.StringVar(&cfgPath, "config", "", "the configuration file, for its health, metrics, catalog, login and ownership sections")
 	f.StringVar(&addr, "addr", "127.0.0.1:8080", "address to listen on")
 	f.DurationVar(&refresh, "refresh", 15*time.Second, "how often open views are refreshed when no event arrives")
 	f.DurationVar(&alive, "alive-every", 10*time.Second, "how often a live stream says it is still there")
@@ -96,9 +106,26 @@ func healthRules(path string) (health.Rules, error) {
 		CheckpointLate: c.Metrics.Streams.LateAfter}, nil
 }
 
+// webLogin prepares the login the file at path describes; nil without one.
+func webLogin(path string, log *slog.Logger) (*session.Manager, error) {
+	if path == "" {
+		return nil, nil
+	}
+	c, err := config.Load(path)
+	if err != nil || c.Login == nil {
+		return nil, err
+	}
+	teams, err := owner.Compile(c.Ownership)
+	if err != nil {
+		return nil, err
+	}
+	return session.New(*c.Login, teams.PersonTeams, log, time.Now)
+}
+
 // liveReader reads the metrics and catalog sections of the file at path,
 // and gives a reader of what they name with the longest of their timeouts.
-// It is nil when the file names neither.
+// It is nil when the file names neither, or has a login: what it reads is
+// read as saravus, and may be more than the person viewing may see.
 func liveReader(path string, refresh time.Duration) (*live.Reader, time.Duration, error) {
 	if path == "" {
 		return nil, 0, nil
@@ -107,7 +134,7 @@ func liveReader(path string, refresh time.Duration) (*live.Reader, time.Duration
 	if err != nil {
 		return nil, 0, err
 	}
-	if c.Metrics.URL == "" && c.Catalog.URL == "" {
+	if c.Login != nil || (c.Metrics.URL == "" && c.Catalog.URL == "") {
 		return nil, 0, nil
 	}
 	tokens := func(file string) token.Source {

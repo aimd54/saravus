@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/aimd54/saravus/internal/journey"
+	"github.com/aimd54/saravus/internal/session"
 	"github.com/aimd54/saravus/internal/view"
 )
 
@@ -47,10 +48,12 @@ type Options struct {
 	// Alive is how often the live stream says it is still there; 10 s
 	// when zero.
 	Alive time.Duration
-	// Viewer says who is asking, from a request's context. A stream asks
-	// again at every refresh and recorded event. Nil means a viewer who
-	// sees nothing.
+	// Viewer says who is asking, from a request's context, on a server
+	// without a login. Nil means a viewer who sees nothing.
 	Viewer func(ctx context.Context) view.Viewer
+	// Login, when set, says who is asking in place of Viewer, and every page
+	// and API request needs a session.
+	Login *session.Manager
 }
 
 const (
@@ -65,14 +68,20 @@ type server struct {
 	ui     fs.FS
 	log    *slog.Logger
 	alive  time.Duration
-	viewer func(ctx context.Context) view.Viewer
+	login  *session.Manager
+	viewer func(ctx context.Context) (view.Viewer, error)
 }
 
 // New returns the handler for every route.
 func New(src Source, ui fs.FS, log *slog.Logger, o Options) http.Handler {
-	s := &server{src: src, ui: ui, log: log, alive: o.Alive, viewer: o.Viewer}
-	if s.viewer == nil {
-		s.viewer = func(context.Context) view.Viewer { return view.Viewer{} }
+	s := &server{src: src, ui: ui, log: log, alive: o.Alive, login: o.Login}
+	switch {
+	case o.Login != nil:
+		s.viewer = o.Login.Viewer
+	case o.Viewer != nil:
+		s.viewer = func(ctx context.Context) (view.Viewer, error) { return o.Viewer(ctx), nil }
+	default:
+		s.viewer = func(context.Context) (view.Viewer, error) { return view.Viewer{}, nil }
 	}
 	if s.alive == 0 {
 		s.alive = 10 * time.Second
@@ -93,15 +102,52 @@ func New(src Source, ui fs.FS, log *slog.Logger, o Options) http.Handler {
 		}
 		fmt.Fprintln(w, "ok")
 	})
-	mux.HandleFunc("GET /api/v1/journeys", s.summaries)
-	mux.HandleFunc("GET /api/v1/journeys/{id}", s.journey)
-	mux.HandleFunc("GET /api/v1/journeys/{id}/live", s.live)
-	mux.HandleFunc("GET /api/v1/hops/{id}/history", s.history)
-	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /api/v1/journeys", s.known(s.summaries))
+	mux.HandleFunc("GET /api/v1/journeys/{id}", s.known(s.journey))
+	mux.HandleFunc("GET /api/v1/journeys/{id}/live", s.known(s.live))
+	mux.HandleFunc("GET /api/v1/hops/{id}/history", s.known(s.history))
+	mux.HandleFunc("GET /api/", s.known(func(w http.ResponseWriter, _ *http.Request, _ view.Viewer) {
 		writeError(w, http.StatusNotFound, "no such endpoint")
-	})
+	}))
 	mux.HandleFunc("GET /", s.app)
-	return secure(mux)
+	if s.login == nil {
+		return secure(mux)
+	}
+	s.login.Register(mux)
+	mux.HandleFunc("GET /api/v1/me", s.known(s.me))
+	return secure(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { mux.ServeHTTP(w, s.login.Bind(r)) }))
+}
+
+// known answers a request under /api/ once it is known who asks.
+func (s *server) known(h func(http.ResponseWriter, *http.Request, view.Viewer)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		v, err := s.viewer(r.Context())
+		if err != nil {
+			status, msg := refusal(err)
+			writeError(w, status, msg)
+			return
+		}
+		h(w, r, v)
+	}
+}
+
+// refusal is the status and message for a viewer who cannot be told.
+func refusal(err error) (int, string) {
+	if errors.Is(err, session.ErrNone) {
+		return http.StatusUnauthorized, err.Error()
+	}
+	return http.StatusServiceUnavailable, session.ErrUnconfirmed.Error()
+}
+
+// me says who is logged in.
+func (s *server) me(w http.ResponseWriter, r *http.Request, _ view.Viewer) {
+	p, err := s.login.Person(r.Context())
+	if err != nil {
+		status, msg := refusal(err)
+		writeError(w, status, msg)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
 }
 
 // secure sets the headers every answer carries. The interface loads
@@ -142,8 +188,8 @@ func parse(r *http.Request) (query, error) {
 
 // build asks the source for a journey and validates it. On failure it
 // returns the status and message to answer with.
-func (s *server) build(ctx context.Context, q query) (journey.Journey, int, string) {
-	j, err := s.src.Journey(ctx, s.viewer(ctx), q.root, q.dir, q.depth)
+func (s *server) build(ctx context.Context, v view.Viewer, q query) (journey.Journey, int, string) {
+	j, err := s.src.Journey(ctx, v, q.root, q.dir, q.depth)
 	status, msg := s.answer(q, j, err)
 	return j, status, msg
 }
@@ -167,13 +213,13 @@ func (s *server) answer(q query, j journey.Journey, err error) (int, string) {
 	return http.StatusOK, ""
 }
 
-func (s *server) journey(w http.ResponseWriter, r *http.Request) {
+func (s *server) journey(w http.ResponseWriter, r *http.Request, v view.Viewer) {
 	q, err := parse(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	j, status, msg := s.build(r.Context(), q)
+	j, status, msg := s.build(r.Context(), v, q)
 	if status != http.StatusOK {
 		writeError(w, status, msg)
 		return
@@ -181,8 +227,8 @@ func (s *server) journey(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, j)
 }
 
-func (s *server) summaries(w http.ResponseWriter, r *http.Request) {
-	sum, err := s.src.Summaries(r.Context(), s.viewer(r.Context()))
+func (s *server) summaries(w http.ResponseWriter, r *http.Request, v view.Viewer) {
+	sum, err := s.src.Summaries(r.Context(), v)
 	switch {
 	case errors.Is(err, journey.ErrUnavailable):
 		s.log.Warn("the store cannot be reached", "err", err)
@@ -201,8 +247,8 @@ func (s *server) summaries(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, sum)
 }
 
-func (s *server) history(w http.ResponseWriter, r *http.Request) {
-	h, err := s.src.History(r.Context(), s.viewer(r.Context()), r.PathValue("id"))
+func (s *server) history(w http.ResponseWriter, r *http.Request, v view.Viewer) {
+	h, err := s.src.History(r.Context(), v, r.PathValue("id"))
 	switch {
 	case errors.Is(err, journey.ErrNotFound):
 		writeError(w, http.StatusNotFound, "no such hop")
