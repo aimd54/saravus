@@ -164,9 +164,10 @@ saravus's audience ([ADR-0006](adr/0006-senders-and-ownership.md)).
 issuer's published keys, RS256 or ES256 only, then the issuer, the
 audience and the times. Keys are fetched once and again only when a
 token names a key not yet known, at most every 30 seconds whether the
-fetch succeeds or fails, or read from a file. When an issuer's keys
-cannot be fetched, intake answers 503 rather than 401, so the sender
-retries instead of dropping the event.
+fetch succeeds or fails, or read from a file. A token whose key is
+already known never waits for a fetch. When an issuer's keys cannot be
+fetched, intake answers 503 rather than 401, so the sender retries
+instead of dropping the event.
 
 A sender is a workload or a person, by its issuer's `kind`, and
 `internal/owner` gives each event a team:

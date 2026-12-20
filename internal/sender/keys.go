@@ -31,10 +31,14 @@ type keySet struct {
 	static  bool
 	refetch time.Duration
 
-	mu    sync.Mutex
-	keys  jose.JSONWebKeySet
-	tried time.Time
-	err   error // the last fetch's, answered until the next
+	// fetching is held for a whole fetch, mu only to read or replace
+	// keys, so a key already held is found while a fetch is running.
+	fetching sync.Mutex
+	tried    time.Time // guarded by fetching
+	err      error     // the last fetch's, answered until the next; guarded by fetching
+
+	mu   sync.RWMutex
+	keys jose.JSONWebKeySet
 }
 
 type fetchFailed struct{ err error }
@@ -68,9 +72,13 @@ func (k *keySet) VerifySignature(ctx context.Context, raw string) ([]byte, error
 }
 
 func (k *keySet) lookup(ctx context.Context, kid string) ([]jose.JSONWebKey, error) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
 	if found := k.find(kid); len(found) > 0 || k.static {
+		return found, nil
+	}
+	k.fetching.Lock()
+	defer k.fetching.Unlock()
+	// Another token may have fetched the key during the wait.
+	if found := k.find(kid); len(found) > 0 {
 		return found, nil
 	}
 	if !k.tried.IsZero() && time.Since(k.tried) < k.refetch {
@@ -85,6 +93,8 @@ func (k *keySet) lookup(ctx context.Context, kid string) ([]jose.JSONWebKey, err
 }
 
 func (k *keySet) find(kid string) []jose.JSONWebKey {
+	k.mu.RLock()
+	defer k.mu.RUnlock()
 	if kid == "" {
 		return k.keys.Keys
 	}
@@ -111,7 +121,9 @@ func (k *keySet) fetch(ctx context.Context) error {
 	if err := k.get(ctx, u, &set); err != nil {
 		return err
 	}
+	k.mu.Lock()
 	k.keys = set
+	k.mu.Unlock()
 	return nil
 }
 

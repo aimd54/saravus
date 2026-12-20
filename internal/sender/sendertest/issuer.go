@@ -29,10 +29,13 @@ type Issuer struct {
 	n    int
 	down bool
 	hits int
+	hang *hang
 
 	jwksURI  string // named by discovery in place of URL/keys
 	redirect string // where URL/keys redirects
 }
+
+type hang struct{ asked, release chan struct{} }
 
 // NewIssuer starts an issuer, stopped when the test ends.
 func NewIssuer(t *testing.T) *Issuer {
@@ -73,12 +76,20 @@ func NewIssuer(t *testing.T) *Issuer {
 
 func (i *Issuer) isDown(w http.ResponseWriter) bool {
 	i.mu.Lock()
-	defer i.mu.Unlock()
 	i.hits++
-	if i.down {
+	down, h := i.down, i.hang
+	i.mu.Unlock()
+	if h != nil {
+		select {
+		case h.asked <- struct{}{}:
+		default:
+		}
+		<-h.release
+	}
+	if down {
 		http.Error(w, "down", http.StatusServiceUnavailable)
 	}
-	return i.down
+	return down
 }
 
 // Hits counts the requests for discovery and keys.
@@ -86,6 +97,19 @@ func (i *Issuer) Hits() int { i.mu.Lock(); defer i.mu.Unlock(); return i.hits }
 
 // Down makes discovery and keys answer 503, or answer again.
 func (i *Issuer) Down(down bool) { i.mu.Lock(); i.down = down; i.mu.Unlock() }
+
+// Hang leaves every request from now on unanswered until release is
+// called or the test ends. asked receives once a request has arrived.
+func (i *Issuer) Hang(t *testing.T) (asked <-chan struct{}, release func()) {
+	t.Helper()
+	h := &hang{asked: make(chan struct{}, 1), release: make(chan struct{})}
+	release = sync.OnceFunc(func() { close(h.release) })
+	t.Cleanup(release)
+	i.mu.Lock()
+	i.hang = h
+	i.mu.Unlock()
+	return h.asked, release
+}
 
 // DiscoverKeysAt makes discovery name uri as the key set's address.
 func (i *Issuer) DiscoverKeysAt(uri string) { i.mu.Lock(); i.jwksURI = uri; i.mu.Unlock() }

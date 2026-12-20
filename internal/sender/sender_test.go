@@ -184,6 +184,63 @@ func TestARotatedKeyIsFetched(t *testing.T) {
 	}
 }
 
+// Naming an unknown key takes no valid token, so it must not delay the
+// senders whose keys are known.
+func TestACachedKeyVerifiesWhileTheIssuerDoesNotAnswer(t *testing.T) {
+	i := sendertest.NewIssuer(t)
+	v := verifier(t, workload(i))
+	v.SetRefetch(0)
+	cached := i.Workload(t, "team-sales", "saravus")
+	if _, err := v.Verify(ctx, cached); err != nil {
+		t.Fatal(err)
+	}
+	i.Rotate()
+	unknown := i.Workload(t, "team-sales", "saravus")
+	asked, release := i.Hang(t)
+	fetched := make(chan error, 1)
+	go func() { _, err := v.Verify(ctx, unknown); fetched <- err }()
+	<-asked
+
+	verified := make(chan error, 1)
+	go func() { _, err := v.Verify(ctx, cached); verified <- err }()
+	select {
+	case err := <-verified:
+		if err != nil {
+			t.Fatalf("a token whose key is cached: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("a token whose key is cached waits for the fetch")
+	}
+	release()
+	if err := <-fetched; err != nil {
+		t.Fatalf("the token that waited for its key: %v", err)
+	}
+}
+
+func TestTokensThatArriveTogetherShareOneFetch(t *testing.T) {
+	i := sendertest.NewIssuer(t)
+	v := verifier(t, workload(i))
+	raw := i.Workload(t, "team-sales", "saravus")
+	asked, release := i.Hang(t)
+	const tokens = 8
+	verified := make(chan error, tokens)
+	for range tokens {
+		go func() { _, err := v.Verify(ctx, raw); verified <- err }()
+	}
+	<-asked
+	// Let the other tokens reach the fetch in progress.
+	time.Sleep(50 * time.Millisecond)
+	release()
+	for range tokens {
+		if err := <-verified; err != nil {
+			t.Error(err)
+		}
+	}
+	if got := i.Hits(); got != 2 {
+		t.Fatalf("%d requests to the issuer, want 2: discovery and keys", got)
+	}
+}
+
 func TestAStaticKeySetFetchesNothing(t *testing.T) {
 	i := sendertest.NewIssuer(t)
 	path := filepath.Join(t.TempDir(), "jwks.json")
