@@ -575,8 +575,10 @@ func aRunTakesItsScheduleAndReasonFromAbove(t *testing.T, s store.Store) {
 	equal(t, "the failed append's own schedule", got[0].NominalStart, (*time.Time)(nil))
 	equal(t, "the failed append's reason", got[0].Reason, "spark-submit failed")
 	equal(t, "the failed append's own error", got[0].Error, "")
+	equal(t, "the job that gave the reason", got[0].ReasonJob, taskJob.Ref)
 	equal(t, "the first append's schedule", got[1].Scheduled, ptr(At(2, 2, 0, 0)))
 	equal(t, "the first append's reason", got[1].Reason, "")
+	equal(t, "the job that gave no reason", got[1].ReasonJob, lineage.Ref{})
 	// A job that completed under the failed task has no reason.
 	create := spark
 	create.Name = "daily_revenue.create"
@@ -586,7 +588,9 @@ func aRunTakesItsScheduleAndReasonFromAbove(t *testing.T, s store.Store) {
 	if got := jobRuns(t, s, create.Ref, 1); len(got) != 1 || got[0].Reason != "" || got[0].Scheduled == nil {
 		t.Fatalf("the completed create: %+v", got)
 	}
-	equal(t, "the DAG's own reason", jobRuns(t, s, dagJob.Ref, 1)[0].Reason, "task_failure")
+	dag := jobRuns(t, s, dagJob.Ref, 1)[0]
+	equal(t, "the DAG's own reason", dag.Reason, "task_failure")
+	equal(t, "the job of the DAG's own reason", dag.ReasonJob, dagJob.Ref)
 }
 
 func aParentThatNamesNoRunEndsTheClimb(t *testing.T, s store.Store) {

@@ -385,19 +385,24 @@ ORDER BY coalesce(started_at, ended_at) DESC NULLS LAST, id DESC LIMIT $3`, job.
 // a UUID names no run.
 const jobRunsSQL = `SELECT r.id::text, r.parent, r.started_at, r.ended_at, r.outcome, r.error, r.nominal_start, r.output_rows, r.engine_id,
   coalesce(r.nominal_start, above.scheduled),
-  CASE WHEN r.error = '' AND r.outcome = 'fail' THEN coalesce(above.reason, '') ELSE r.error END
+  CASE WHEN r.error = '' AND r.outcome = 'fail' THEN coalesce(above.reason, '') ELSE r.error END,
+  CASE WHEN r.error <> '' THEN r.job_namespace WHEN r.outcome = 'fail' THEN coalesce(above.reason_namespace, '') ELSE '' END,
+  CASE WHEN r.error <> '' THEN r.job_name WHEN r.outcome = 'fail' THEN coalesce(above.reason_name, '') ELSE '' END
 FROM runs r CROSS JOIN LATERAL (
   WITH RECURSIVE up AS (
-    SELECT 0 AS depth, r.parent AS parent, NULL::timestamptz AS nominal_start, '' AS error, false AS same
+    SELECT 0 AS depth, r.parent AS parent, NULL::timestamptz AS nominal_start, '' AS error,
+      '' AS job_namespace, '' AS job_name, false AS same
     UNION ALL
-    SELECT up.depth + 1, p.parent, p.nominal_start, p.error, p.job_namespace = r.job_namespace AND p.job_name = r.job_name
+    SELECT up.depth + 1, p.parent, p.nominal_start, p.error, p.job_namespace, p.job_name, p.job_namespace = r.job_namespace AND p.job_name = r.job_name
     FROM up JOIN runs p ON p.id = CASE
       WHEN up.parent ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN up.parent::uuid END
     WHERE up.depth < $4 AND p.id <> r.id AND NOT up.same
   )
   SELECT coalesce(bool_or(same), false) AS inner_run,
     (array_agg(nominal_start ORDER BY depth) FILTER (WHERE nominal_start IS NOT NULL))[1] AS scheduled,
-    (array_agg(error ORDER BY depth) FILTER (WHERE error <> ''))[1] AS reason
+    (array_agg(error ORDER BY depth) FILTER (WHERE error <> ''))[1] AS reason,
+    (array_agg(job_namespace ORDER BY depth) FILTER (WHERE error <> ''))[1] AS reason_namespace,
+    (array_agg(job_name ORDER BY depth) FILTER (WHERE error <> ''))[1] AS reason_name
   FROM up
 ) above
 WHERE r.job_namespace = $1 AND r.job_name = $2 AND NOT above.inner_run
@@ -414,7 +419,7 @@ func (s *Store) JobRuns(ctx context.Context, job lineage.Ref, limit int) ([]stor
 		run := store.JobRun{Run: store.Run{Job: job}}
 		var outcome string
 		err := r.Scan(&run.ID, &run.Parent, &run.Start, &run.End, &outcome, &run.Error, &run.NominalStart, &run.Rows,
-			&run.EngineID, &run.Scheduled, &run.Reason)
+			&run.EngineID, &run.Scheduled, &run.Reason, &run.ReasonJob.Namespace, &run.ReasonJob.Name)
 		run.Outcome, run.Start, run.End = store.Outcome(outcome), utcp(run.Start), utcp(run.End)
 		run.NominalStart, run.Scheduled = utcp(run.NominalStart), utcp(run.Scheduled)
 		return run, err
@@ -434,10 +439,11 @@ const allJobRunsSQL = `WITH RECURSIVE cand AS (
     FROM runs r WHERE r.job_namespace = j.namespace AND r.job_name = j.name
     ORDER BY coalesce(r.started_at, r.ended_at) DESC NULLS LAST, r.id DESC LIMIT $1) c
 ), up AS (
-  SELECT c.id AS start, c.namespace, c.name, 0 AS depth, c.parent, NULL::timestamptz AS nominal_start, '' AS error, false AS same
+  SELECT c.id AS start, c.namespace, c.name, 0 AS depth, c.parent, NULL::timestamptz AS nominal_start, '' AS error,
+    '' AS job_namespace, '' AS job_name, false AS same
   FROM cand c WHERE c.parent <> ''
   UNION ALL
-  SELECT up.start, up.namespace, up.name, up.depth + 1, p.parent, p.nominal_start, p.error,
+  SELECT up.start, up.namespace, up.name, up.depth + 1, p.parent, p.nominal_start, p.error, p.job_namespace, p.job_name,
     p.job_namespace = up.namespace AND p.job_name = up.name
   FROM up CROSS JOIN LATERAL (
     SELECT p.parent, p.nominal_start, p.error, p.job_namespace, p.job_name FROM runs p
@@ -448,12 +454,16 @@ const allJobRunsSQL = `WITH RECURSIVE cand AS (
 ), above AS (
   SELECT start, bool_or(same) AS inner_run,
     (array_agg(nominal_start ORDER BY depth) FILTER (WHERE nominal_start IS NOT NULL))[1] AS scheduled,
-    (array_agg(error ORDER BY depth) FILTER (WHERE error <> ''))[1] AS reason
+    (array_agg(error ORDER BY depth) FILTER (WHERE error <> ''))[1] AS reason,
+    (array_agg(job_namespace ORDER BY depth) FILTER (WHERE error <> ''))[1] AS reason_namespace,
+    (array_agg(job_name ORDER BY depth) FILTER (WHERE error <> ''))[1] AS reason_name
   FROM up GROUP BY start
 )
 SELECT c.namespace, c.name, c.id::text, c.parent, c.started_at, c.ended_at, c.outcome, c.error, c.nominal_start,
   c.output_rows, c.engine_id, coalesce(a.inner_run, false), coalesce(c.nominal_start, a.scheduled),
-  CASE WHEN c.error = '' AND c.outcome = 'fail' THEN coalesce(a.reason, '') ELSE c.error END
+  CASE WHEN c.error = '' AND c.outcome = 'fail' THEN coalesce(a.reason, '') ELSE c.error END,
+  CASE WHEN c.error <> '' THEN c.namespace WHEN c.outcome = 'fail' THEN coalesce(a.reason_namespace, '') ELSE '' END,
+  CASE WHEN c.error <> '' THEN c.name WHEN c.outcome = 'fail' THEN coalesce(a.reason_name, '') ELSE '' END
 FROM cand c LEFT JOIN above a ON a.start = c.id
 ORDER BY c.namespace COLLATE "C", c.name COLLATE "C", coalesce(c.started_at, c.ended_at) DESC NULLS LAST, c.id DESC`
 
@@ -475,7 +485,8 @@ func (s *Store) AllJobRuns(ctx context.Context, limit int) (map[lineage.Ref][]st
 	var outcome string
 	var inner bool
 	_, err = pgx.ForEachRow(rows, []any{&run.Job.Namespace, &run.Job.Name, &run.ID, &run.Parent, &run.Start, &run.End,
-		&outcome, &run.Error, &run.NominalStart, &run.Rows, &run.EngineID, &inner, &run.Scheduled, &run.Reason}, func() error {
+		&outcome, &run.Error, &run.NominalStart, &run.Rows, &run.EngineID, &inner, &run.Scheduled, &run.Reason,
+		&run.ReasonJob.Namespace, &run.ReasonJob.Name}, func() error {
 		seen[run.Job]++
 		if inner || len(out[run.Job]) == limit {
 			return nil

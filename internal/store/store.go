@@ -168,6 +168,9 @@ type JobRun struct {
 	// Reason is the error of a run that failed, or of the nearest run
 	// above it that has one. It is empty for a run that did not fail.
 	Reason string
+	// ReasonJob is the job whose run gave Reason, which another team may
+	// own; zero without a reason.
+	ReasonJob lineage.Ref
 }
 
 // Graph is every recorded dataset, job and edge.

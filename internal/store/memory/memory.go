@@ -293,6 +293,9 @@ func (s *Store) AllJobRuns(ctx context.Context, limit int) (map[lineage.Ref][]st
 // of the same job.
 func (s *Store) climb(r store.Run) (store.JobRun, bool) {
 	jr := store.JobRun{Run: r, Scheduled: r.NominalStart, Reason: r.Error}
+	if r.Error != "" {
+		jr.ReasonJob = r.Job
+	}
 	at := r
 	for range store.MaxParents {
 		p, ok := s.runs[at.Parent]
@@ -305,8 +308,8 @@ func (s *Store) climb(r store.Run) (store.JobRun, bool) {
 		if jr.Scheduled == nil {
 			jr.Scheduled = p.NominalStart
 		}
-		if jr.Reason == "" && r.Outcome == store.Failed {
-			jr.Reason = p.Error
+		if jr.Reason == "" && r.Outcome == store.Failed && p.Error != "" {
+			jr.Reason, jr.ReasonJob = p.Error, p.Job
 		}
 		at = p.Run
 	}
