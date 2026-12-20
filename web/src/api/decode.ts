@@ -10,7 +10,7 @@
 import {
   DIRECTIONS, FLOWS, KINDS, KINDS_BY_ROLE, ROLES, STATES, SUMMARY_ROLES,
   type Alive, type Detail, type Edge, type Evidence, type Figure, type History, type HistoryRun, type Hop,
-  type Journey, type Kind, type Role, type Summaries, type Summary,
+  type Journey, type Kind, type Me, type Role, type Summaries, type Summary,
 } from './types';
 
 export class DecodeError extends Error {}
@@ -253,4 +253,17 @@ export function decodeHistory(v: unknown): History {
 export function decodeAlive(v: unknown): Alive {
   const o = obj(v, 'alive', FIELDS.Alive);
   return { at: date(o.at, 'at'), everySeconds: int(o.everySeconds, 'everySeconds') };
+}
+
+// internal/session writes this one, not internal/journey.
+const ME: Fields = { required: { name: 'string', teams: 'list:string', admin: 'bool' }, optional: {} };
+
+const bool = (v: unknown, at: string): boolean => {
+  if (typeof v !== 'boolean') throw new DecodeError(`${at}: not a boolean`);
+  return v;
+};
+
+export function decodeMe(v: unknown): Me {
+  const o = obj(v, 'me', ME);
+  return { name: str(o.name, 'name'), teams: list(o.teams, 'teams', str), admin: bool(o.admin, 'admin') };
 }

@@ -5,14 +5,14 @@ import { ArrowLeft } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { decodeSummaries } from '../api/decode';
 import { fetchJSON } from '../api/fetchJSON';
-import type { Summaries } from '../api/types';
+import type { Me, Summaries } from '../api/types';
 import { Glyph, STATE_WORD } from '../graph/Glyph';
 import { KindIcon } from '../graph/KindIcon';
 import { journeyHref, navigate } from '../router';
 import { figureText } from '../time';
 
 /** The team's dashboards and end tables, worst first, with search. */
-export function Home({ fetcher = fetch, focusSearch = false }: { fetcher?: typeof fetch; focusSearch?: boolean }) {
+export function Home({ fetcher = fetch, focusSearch = false, me }: { fetcher?: typeof fetch; focusSearch?: boolean; me?: Me }) {
   const [list, setList] = useState<Summaries | 'loading' | string>('loading');
   const [q, setQ] = useState('');
   useEffect(() => {
@@ -21,6 +21,15 @@ export function Home({ fetcher = fetch, focusSearch = false }: { fetcher?: typeo
 
   if (list === 'loading') return <p className="sv-status" role="status">Loading the journeys…</p>;
   if (typeof list === 'string') return <p className="sv-status sv-status-failed" role="status">The journeys could not be loaded: {list}</p>;
+  if (me && !me.admin && me.teams.length === 0) {
+    return (
+      <section className="sv-home">
+        <h1>Journeys</h1>
+        <p className="sv-status">You are logged in as {me.name}, but none of your groups names a team, so there is no journey to show.
+          Whoever manages your groups can add you to a team.</p>
+      </section>
+    );
+  }
   const needle = q.trim().toLowerCase();
   const shown = list.journeys.filter((s) => !needle || s.name.toLowerCase().includes(needle) || s.team.toLowerCase().includes(needle));
 

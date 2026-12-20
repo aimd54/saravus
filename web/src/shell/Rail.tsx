@@ -1,8 +1,10 @@
 // Copyright The saravus Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { List, Moon, Route as RouteIcon, Search, Sun } from 'lucide-react';
+import { List, LogOut, Moon, Route as RouteIcon, Search, Sun } from 'lucide-react';
 import { useState } from 'react';
+import { logOut } from '../api/session';
+import type { Me } from '../api/types';
 import { navigate, type Route } from '../router';
 import { Mark } from './Mark';
 import { applyTheme, initialTheme, type Theme } from './theme';
@@ -11,7 +13,13 @@ function lastJourney(): string | null {
   try { return sessionStorage.getItem('saravus.lastJourney'); } catch { return null; }
 }
 
-export function Rail({ route }: { route: Route }) {
+function describe(me: Me): string {
+  if (me.admin) return `${me.name}, admin`;
+  return me.teams.length ? `${me.name}, ${me.teams.join(', ')}` : `${me.name}, in no team`;
+}
+
+export function Rail({ route, me }: { route: Route; me?: Me }) {
+  const [refused, setRefused] = useState(false);
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const flip = () => {
     const t = theme === 'dark' ? 'light' : 'dark';
@@ -36,6 +44,11 @@ export function Rail({ route }: { route: Route }) {
       <button type="button" className="sv-rail-theme" aria-label={theme === 'dark' ? 'Light theme' : 'Dark theme'} onClick={flip}>
         {theme === 'dark' ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
       </button>
+      {me && (
+        <button type="button" aria-label={`Log out ${describe(me)}`} title={refused ? 'The logout failed; try again' : `Log out ${describe(me)}`}
+          onClick={() => void logOut().then((ok) => setRefused(!ok))}><LogOut size={17} aria-hidden="true" /></button>
+      )}
+      {refused && <span role="alert" className="sv-visually-hidden">The logout failed; try again</span>}
     </nav>
   );
 }

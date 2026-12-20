@@ -74,6 +74,7 @@ body {
 .sv-rail button[aria-current='page'] { color: var(--sv-accent); background: var(--sv-surface); }
 .sv-rail button:disabled { opacity: 0.35; cursor: default; }
 .sv-rail-theme { margin-top: auto; }
+.sv-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .sv-main { flex: 1; min-width: 0; overflow: auto; }
 .sv-home, .sv-history { max-width: 960px; padding: 24px 32px; }
 .sv-home h1, .sv-history h1 { font-size: 20px; font-weight: 650; margin: 0 0 12px; }

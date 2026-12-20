@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { DecodeError, decodeAlive, decodeHistory, decodeJourney, decodeSummaries } from './decode';
+import { DecodeError, decodeAlive, decodeHistory, decodeJourney, decodeMe, decodeSummaries } from './decode';
 
 const base = () => ({
   root: 'a', direction: 'upstream', depth: 3, observedAt: '2026-10-16T02:40:00Z',
@@ -99,4 +99,10 @@ describe('decodeAlive', () => {
     expect(() => decodeAlive({ at: '2026-11-05T02:40:00Z', everySeconds: 10, extra: 1 })).toThrow(/unexpected field extra/);
     expect(() => decodeAlive({ at: '2026-11-05T02:40:00Z' })).toThrow(/missing everySeconds/);
   });
+});
+
+it('reads who is logged in, as internal/server writes it', () => {
+  expect(decodeMe(JSON.parse('{"name":"alice","teams":["team-sales"],"admin":false}'))).toEqual({ name: 'alice', teams: ['team-sales'], admin: false });
+  expect(() => decodeMe({ name: 'alice', teams: [], admin: false, token: 'x' })).toThrow();
+  expect(() => decodeMe({ name: 'alice', teams: null, admin: 'no' })).toThrow();
 });

@@ -152,3 +152,12 @@ it('says the store cannot be reached when there is no journey yet', async () => 
   view(t);
   expect(await screen.findByText('The store cannot be reached; trying again.')).toBeInTheDocument();
 });
+
+it('says when it is the identity provider that cannot be reached', async () => {
+  const t: Transport = {
+    fetch: (async () => new Response('{"error":"the identity provider cannot be reached"}', { status: 503 })) as typeof fetch,
+    EventSource: FakeSource as unknown as typeof EventSource,
+  };
+  view(t);
+  expect(await screen.findByText('The identity provider cannot be reached; trying again.')).toBeInTheDocument();
+});

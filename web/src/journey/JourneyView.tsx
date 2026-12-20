@@ -10,6 +10,9 @@ import { historyHref, journeyHref, MAX_DEPTH, navigate, parseJourneyParams, type
 import { clock } from '../time';
 import { Toolbar } from './Toolbar';
 
+/** The server's message as the start of a sentence. */
+const sentence = (m = 'the store cannot be reached') => m.charAt(0).toUpperCase() + m.slice(1);
+
 export function JourneyView({ id, search, engine, transport }: { id: string; search: URLSearchParams; engine: LayoutEngine; transport?: Transport }) {
   const params = parseJourneyParams(search);
   const { direction, depth, open } = params;
@@ -47,7 +50,7 @@ export function JourneyView({ id, search, engine, transport }: { id: string; sea
       {live.status === 'loading' && <p className="sv-status" role="status">Loading the journey…</p>}
       {live.status === 'missing' && <p className="sv-status" role="status">No hop is named “{id}”. <a href="/">Back to the journeys</a></p>}
       {live.status === 'failed' && !j && <p className="sv-status sv-status-failed" role="status">The journey could not be loaded: {live.message}</p>}
-      {live.status === 'unavailable' && !j && <p className="sv-status sv-status-failed" role="status">The store cannot be reached; trying again.</p>}
+      {live.status === 'unavailable' && !j && <p className="sv-status sv-status-failed" role="status">{sentence(live.message)}; trying again.</p>}
       {j && (
         <ReactFlowProvider>
           <Canvas journey={j} open={open} toggled={toggled} engine={engine} onToggle={toggle} viewKey={href({})}
@@ -57,7 +60,7 @@ export function JourneyView({ id, search, engine, transport }: { id: string; sea
                 <p className="sv-banner" role="status">Connection lost. Showing the journey as observed at {clock(j.observedAt)}; reconnecting.</p>
               )}
               {live.status === 'unavailable' && (
-                <p className="sv-banner" role="status">The store cannot be reached. Showing the journey as observed at {clock(j.observedAt)}; trying again.</p>
+                <p className="sv-banner" role="status">{sentence(live.message)}. Showing the journey as observed at {clock(j.observedAt)}; trying again.</p>
               )}
               {j.hops.length === 1 && j.edges.length === 0 && (
                 <p className="sv-banner" role="status">No lineage has been reported for this hop yet.</p>

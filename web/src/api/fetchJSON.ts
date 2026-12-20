@@ -1,6 +1,8 @@
 // Copyright The saravus Authors
 // SPDX-License-Identifier: Apache-2.0
 
+import { logIn } from './session';
+
 /** Why a request failed: no answer came, or it was cut off; the server
  *  answered with an error; or the answer was not what the decoder
  *  accepts. */
@@ -15,14 +17,20 @@ export type Fetched<T> =
 const failed = (cause: FailureCause, e: unknown) =>
   ({ status: 'failed', cause, message: e instanceof Error ? e.message : String(e) }) as const;
 
+/** Asks for url and decodes the answer. On a 401 the browser leaves to log
+ *  in, and the promise never settles: the page stays as it is until then. */
 export async function fetchJSON<T>(url: string, decode: (v: unknown) => T, f: typeof fetch = fetch): Promise<Fetched<T>> {
   let text: string;
   try {
     const res = await f(url, { headers: { Accept: 'application/json' } });
+    if (res.status === 401) {
+      logIn();
+      return await new Promise<never>(() => {});
+    }
     if (res.status === 404) return { status: 'missing' };
     if (res.status === 503) {
-      // The server says the store cannot be reached with a JSON error; a
-      // proxy's 503 has none and stays a failed request.
+      // The server says with a JSON error that the store or the identity
+      // provider cannot be reached; a proxy's 503 has none and stays a failed request.
       const text = await res.text();
       try {
         const b = JSON.parse(text) as { error?: unknown };

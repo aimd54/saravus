@@ -3,10 +3,13 @@
 
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import { browser } from '../api/session';
 import { Rail } from './Rail';
 
 afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   sessionStorage.clear();
   localStorage.clear();
   delete document.documentElement.dataset.theme;
@@ -47,4 +50,31 @@ it('switches the theme and keeps the choice', async () => {
   expect(document.documentElement.dataset.theme).toBe('dark');
   expect(localStorage.getItem('saravus.theme')).toBe('dark');
   expect(screen.getByRole('button', { name: 'Light theme' })).toBeInTheDocument();
+});
+
+it('shows nobody and no logout without a login', () => {
+  render(<Rail route={{ name: 'home' }} />);
+  expect(screen.queryByRole('button', { name: /Log out/ })).toBeNull();
+});
+
+it('names who is logged in on the logout button', () => {
+  const { rerender } = render(<Rail route={{ name: 'home' }} me={{ name: 'alice', teams: ['team-care', 'team-sales'], admin: false }} />);
+  expect(screen.getByRole('button', { name: 'Log out alice, team-care, team-sales' })).toBeEnabled();
+  rerender(<Rail route={{ name: 'home' }} me={{ name: 'alice', teams: [], admin: true }} />);
+  expect(screen.getByRole('button', { name: 'Log out alice, admin' })).toBeEnabled();
+  rerender(<Rail route={{ name: 'home' }} me={{ name: 'alice', teams: [], admin: false }} />);
+  expect(screen.getByRole('button', { name: 'Log out alice, in no team' })).toBeEnabled();
+});
+
+it('logs out, and says when that fails', async () => {
+  const go = vi.spyOn(browser, 'go').mockImplementation(() => {});
+  const f = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response('', { status: 403 })).mockResolvedValueOnce(new Response('{"next":"/auth/logged-out"}'));
+  vi.stubGlobal('fetch', f);
+  render(<Rail route={{ name: 'home' }} me={{ name: 'alice', teams: [], admin: true }} />);
+  const button = screen.getByRole('button', { name: /Log out/ });
+  await userEvent.click(button);
+  expect(await screen.findByRole('alert')).toHaveTextContent('The logout failed; try again');
+  expect(go).not.toHaveBeenCalled();
+  await userEvent.click(button);
+  await vi.waitFor(() => expect(go).toHaveBeenCalledWith('/auth/logged-out'));
 });

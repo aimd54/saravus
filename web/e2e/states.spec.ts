@@ -170,7 +170,7 @@ test('a store that cannot be reached keeps the journey and says so', async ({ pa
   const banner = page.getByText(/The store cannot be reached\. Showing the journey as observed at 02:40:00; trying again\./);
   await expect(banner).toBeVisible();
   await expect(page.locator('[data-hop]')).toHaveCount(9);
-  await expect(page.locator('.sv-live')).toContainText('store unavailable');
+  await expect(page.locator('.sv-live')).toContainText('unavailable · observed');
   up = true;
   await expect(page.locator('.sv-live')).toContainText('live', { timeout: 15_000 });
   await expect(banner).toBeHidden();

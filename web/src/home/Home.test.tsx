@@ -69,3 +69,13 @@ it('says when the store cannot be reached', async () => {
   render(<Home fetcher={(async () => new Response('{"error":"the store cannot be reached"}', { status: 503 })) as typeof fetch} />);
   expect(await screen.findByText('The journeys could not be loaded: the store cannot be reached')).toBeInTheDocument();
 });
+
+it('says why someone in no team sees nothing', async () => {
+  const none = (async () => new Response('{"observedAt":"2026-12-20T10:00:00Z","journeys":[]}')) as typeof fetch;
+  const { rerender } = render(<Home fetcher={none} me={{ name: 'alice', teams: [], admin: false }} />);
+  expect(await screen.findByText(/You are logged in as alice, but none of your groups names a team/)).toBeInTheDocument();
+  rerender(<Home fetcher={none} me={{ name: 'alice', teams: ['team-sales'], admin: false }} />);
+  expect(screen.queryByText(/none of your groups/)).toBeNull();
+  rerender(<Home fetcher={none} me={{ name: 'alice', teams: [], admin: true }} />);
+  expect(screen.queryByText(/none of your groups/)).toBeNull();
+});

@@ -25,7 +25,7 @@ it('draws a new beat for each refresh, which starts its animation again', () => 
 it('says when the store cannot be reached, with the observation time', () => {
   const j = decodeJourney(JSON.parse(readFileSync(join(__dirname, '../../../internal/demo/testdata/journey.json'), 'utf8')));
   const { container } = render(<LiveIndicator live={{ status: 'unavailable', refreshes: 0, journey: j }} />);
-  expect(container.querySelector('.sv-live')).toHaveTextContent(`store unavailable · observed ${clock(j.observedAt)}`);
+  expect(container.querySelector('.sv-live')).toHaveTextContent(`unavailable · observed ${clock(j.observedAt)}`);
   expect(container.querySelector('.sv-live-unavailable')).not.toBeNull();
 });
 

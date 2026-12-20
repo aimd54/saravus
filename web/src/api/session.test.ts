@@ -1,0 +1,39 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { afterEach, expect, it, vi } from 'vitest';
+import { fetchJSON } from './fetchJSON';
+import { browser, logOut } from './session';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  history.replaceState(null, '', '/');
+});
+
+it('leaves to log in on a 401, to come back to the same page, and settles nothing', async () => {
+  const go = vi.spyOn(browser, 'go').mockImplementation(() => {});
+  history.replaceState(null, '', '/journey/a?depth=5&open=b,c');
+  const settled = vi.fn();
+  void fetchJSON('/x', (v) => v, (async () => new Response('{"error":"log in first"}', { status: 401 })) as typeof fetch).then(settled);
+  await vi.waitFor(() => expect(go).toHaveBeenCalledOnce());
+  const to = new URL(go.mock.calls[0]![0], 'https://saravus.internal');
+  expect(to.pathname).toBe('/auth/login');
+  expect(to.searchParams.get('return')).toBe('/journey/a?depth=5&open=b,c');
+  await new Promise((r) => setTimeout(r, 10));
+  expect(settled).not.toHaveBeenCalled();
+});
+
+it('logs out with a POST and goes where the server says', async () => {
+  const go = vi.spyOn(browser, 'go').mockImplementation(() => {});
+  const f = vi.fn(async () => new Response('{"next":"https://sso.internal/logout"}'));
+  expect(await logOut(f as typeof fetch)).toBe(true);
+  expect(f).toHaveBeenCalledWith('/auth/logout', { method: 'POST' });
+  expect(go).toHaveBeenCalledWith('https://sso.internal/logout');
+});
+
+it('stays when the logout is refused or lost', async () => {
+  const go = vi.spyOn(browser, 'go').mockImplementation(() => {});
+  expect(await logOut((async () => new Response('', { status: 403 })) as typeof fetch)).toBe(false);
+  expect(await logOut((async () => { throw new TypeError('Failed to fetch'); }) as typeof fetch)).toBe(false);
+  expect(go).not.toHaveBeenCalled();
+});

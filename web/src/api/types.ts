@@ -75,6 +75,9 @@ export interface Summary {
 }
 export interface Summaries { observedAt: Date; journeys: Summary[] }
 
+/** Who is logged in. */
+export interface Me { name: string; teams: string[]; admin: boolean }
+
 export interface HistoryRun { id: string; start: Date; end: Date; state: State; rows?: number; reason?: string }
 export interface History { hop: Hop; observedAt: Date; runs: HistoryRun[] }
 
