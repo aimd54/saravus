@@ -166,7 +166,7 @@ func TestATableIsReadFromTheCatalog(t *testing.T) {
 	if s.Last.Location() != time.UTC || s.Log[0].Location() != time.UTC {
 		t.Fatalf("times in %v and %v", s.Last.Location(), s.Log[0].Location())
 	}
-	if s.Added == nil || *s.Added != 1 || s.EngineID != "04fd7a1e876d8e562781f8819aba2641" || s.Engine != "flink" || len(s.Log) != 25 {
+	if s.Added == nil || *s.Added != 1 || s.EngineID != "04fd7a1e876d8e562781f8819aba2641" || s.Engine != "flink" || len(s.Log) != 25 || s.Rewrites != 0 {
 		t.Fatalf("snapshots %+v", s)
 	}
 	r.Table(context.Background(), ingest)

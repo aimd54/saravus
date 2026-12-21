@@ -71,6 +71,8 @@ func TestSnapshot(t *testing.T) {
 			journey.StateUnknown, "", "Written at", "no job writing it has a cadence"},
 		{"never written", found(func(s *health.Snapshots) { s.Last, s.Added, s.Log = nil, nil, nil }), []health.Job{stream}, written,
 			journey.StateUnknown, "no write", "Unknown", "the catalog holds no snapshot of it"},
+		{"only rewrites kept", found(func(s *health.Snapshots) { s.Last, s.Added, s.Log, s.Rewrites = nil, nil, nil, 1 }), []health.Job{stream}, written,
+			journey.StateUnknown, "no write", "Unknown", "the catalog keeps no write of it, only 1 snapshot that rewrote files"},
 		// The batch job's last run ended at 02:11 on the 9th; the catalog
 		// says the table was written at 03:00 on the 10th, by Spark.
 		{"a batch writer past due", found(func(s *health.Snapshots) {
@@ -147,12 +149,12 @@ func TestSnapshotWithNoKnownWriter(t *testing.T) {
 			journey.StateLate, "due 02:00", "Late: expected by 10 Nov 02:00 UTC", "Written at 9 Nov 02:00 UTC by spark, 3 rows added"},
 		{"enough snapshots", nightly[4:], last.Add(2 * day),
 			journey.StateLate, "due 10 Nov", "Late: expected by 10 Nov 02:00 UTC", "Written at 9 Nov 02:00 UTC by spark, 3 rows added"},
-		{"too few snapshots", nightly[5:], last.Add(30 * day),
-			journey.StateUnknown, "", "Written at 9 Nov 02:00 UTC by spark, 3 rows added", "no job has been seen writing it: 4 snapshots kept, and a cadence takes 5"},
-		{"one snapshot", nightly[8:], last.Add(30 * day),
-			journey.StateUnknown, "", "Written at 9 Nov 02:00 UTC by spark, 3 rows added", "no job has been seen writing it: 1 snapshot kept, and a cadence takes 5"},
-		{"irregular snapshots", []time.Time{at(11, 1, 2, 0), at(11, 1, 3, 0), at(11, 4, 9, 0), at(11, 4, 9, 30), at(11, 8, 1, 0), last}, last.Add(30 * day),
-			journey.StateUnknown, "", "Written at 9 Nov 02:00 UTC by spark, 3 rows added", "no job has been seen writing it: its snapshots are too irregular to expect the next one"},
+		{"too few writes", nightly[5:], last.Add(30 * day),
+			journey.StateUnknown, "", "Written at 9 Nov 02:00 UTC by spark, 3 rows added", "no job has been seen writing it: 4 writes kept, and a cadence takes 5"},
+		{"one write", nightly[8:], last.Add(30 * day),
+			journey.StateUnknown, "", "Written at 9 Nov 02:00 UTC by spark, 3 rows added", "no job has been seen writing it: 1 write kept, and a cadence takes 5"},
+		{"irregular writes", []time.Time{at(11, 1, 2, 0), at(11, 1, 3, 0), at(11, 4, 9, 0), at(11, 4, 9, 30), at(11, 8, 1, 0), last}, last.Add(30 * day),
+			journey.StateUnknown, "", "Written at 9 Nov 02:00 UTC by spark, 3 rows added", "no job has been seen writing it: its writes are too irregular to expect the next one"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := health.Snapshots{Asked: true, Found: true, Last: &last, Added: ptr(int64(3)), Engine: "spark", Log: tc.log}
@@ -185,12 +187,14 @@ func TestNeighbour(t *testing.T) {
 			"another team's table is judged by the catalog alone; catalog unavailable: the catalog refused the request (403)"},
 		{"no such table", health.Snapshots{Asked: true}, last, journey.StateUnknown, "", "Unknown", "another team's table is judged by the catalog alone, which has no such table"},
 		{"never written", with(func(s *health.Snapshots) { s.Last, s.Log = nil, nil }), last, journey.StateUnknown, "no write", "Unknown", "the catalog holds no snapshot of it"},
+		{"only rewrites kept", with(func(s *health.Snapshots) { s.Last, s.Log, s.Rewrites = nil, nil, 3 }), last, journey.StateUnknown, "no write", "Unknown",
+			"the catalog keeps no write of it, only 3 snapshots that rewrote files"},
 		{"on time", found, last.Add(12 * time.Hour), journey.StateOK, "written", "Written at 9 Nov 02:00 UTC by spark, 3 rows added", ""},
 		{"written by the viewer's job", with(func(s *health.Snapshots) { s.EngineID = "ABC" }), last.Add(12 * time.Hour), journey.StateOK, "written",
 			"Written at 9 Nov 02:00 UTC by mine, 3 rows added", ""},
 		{"overdue", found, last.Add(day + 11*minute), journey.StateLate, "due 02:00", "Late: expected by 10 Nov 02:00 UTC", "Written at 9 Nov 02:00 UTC by spark, 3 rows added"},
-		{"too few snapshots", with(func(s *health.Snapshots) { s.Log = nightly[6:] }), last, journey.StateUnknown, "",
-			"Written at 9 Nov 02:00 UTC by spark, 3 rows added", "3 snapshots kept, and a cadence takes 5"},
+		{"too few writes", with(func(s *health.Snapshots) { s.Log = nightly[6:] }), last, journey.StateUnknown, "",
+			"Written at 9 Nov 02:00 UTC by spark, 3 rows added", "3 writes kept, and a cadence takes 5"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			v := r.Neighbour(tc.s, []health.Job{own}, tc.now)

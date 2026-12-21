@@ -137,8 +137,8 @@ func (r *Reader) Lag(ctx context.Context, job, team string) health.Answer {
 	return r.metrics.Lag(ctx, job, team)
 }
 
-// Table reads the snapshots of the table a dataset is, when a table map
-// names it.
+// Table reads the writes and rewrites of the table a dataset is, when a
+// table map names it.
 func (r *Reader) Table(ctx context.Context, d lineage.Ref) health.Snapshots {
 	if r.catalog == nil {
 		return health.Snapshots{}
@@ -161,13 +161,14 @@ func (r *Reader) Table(ctx context.Context, d lineage.Ref) health.Snapshots {
 	if t.err != nil {
 		return health.Snapshots{Asked: true, Err: t.err}
 	}
-	s := health.Snapshots{Asked: true, Found: t.table.Found, Log: make([]time.Time, len(t.table.Log))}
-	for i, at := range t.table.Log {
+	tb := t.table
+	s := health.Snapshots{Asked: true, Found: tb.Found, Log: make([]time.Time, len(tb.Writes)), Rewrites: len(tb.Log) - len(tb.Writes)}
+	for i, at := range tb.Writes {
 		s.Log[i] = at.UTC()
 	}
-	if c := t.table.Current; c != nil {
-		at := c.At.UTC()
-		s.Last, s.Added, s.EngineID, s.Engine = &at, c.AddedRecords, c.FlinkJobID, c.Engine
+	if w := tb.LastWrite; w != nil {
+		at := w.At.UTC()
+		s.Last, s.Added, s.EngineID, s.Engine = &at, w.AddedRecords, w.FlinkJobID, w.Engine
 	}
 	return s
 }

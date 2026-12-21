@@ -175,7 +175,7 @@ func (r Rules) Table(jobs []Job, now time.Time) Verdict {
 }
 
 // noWriter starts the reason of a table without a known writer whose
-// snapshots give no cadence.
+// writes give no cadence.
 const noWriter = "no job has been seen writing it: "
 
 // write is a table's last write: when, by whom, and how many rows it
