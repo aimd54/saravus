@@ -73,7 +73,9 @@ type discovery struct {
 }
 
 const (
-	assertionType = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
+	assertionType   = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
+	exchangeGrant   = "urn:ietf:params:oauth:grant-type:token-exchange"
+	accessTokenType = "urn:ietf:params:oauth:token-type:access_token" //nolint:gosec // G101: the name of a token type
 	// rediscover is how soon a failed discovery is tried again.
 	rediscover = 5 * time.Second
 	// defaultLifetime is an access token's when the provider gives none.
@@ -201,6 +203,18 @@ func (c *Client) Refresh(ctx context.Context, refresh string, was Person) (Token
 		return Tokens{}, fmt.Errorf("%w: a refresh named another person or login", ErrToken)
 	}
 	return t, nil
+}
+
+// Exchange trades a person's access token for one naming audience, which
+// the provider grants through scope. Only the access token and its
+// lifetime are kept from the answer.
+func (c *Client) Exchange(ctx context.Context, access, audience, scope string) (Tokens, error) {
+	t, err := c.grant(ctx, url.Values{"grant_type": {exchangeGrant}, "subject_token": {access},
+		"subject_token_type": {accessTokenType}, "audience": {audience}, "scope": {scope}})
+	if err != nil {
+		return Tokens{}, err
+	}
+	return Tokens{Access: t.Access, Lifetime: t.Lifetime}, nil
 }
 
 // grant asks the token endpoint and checks the ID token it gives.

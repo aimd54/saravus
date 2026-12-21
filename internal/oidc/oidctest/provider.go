@@ -39,7 +39,8 @@ const Credential = "the-clients-assertion"
 type Behaviour struct {
 	// Status, when set, is what every request is answered with.
 	Status int
-	// Ended makes every refresh refused, as after a logout there.
+	// Ended makes every refresh and every exchange refused, as after a
+	// logout there.
 	Ended bool
 	// NoRefreshToken and NoIDToken leave those out: the first of every
 	// answer, the second of a refresh's.
@@ -58,6 +59,8 @@ type Behaviour struct {
 	Header func(http.Header)
 	// Wait, when set, is called before a refresh is answered.
 	Wait func()
+	// WaitExchange, when set, is called before an exchange is answered.
+	WaitExchange func()
 }
 
 // Provider is an identity provider for tests.
@@ -76,6 +79,8 @@ type Provider struct {
 	issued    []string
 	refreshes int
 	form      url.Values
+	accesses  []string // every access token given out
+	exchanges int
 }
 
 // New starts a provider, stopped when the test ends.
@@ -129,6 +134,9 @@ func (p *Provider) Issued() []string { p.mu.Lock(); defer p.mu.Unlock(); return 
 
 // Asked is the last form posted to the token endpoint.
 func (p *Provider) Asked() url.Values { p.mu.Lock(); defer p.mu.Unlock(); return p.form }
+
+// Exchanges counts the exchanges asked for.
+func (p *Provider) Exchanges() int { p.mu.Lock(); defer p.mu.Unlock(); return p.exchanges }
 
 func (p *Provider) discovery(w http.ResponseWriter, _ *http.Request) {
 	b := p.behaviour()
@@ -204,6 +212,32 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		p.grant(w, "refresh", b, "")
+	case "urn:ietf:params:oauth:grant-type:token-exchange":
+		p.mu.Lock()
+		p.exchanges++
+		known := slices.Contains(p.accesses, f.Get("subject_token"))
+		p.mu.Unlock()
+		if b.WaitExchange != nil {
+			b.WaitExchange()
+		}
+		audience, scopes := f.Get("audience"), strings.Fields(f.Get("scope"))
+		if audience == "" && len(scopes) == 1 {
+			audience = scopes[0]
+		}
+		switch {
+		case !known || b.Ended || f.Get("subject_token_type") != "urn:ietf:params:oauth:token-type:access_token":
+			refuse(w, "exchange-after-logout")
+		case audience == "reports" && slices.Contains(scopes, "reports"):
+			refuse(w, "audience-and-scope-not-allowed")
+		case audience == "reports":
+			refuse(w, "audience-not-allowed")
+		case audience != "metrics" && audience != "catalog":
+			refuse(w, "audience-unknown")
+		case !slices.Contains(scopes, audience):
+			refuse(w, "audience-without-scope")
+		default:
+			p.exchanged(w, audience)
+		}
 	default:
 		refuse(w, "exchange-after-logout")
 	}
@@ -231,7 +265,9 @@ func (p *Provider) grant(w http.ResponseWriter, name string, b Behaviour, nonce 
 		sign = p.Sign
 	}
 	p.mu.Lock()
-	out := map[string]any{"access_token": p.next("access"), "expires_in": a.ExpiresIn, "token_type": "Bearer"}
+	access := p.next("access")
+	p.accesses = append(p.accesses, access)
+	out := map[string]any{"access_token": access, "expires_in": a.ExpiresIn, "token_type": "Bearer"}
 	if !b.NoRefreshToken {
 		p.refresh = p.next("refresh")
 		out["refresh_token"] = p.refresh
@@ -243,6 +279,20 @@ func (p *Provider) grant(w http.ResponseWriter, name string, b Behaviour, nonce 
 	}
 	p.mu.Unlock()
 	answer(w, http.StatusOK, out)
+}
+
+// exchanged answers as Keycloak did when recorded exchanging for
+// audience: an access token and its lifetime, nothing else.
+func (p *Provider) exchanged(w http.ResponseWriter, audience string) {
+	a, err := identity.Read(audience)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusTeapot)
+		return
+	}
+	p.mu.Lock()
+	tok := p.next("exchanged-" + audience)
+	p.mu.Unlock()
+	answer(w, http.StatusOK, map[string]any{"access_token": tok, "expires_in": a.ExpiresIn, "token_type": "Bearer"})
 }
 
 // Sign signs claims with the provider's key.

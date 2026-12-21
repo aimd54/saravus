@@ -288,3 +288,45 @@ func TestAClientSecretIsSentAsTheProviderTakesIt(t *testing.T) {
 		}
 	}
 }
+
+// The form is the one Keycloak was recorded answering; a refusal names
+// the status and the error, never the provider's description.
+func TestAnExchangeNamesTheAudienceThroughItsScope(t *testing.T) {
+	p := oidctest.New(t)
+	c := oidc.NewClient(p.Login(t, public), time.Now)
+	in, err := c.Redeem(ctx, code(t, c, "n", "v"), "v", "n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.Exchange(ctx, in.Access, "metrics", "metrics")
+	if err != nil || !strings.HasPrefix(got.Access, "secret-exchanged-metrics-") || got.Lifetime != 5*time.Minute || got.Refresh != "" || got.Person != nil {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	asked := p.Asked()
+	for k, want := range map[string]string{
+		"grant_type": "urn:ietf:params:oauth:grant-type:token-exchange", "subject_token": in.Access,
+		"subject_token_type": "urn:ietf:params:oauth:token-type:access_token", "audience": "metrics", "scope": "metrics",
+		"client_id": "saravus", "client_assertion": oidctest.Credential,
+	} {
+		if asked.Get(k) != want {
+			t.Errorf("%s = %q, want %q", k, asked.Get(k), want)
+		}
+	}
+	for _, tc := range []struct{ audience, scope, want string }{
+		{"reports", "reports", `the provider refused with 400 "invalid_scope"`},
+		{"reports", "", `the provider refused with 400 "invalid_request"`},
+		{"metrics", "", `the provider refused with 400 "invalid_request"`},
+	} {
+		if _, err := c.Exchange(ctx, in.Access, tc.audience, tc.scope); !errors.Is(err, oidc.ErrRefused) || err.Error() != tc.want {
+			t.Errorf("%s through %q: %v, want %q", tc.audience, tc.scope, err, tc.want)
+		}
+	}
+	p.Set(func(b *oidctest.Behaviour) { b.Ended = true })
+	if _, err := c.Exchange(ctx, in.Access, "metrics", "metrics"); !errors.Is(err, oidc.ErrRefused) {
+		t.Errorf("after a logout there: %v", err)
+	}
+	p.Set(func(b *oidctest.Behaviour) { b.Ended, b.Status = false, http.StatusServiceUnavailable })
+	if _, err := c.Exchange(ctx, in.Access, "metrics", "metrics"); !errors.Is(err, oidc.ErrUnreachable) {
+		t.Errorf("with the provider down: %v", err)
+	}
+}
