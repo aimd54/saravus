@@ -96,6 +96,11 @@ metrics:
   # Read on every request; without it no token is sent. Refused beside
   # login: everyone would see what this one token may read.
   # tokenFile: /var/run/secrets/saravus/metrics-token
+  # Beside a login, the person's token is exchanged for one naming this
+  # audience, through the scope that carries it, and the API is asked
+  # with that. Beside a login and without them, the API is not asked.
+  audience: metrics
+  scope: metrics
   timeout: 5s
   # Placeholders go inside a quoted label value: {{job.name}} is the name
   # in lineage, {{job.metricName}} the same with every character outside
@@ -124,6 +129,11 @@ catalog:
   # Read on every request; without it no token is sent. Refused beside
   # login: everyone would see what this one token may read.
   # tokenFile: /var/run/secrets/saravus/catalog-token
+  # Beside a login, the person's token is exchanged for one naming this
+  # audience, through the scope that carries it, and the API is asked
+  # with that. Beside a login and without them, the API is not asked.
+  audience: catalog
+  scope: catalog
   timeout: 5s
   # The first map whose match covers a dataset's whole namespace/name,
   # after aliases, names its table, with $1 and so on taken from the

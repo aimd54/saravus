@@ -41,13 +41,21 @@ type Config struct {
 	Login *Login `yaml:"login"`
 }
 
+// Exchange names what, beside a login, a person's token is exchanged for
+// to read an API: the audience, and the scope that carries it.
+type Exchange struct {
+	Audience string `yaml:"audience"`
+	Scope    string `yaml:"scope"`
+}
+
 // Catalog is the Iceberg REST catalog tables are judged by, and which
 // datasets are its tables.
 type Catalog struct {
 	URL       string `yaml:"url"`
 	Warehouse string `yaml:"warehouse"`
 	// TokenFile holds the bearer token to send; without it none is sent.
-	TokenFile string        `yaml:"tokenFile"`
+	TokenFile string `yaml:"tokenFile"`
+	Exchange  `yaml:",inline"`
 	Timeout   time.Duration `yaml:"timeout"`
 	Tables    []TableMap    `yaml:"tables"`
 }
@@ -107,7 +115,8 @@ func (t Tables) Locate(dataset string) (namespace []string, table string, ok boo
 type Metrics struct {
 	URL string `yaml:"url"`
 	// TokenFile holds the bearer token to send; without it none is sent.
-	TokenFile string        `yaml:"tokenFile"`
+	TokenFile string `yaml:"tokenFile"`
+	Exchange  `yaml:",inline"`
 	Timeout   time.Duration `yaml:"timeout"`
 	Streams   Streams       `yaml:"streams"`
 	Topics    Topics        `yaml:"topics"`
@@ -423,6 +432,7 @@ func (c Config) validate() error {
 	errs = append(errs, c.Metrics.validate()...)
 	errs = append(errs, c.Catalog.validate()...)
 	errs = append(errs, c.validateLogin()...)
+	errs = append(errs, c.validateExchanges()...)
 	// The patterns come from a map, so sort for a stable message.
 	slices.SortStableFunc(errs, func(a, b error) int { return cmp.Compare(a.Error(), b.Error()) })
 	return errors.Join(errs...)
@@ -544,6 +554,24 @@ func (c Config) validateLogin() []error {
 	}
 	if c.Catalog.TokenFile != "" {
 		add("catalog.tokenFile: one token for everyone cannot be used beside login")
+	}
+	return errs
+}
+
+// validateExchanges refuses an audience without its scope, or either
+// without a login, which alone has a person's token to exchange.
+func (c Config) validateExchanges() []error {
+	var errs []error
+	for _, s := range []struct {
+		name string
+		e    Exchange
+	}{{"metrics", c.Metrics.Exchange}, {"catalog", c.Catalog.Exchange}} {
+		switch {
+		case (s.e.Audience == "") != (s.e.Scope == ""):
+			errs = append(errs, fmt.Errorf("%s: give both audience and scope, or neither", s.name))
+		case s.e.Audience != "" && c.Login == nil:
+			errs = append(errs, fmt.Errorf("%s.audience: only a login has a person's token to exchange", s.name))
+		}
 	}
 	return errs
 }
