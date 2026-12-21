@@ -435,7 +435,7 @@ before risk is marked and before the walk.
 | The lag of another team's stream on the viewer's topic | the metrics API's error message, which can quote the job's name |
 | Another team's dataset | everything but its name, kind, team and the viewer's own jobs on it, until the catalog answers |
 
-A box's identifier is `b-` and 12 hexadecimal digits of an HMAC of its
+A box's identifier is `b-` and 32 hexadecimal digits of an HMAC of its
 members' smallest identifier, under a key made at start, so it changes
 when `web` restarts, and can change when the box hides one more hop. Boxes and their edges come last in a journey, and a
 neighbour's dataset is placed by when the viewer's own jobs first named

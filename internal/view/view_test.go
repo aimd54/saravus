@@ -125,3 +125,11 @@ func TestASharedIDShowsNoMoreThanEitherHop(t *testing.T) {
 		}
 	}
 }
+
+// A pseudonym is its prefix and 32 hexadecimal digits.
+func TestAPseudonymHolds128Bits(t *testing.T) {
+	got := view.Pseudonym(key, "b", "b1")
+	if len(got) != len("b-")+32 || strings.Trim(got[2:], "0123456789abcdef") != "" {
+		t.Errorf("got %q", got)
+	}
+}

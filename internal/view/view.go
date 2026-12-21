@@ -85,7 +85,7 @@ func Classify(nodes []Node, links []Link, v Viewer) map[string]Class {
 func Pseudonym(key []byte, prefix, id string) string {
 	mac := hmac.New(sha256.New, key)
 	mac.Write([]byte(id))
-	return prefix + "-" + hex.EncodeToString(mac.Sum(nil)[:6])
+	return prefix + "-" + hex.EncodeToString(mac.Sum(nil)[:16])
 }
 
 // Collapse replaces the hidden hops of g by boxes naming only their team:
