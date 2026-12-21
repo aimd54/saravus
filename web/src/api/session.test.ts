@@ -7,6 +7,7 @@ import { browser, logOut } from './session';
 
 afterEach(() => {
   vi.restoreAllMocks();
+  browser.leaving = false;
   history.replaceState(null, '', '/');
 });
 
@@ -36,4 +37,28 @@ it('stays when the logout is refused or lost', async () => {
   expect(await logOut((async () => new Response('', { status: 403 })) as typeof fetch)).toBe(false);
   expect(await logOut((async () => { throw new TypeError('Failed to fetch'); }) as typeof fetch)).toBe(false);
   expect(go).not.toHaveBeenCalled();
+});
+
+const refused = (async () => new Response('{"error":"log in first"}', { status: 401 })) as typeof fetch;
+
+it('does not go to log in while it logs out', async () => {
+  const go = vi.spyOn(browser, 'go').mockImplementation(() => {});
+  await logOut((async () => {
+    void fetchJSON('/x', (v) => v, refused);
+    await new Promise((r) => setTimeout(r, 10));
+    return new Response('{"next":"https://sso.internal/logout"}');
+  }) as typeof fetch);
+  void fetchJSON('/x', (v) => v, refused);
+  await new Promise((r) => setTimeout(r, 10));
+  expect(go.mock.calls).toEqual([['https://sso.internal/logout']]);
+});
+
+it('goes to log in after a logout that failed, when a request asked for it meanwhile', async () => {
+  const go = vi.spyOn(browser, 'go').mockImplementation(() => {});
+  await logOut((async () => {
+    void fetchJSON('/x', (v) => v, refused);
+    await new Promise((r) => setTimeout(r, 10));
+    return new Response('', { status: 502 });
+  }) as typeof fetch);
+  expect(go.mock.calls).toEqual([['/auth/login?return=%2F']]);
 });
