@@ -125,13 +125,23 @@ type summary struct {
 // replace: "files are removed and replaced, without changing the data".
 func rewrite(operation string) bool { return operation == "replace" }
 
-// Table reads the table's snapshots and tells its writes from its
+// Table is TableAs with the client's own token.
+func (c *Client) Table(ctx context.Context, namespace []string, table string) (Table, error) {
+	return c.TableAs(ctx, nil, namespace, table)
+}
+
+// TableAs reads the table's snapshots and tells its writes from its
 // rewrites, asking the catalog for its prefix first if it has not answered
 // yet.
-func (c *Client) Table(ctx context.Context, namespace []string, table string) (Table, error) {
+// Every request sends the token tok gives, or the client's own when tok
+// is nil.
+func (c *Client) TableAs(ctx context.Context, tok token.Source, namespace []string, table string) (Table, error) {
+	if tok == nil {
+		tok = c.opts.Token
+	}
 	ctx, cancel := context.WithTimeout(ctx, c.opts.Timeout)
 	defer cancel()
-	prefix, sep, err := c.config(ctx)
+	prefix, sep, err := c.config(ctx, tok)
 	if err != nil {
 		return Table{}, err
 	}
@@ -144,7 +154,7 @@ func (c *Client) Table(ctx context.Context, namespace []string, table string) (T
 		path += prefix + "/"
 	}
 	path += "namespaces/" + strings.Join(parts, sep) + "/tables/" + url.PathEscape(table) + "?snapshots=all"
-	body, err := c.get(ctx, path)
+	body, err := c.get(ctx, tok, path)
 	if err != nil {
 		return Table{}, err
 	}
@@ -200,13 +210,13 @@ func count(s string) *int64 {
 
 // config gives the catalog's prefix and namespace separator, asked once
 // and kept; a failed answer is asked again on the next call.
-func (c *Client) config(ctx context.Context) (prefix, sep string, err error) {
+func (c *Client) config(ctx context.Context, tok token.Source) (prefix, sep string, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.known {
 		return c.prefix, c.separator, nil
 	}
-	body, err := c.get(ctx, c.base+"/v1/config?"+url.Values{"warehouse": {c.warehouse}}.Encode())
+	body, err := c.get(ctx, tok, c.base+"/v1/config?"+url.Values{"warehouse": {c.warehouse}}.Encode())
 	if err != nil {
 		return "", "", err
 	}
@@ -231,8 +241,8 @@ type failure struct {
 
 // get reads the answer to a GET of u, turning a refusal, an error status
 // or an answer over the limit into an error.
-func (c *Client) get(ctx context.Context, u string) ([]byte, error) {
-	tok, err := c.opts.Token(ctx)
+func (c *Client) get(ctx context.Context, tok token.Source, u string) ([]byte, error) {
+	bearer, err := tok(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -240,8 +250,8 @@ func (c *Client) get(ctx context.Context, u string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

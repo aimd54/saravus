@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -162,5 +163,27 @@ func TestOnlyHTTPSOrThisMachine(t *testing.T) {
 		if _, err := prom.New(url, prom.Options{}); (err == nil) != ok {
 			t.Errorf("New(%q) error %v; want accepted %v", url, err, ok)
 		}
+	}
+}
+
+func TestATokenGivenWithTheQuestionIsSent(t *testing.T) {
+	var sent atomic.Value
+	var n atomic.Int32
+	lag := answers.Handler("http/lag")
+	c := client(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n.Add(1)
+		sent.Store(r.Header.Get("Authorization"))
+		lag(w, r)
+	}), prom.Options{Token: func(context.Context) (string, error) { return "the-clients", nil }})
+	viewers := func(context.Context) (string, error) { return "the-viewers", nil }
+	if _, err := c.QueryAs(context.Background(), viewers, "lag"); err != nil || sent.Load() != "Bearer the-viewers" {
+		t.Fatalf("as the viewer: %v, sent %v", err, sent.Load())
+	}
+	if _, err := c.Query(context.Background(), "lag"); err != nil || sent.Load() != "Bearer the-clients" {
+		t.Fatalf("as the client: %v, sent %v", err, sent.Load())
+	}
+	none := func(context.Context) (string, error) { return "", errors.New("no token for metrics") }
+	if _, err := c.QueryAs(context.Background(), none, "lag"); err == nil || err.Error() != "no token for metrics" || n.Load() != 2 {
+		t.Fatalf("without a token: %v after %d requests", err, n.Load())
 	}
 }

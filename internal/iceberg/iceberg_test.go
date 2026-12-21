@@ -462,3 +462,14 @@ func TestTheDefaultLimitIsSixteenMebibytes(t *testing.T) {
 		t.Fatalf("one byte over 16 MiB: %v; want ErrTooLarge", err)
 	}
 }
+
+func TestATokenGivenWithTheQuestionIsSentToEveryRequest(t *testing.T) {
+	c, cat := serve(t, "catalog/table-refs", iceberg.Options{Token: func(context.Context) (string, error) { return "the-clients", nil }})
+	viewers := func(context.Context) (string, error) { return "the-viewers", nil }
+	if _, err := c.TableAs(context.Background(), viewers, []string{"ingest"}, "orders"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(cat.tokens, ","); got != "Bearer the-viewers,Bearer the-viewers" {
+		t.Fatalf("sent %q", got)
+	}
+}

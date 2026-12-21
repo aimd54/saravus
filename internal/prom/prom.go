@@ -82,12 +82,21 @@ type series []struct {
 	Value  [2]any            `json:"value"`
 }
 
-// Query evaluates q now. An answer without series is an empty, non-nil
-// slice and no error: the caller decides what no data means.
+// Query is QueryAs with the client's own token.
 func (c *Client) Query(ctx context.Context, q string) ([]Sample, error) {
+	return c.QueryAs(ctx, nil, q)
+}
+
+// QueryAs evaluates q now, sending the token tok gives, or the client's
+// own when tok is nil. An answer without series is an empty, non-nil
+// slice and no error: the caller decides what no data means.
+func (c *Client) QueryAs(ctx context.Context, tok token.Source, q string) ([]Sample, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.opts.Timeout)
 	defer cancel()
-	tok, err := c.opts.Token(ctx)
+	if tok == nil {
+		tok = c.opts.Token
+	}
+	bearer, err := tok(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -96,8 +105,8 @@ func (c *Client) Query(ctx context.Context, q string) ([]Sample, error) {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	if tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
