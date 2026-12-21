@@ -46,7 +46,7 @@ func TestATableTurnsLateWhileOnlyMaintenanceCommits(t *testing.T) {
 		t.Fatal(err)
 	}
 	reader := live.NewReader(live.Options{Catalog: cat, Tables: tables, Fresh: time.Minute, Now: func() time.Time { return now }})
-	s := reader.Table(context.Background(), ingest)
+	s := reader.Table(context.Background(), nil, ingest)
 	if s.Rewrites != 24 || len(s.Log) != 10 {
 		t.Fatalf("%d writes and %d rewrites; want 10 and 24", len(s.Log), s.Rewrites)
 	}

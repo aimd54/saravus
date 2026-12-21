@@ -6,6 +6,7 @@ package live
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +17,16 @@ import (
 	"github.com/aimd54/saravus/internal/journey"
 	"github.com/aimd54/saravus/internal/lineage"
 	"github.com/aimd54/saravus/internal/prom"
+	"github.com/aimd54/saravus/internal/token"
+	"github.com/aimd54/saravus/internal/view"
+)
+
+var (
+	// ErrNoAudience is an API, beside a login, with no audience to
+	// exchange the viewer's token for: it is not asked.
+	ErrNoAudience = errors.New("no audience is configured")
+	// ErrNobody is a question, beside a login, that names nobody to ask as.
+	ErrNobody = errors.New("nobody is logged in to ask as")
 )
 
 // Options are what a Reader asks and how long an answer is reused. A nil
@@ -24,20 +35,30 @@ type Options struct {
 	Prom    *prom.Client
 	Metrics config.Metrics
 	Catalog *iceberg.Client
-	Tables  config.Tables
+	// CatalogExchange is the catalog section's audience and scope.
+	CatalogExchange config.Exchange
+	Tables          config.Tables
+	// AsViewer asks every question with the viewer's own token, exchanged
+	// for the API's audience, and keeps each person's answers apart.
+	// Without it the clients send their own token and every view shares
+	// the answers.
+	AsViewer bool
 	// Fresh is how long an answer, or a failure, is reused.
 	Fresh time.Duration
 	Now   func() time.Time
 }
 
 // Reader asks the metrics and the catalog about hops, and shares each
-// answer between the views that ask the same question while it is fresh.
+// answer between the views that ask the same question while it is fresh,
+// and beside a login only between those of one person.
 type Reader struct {
-	metrics *Metrics
-	catalog *iceberg.Client
-	tables  config.Tables
-	fresh   time.Duration
-	now     func() time.Time
+	metrics  *Metrics
+	catalog  *iceberg.Client
+	exchange config.Exchange
+	asViewer bool
+	tables   config.Tables
+	fresh    time.Duration
+	now      func() time.Time
 
 	mu    sync.Mutex
 	asked map[string]*asking
@@ -62,12 +83,17 @@ type table struct {
 
 // NewReader returns a reader that asks what o names.
 func NewReader(o Options) *Reader {
-	r := &Reader{catalog: o.Catalog, tables: o.Tables, fresh: o.Fresh, now: o.Now, asked: map[string]*asking{}}
+	r := &Reader{catalog: o.Catalog, exchange: o.CatalogExchange, asViewer: o.AsViewer, tables: o.Tables,
+		fresh: o.Fresh, now: o.Now, asked: map[string]*asking{}}
 	r.metrics = NewMetrics(nil, o.Metrics)
 	if o.Prom != nil {
-		r.metrics.query = func(ctx context.Context, q string) ([]prom.Sample, error) {
-			v, err := r.once(ctx, "metrics\x00"+q, func(ctx context.Context) any {
-				s, err := o.Prom.Query(ctx, q)
+		r.metrics.query = func(ctx context.Context, c view.Credential, q string) ([]prom.Sample, error) {
+			who, err := r.as(c, o.Metrics.Exchange)
+			if err != nil {
+				return nil, err
+			}
+			v, err := r.once(ctx, who.key+"\x00metrics\x00"+q, func(ctx context.Context) any {
+				s, err := o.Prom.QueryAs(ctx, who.tok, q)
 				return samples{s, err}
 			})
 			if err != nil {
@@ -78,6 +104,28 @@ func NewReader(o Options) *Reader {
 		}
 	}
 	return r
+}
+
+// asker is who one API is asked as: key keeps their answers apart from
+// other people's, tok gives their token. The zero asker is web itself.
+type asker struct {
+	key string
+	tok token.Source
+}
+
+// as gives who a question to the API reached through e is asked as.
+func (r *Reader) as(c view.Credential, e config.Exchange) (asker, error) {
+	switch {
+	case !r.asViewer:
+		return asker{}, nil
+	case c == nil:
+		return asker{}, ErrNobody
+	case e.Audience == "":
+		return asker{}, ErrNoAudience
+	}
+	return asker{key: strconv.Quote(c.Key()), tok: func(ctx context.Context) (string, error) {
+		return c.Token(ctx, e.Audience, e.Scope)
+	}}, nil
 }
 
 // once gives the answer to the question key: a fresh one already given,
@@ -128,18 +176,18 @@ func (r *Reader) forget() {
 }
 
 // Stream asks about a stream job.
-func (r *Reader) Stream(ctx context.Context, job, team string) (health.StreamAnswers, []journey.Number) {
-	return r.metrics.Stream(ctx, job, team)
+func (r *Reader) Stream(ctx context.Context, as view.Credential, job, team string) (health.StreamAnswers, []journey.Number) {
+	return r.metrics.Stream(ctx, as, job, team)
 }
 
 // Lag asks for the lag of a stream reading a topic.
-func (r *Reader) Lag(ctx context.Context, job, team string) health.Answer {
-	return r.metrics.Lag(ctx, job, team)
+func (r *Reader) Lag(ctx context.Context, as view.Credential, job, team string) health.Answer {
+	return r.metrics.Lag(ctx, as, job, team)
 }
 
 // Table reads the writes and rewrites of the table a dataset is, when a
 // table map names it.
-func (r *Reader) Table(ctx context.Context, d lineage.Ref) health.Snapshots {
+func (r *Reader) Table(ctx context.Context, as view.Credential, d lineage.Ref) health.Snapshots {
 	if r.catalog == nil {
 		return health.Snapshots{}
 	}
@@ -147,8 +195,12 @@ func (r *Reader) Table(ctx context.Context, d lineage.Ref) health.Snapshots {
 	if !ok {
 		return health.Snapshots{}
 	}
-	v, err := r.once(ctx, "catalog\x00"+strings.Join(namespace, "\x1f")+"\x00"+name, func(ctx context.Context) any {
-		t, err := r.catalog.Table(ctx, namespace, name)
+	who, err := r.as(as, r.exchange)
+	if err != nil {
+		return health.Snapshots{Asked: true, Err: err}
+	}
+	v, err := r.once(ctx, who.key+"\x00catalog\x00"+strings.Join(namespace, "\x1f")+"\x00"+name, func(ctx context.Context) any {
+		t, err := r.catalog.TableAs(ctx, who.tok, namespace, name)
 		return table{t, err}
 	})
 	if err != nil {

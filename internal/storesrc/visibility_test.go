@@ -359,11 +359,13 @@ type answering struct {
 	lag   health.Answer
 }
 
-func (answering) Stream(context.Context, string, string) (health.StreamAnswers, []journey.Number) {
+func (answering) Stream(context.Context, view.Credential, string, string) (health.StreamAnswers, []journey.Number) {
 	return health.StreamAnswers{}, nil
 }
-func (a answering) Lag(context.Context, string, string) health.Answer   { return a.lag }
-func (a answering) Table(context.Context, lineage.Ref) health.Snapshots { return a.table }
+func (a answering) Lag(context.Context, view.Credential, string, string) health.Answer { return a.lag }
+func (a answering) Table(context.Context, view.Credential, lineage.Ref) health.Snapshots {
+	return a.table
+}
 
 func TestLiveAnswersAboutOtherTeams(t *testing.T) {
 	a := view.Viewer{Teams: []string{"team-a"}}
@@ -397,7 +399,7 @@ type drifting struct {
 	n *atomic.Int64
 }
 
-func (d drifting) Stream(context.Context, string, string) (health.StreamAnswers, []journey.Number) {
+func (d drifting) Stream(context.Context, view.Credential, string, string) (health.StreamAnswers, []journey.Number) {
 	return health.StreamAnswers{}, []journey.Number{{Label: "records", Value: fmt.Sprint(d.n.Add(1))}}
 }
 

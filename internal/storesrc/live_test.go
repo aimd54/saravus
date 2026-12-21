@@ -5,12 +5,17 @@ package storesrc_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -129,12 +134,34 @@ func ingestOnly(table http.HandlerFunc) http.HandlerFunc {
 type adapters struct {
 	metrics, catalog          http.HandlerFunc
 	asked, metricsN, catalogN atomic.Int32
+	// asViewer reads as the viewer; audiences gives each API an audience
+	// of its own name.
+	asViewer, audiences bool
+	mu                  sync.Mutex
+	bearer              map[string]bool // each Authorization header sent
+}
+
+// bearers lists the Authorization headers the adapters were sent.
+func (a *adapters) bearers() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Sorted(maps.Keys(a.bearer))
 }
 
 func (a *adapters) reader(t *testing.T) *live.Reader {
 	t.Helper()
 	count := func(n *atomic.Int32, h http.HandlerFunc) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) { a.asked.Add(1); n.Add(1); h(w, r) }
+		return func(w http.ResponseWriter, r *http.Request) {
+			a.asked.Add(1)
+			n.Add(1)
+			a.mu.Lock()
+			if a.bearer == nil {
+				a.bearer = map[string]bool{}
+			}
+			a.bearer[r.Header.Get("Authorization")] = true
+			a.mu.Unlock()
+			h(w, r)
+		}
 	}
 	ps := httptest.NewServer(count(&a.metricsN, a.metrics))
 	t.Cleanup(ps.Close)
@@ -159,8 +186,13 @@ func (a *adapters) reader(t *testing.T) *live.Reader {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return live.NewReader(live.Options{Prom: p, Metrics: metricsCfg, Catalog: c, Tables: tables, Fresh: time.Minute,
-		Now: func() time.Time { return storeNow }})
+	o := live.Options{Prom: p, Metrics: metricsCfg, Catalog: c, Tables: tables, Fresh: time.Minute,
+		Now: func() time.Time { return storeNow }, AsViewer: a.asViewer}
+	if a.audiences {
+		o.Metrics.Exchange = config.Exchange{Audience: "metrics", Scope: "metrics"}
+		o.CatalogExchange = config.Exchange{Audience: "catalog", Scope: "catalog"}
+	}
+	return live.NewReader(o)
 }
 
 // source is the recorded store read with a, or with nothing live when a
@@ -176,7 +208,12 @@ func source(t *testing.T, a *adapters) *storesrc.Source {
 
 func dashboard(t *testing.T, s *storesrc.Source) journey.Journey {
 	t.Helper()
-	j, err := s.Journey(ctx, view.Everything(), storesrc.JobID(storetest.Dash), journey.Upstream, 5)
+	return dashboardAs(t, s, view.Everything())
+}
+
+func dashboardAs(t *testing.T, s *storesrc.Source, v view.Viewer) journey.Journey {
+	t.Helper()
+	j, err := s.Journey(ctx, v, storesrc.JobID(storetest.Dash), journey.Upstream, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,5 +451,76 @@ func TestOneDeadline(t *testing.T) {
 		if h.Kind == journey.KindTopic && h.Figure != nil {
 			t.Errorf("%s shows %q after its metrics were asked", h.Name, h.Figure.Text)
 		}
+	}
+}
+
+// alice is someone logged in; refuse makes every exchange of her token
+// refused.
+type alice struct{ refuse bool }
+
+func (alice) Key() string { return "https://sso.internal\x00alice" }
+func (a alice) Token(_ context.Context, audience, _ string) (string, error) {
+	if a.refuse {
+		return "", errors.New("no token for " + audience + `: the provider refused with 400 "invalid_scope"`)
+	}
+	return "token-for-" + audience, nil
+}
+
+// Beside a login, the viewer's own token reaches each API. A refused
+// exchange, an API refusing that token and an API with no audience each
+// leave the hops it judges never ok on its account, unknown when nothing
+// else judges them, and with the reason.
+func TestAsAPersonAFailureNeverMakesAHopOK(t *testing.T) {
+	baseline := states(dashboard(t, source(t, nil)).Hops)
+	as := func(a alice) view.Viewer { return view.Viewer{Admin: true, As: a} }
+	judged := func(h journey.Hop) bool {
+		return h.Kind == journey.KindStream || h.Kind == journey.KindTopic || h.Kind == journey.KindTable
+	}
+	working := &adapters{metrics: metricsAnswers, catalog: ingestOnly(movedTable(t)), asViewer: true, audiences: true}
+	changed := false
+	for name, h := range states(dashboardAs(t, source(t, working), as(alice{})).Hops) {
+		changed = changed || judged(h) && h.State != baseline[name].State
+	}
+	if !changed {
+		t.Fatal("as alice, the adapters judge no hop differently from the runs: the test would prove nothing")
+	}
+	if got := working.bearers(); !slices.Equal(got, []string{"Bearer token-for-catalog", "Bearer token-for-metrics"}) {
+		t.Fatalf("the adapters were sent %q", got)
+	}
+	for name, tc := range map[string]struct {
+		a      *adapters
+		as     alice
+		reason string
+	}{
+		"a refused exchange": {&adapters{metrics: metricsAnswers, catalog: ingestOnly(movedTable(t)), asViewer: true, audiences: true}, alice{refuse: true},
+			`the provider refused with 400 "invalid_scope"`},
+		"a refused token": {&adapters{metrics: status(http.StatusForbidden, ""), catalog: answers.Handler("catalog/table-refused"), asViewer: true, audiences: true}, alice{},
+			"refused the request"},
+		"no audience": {&adapters{metrics: metricsAnswers, catalog: ingestOnly(movedTable(t)), asViewer: true}, alice{}, "no audience is configured"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			gave := false
+			for name, h := range states(dashboardAs(t, source(t, tc.a), as(tc.as)).Hops) {
+				if h.State != journey.StateOK && h.Detail.Reason == "" {
+					t.Errorf("%s is %s without a reason", name, h.State)
+				}
+				if !judged(h) {
+					continue
+				}
+				if h.State == journey.StateOK && baseline[name].State != journey.StateOK {
+					t.Errorf("%s is ok on the account of the failure: %s", name, h.Detail.Status)
+				}
+				if baseline[name].State == journey.StateUnknown && h.State != journey.StateUnknown {
+					t.Errorf("%s has no other evidence, yet is %s", name, h.State)
+				}
+				gave = gave || strings.Contains(h.Detail.Reason, tc.reason)
+			}
+			if !gave {
+				t.Errorf("no hop gives the reason %q", tc.reason)
+			}
+			if !tc.a.audiences && tc.a.asked.Load() != 0 {
+				t.Errorf("APIs with no audience were asked %d times", tc.a.asked.Load())
+			}
+		})
 	}
 }

@@ -54,12 +54,13 @@ type Source struct {
 }
 
 // Live answers questions about hops as they stand, from metrics and a
-// catalog. What the catalog answers about another team's table is shown to
-// the viewer, so it must be asked with that viewer's own rights.
+// catalog, asked as as: the viewer's credential, or nil for web itself.
+// What the catalog answers about another team's table is shown to the
+// viewer, so beside a login it is asked with the viewer's own rights.
 type Live interface {
-	Stream(ctx context.Context, job, team string) (health.StreamAnswers, []journey.Number)
-	Lag(ctx context.Context, job, team string) health.Answer
-	Table(ctx context.Context, dataset lineage.Ref) health.Snapshots
+	Stream(ctx context.Context, as view.Credential, job, team string) (health.StreamAnswers, []journey.Number)
+	Lag(ctx context.Context, as view.Credential, job, team string) health.Answer
+	Table(ctx context.Context, as view.Credential, dataset lineage.Ref) health.Snapshots
 }
 
 // Reading makes s ask l about the hops of each journey it draws, every
@@ -477,7 +478,7 @@ func (s *Source) read(ctx context.Context, b *built, hops []journey.Hop) {
 		case journey.KindStream:
 			j, runs := b.jobs[h.ID], b.judged[h.ID]
 			wg.Go(func() {
-				a, numbers := s.live.Stream(ctx, j.Name, j.Team)
+				a, numbers := s.live.Stream(ctx, b.viewer.As, j.Name, j.Team)
 				got[i] = reading{true, s.rules.Stream(runs, a, b.now), numbers}
 			})
 		case journey.KindTopic:
@@ -485,7 +486,7 @@ func (s *Source) read(ctx context.Context, b *built, hops []journey.Hop) {
 			wg.Go(func() {
 				names, lags := make([]string, len(consumers)), make([]health.Answer, len(consumers))
 				for k, c := range consumers {
-					names[k], lags[k] = b.judged[JobID(c.Ref)].Name, s.live.Lag(ctx, c.Name, c.Team)
+					names[k], lags[k] = b.judged[JobID(c.Ref)].Name, s.live.Lag(ctx, b.viewer.As, c.Name, c.Team)
 					if lags[k].Err != nil && b.job(c.Ref) != view.Full {
 						// The API's own message can quote the question, and
 						// the job's name with it.
@@ -500,7 +501,7 @@ func (s *Source) read(ctx context.Context, b *built, hops []journey.Hop) {
 				rule = s.rules.Neighbour
 			}
 			wg.Go(func() {
-				got[i] = reading{asked: true, verdict: rule(s.live.Table(ctx, d.Ref), writers, b.now)}
+				got[i] = reading{asked: true, verdict: rule(s.live.Table(ctx, b.viewer.As, d.Ref), writers, b.now)}
 			})
 		}
 	}

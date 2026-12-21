@@ -73,7 +73,7 @@ func TestLiveReader(t *testing.T) {
 	if err != nil || r == nil || within != 7*time.Second {
 		t.Fatalf("with both: %v, within %v, %v", r, within, err)
 	}
-	if a := r.Lag(context.Background(), "ingest-orders", ""); a.Err != nil || len(a.Series) != 1 || auth.Load() != "Bearer s3cret" {
+	if a := r.Lag(context.Background(), nil, "ingest-orders", ""); a.Err != nil || len(a.Series) != 1 || auth.Load() != "Bearer s3cret" {
 		t.Fatalf("lag %+v with %q", a, auth.Load())
 	}
 }

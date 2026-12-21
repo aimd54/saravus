@@ -13,11 +13,12 @@ import (
 	"github.com/aimd54/saravus/internal/health"
 	"github.com/aimd54/saravus/internal/journey"
 	"github.com/aimd54/saravus/internal/prom"
+	"github.com/aimd54/saravus/internal/view"
 )
 
 // Metrics asks a Prometheus API the configured questions about a job.
 type Metrics struct {
-	query func(context.Context, string) ([]prom.Sample, error)
+	query func(ctx context.Context, as view.Credential, q string) ([]prom.Sample, error)
 	cfg   config.Metrics
 }
 
@@ -25,18 +26,20 @@ type Metrics struct {
 func NewMetrics(client *prom.Client, cfg config.Metrics) *Metrics {
 	m := &Metrics{cfg: cfg}
 	if client != nil {
-		m.query = client.Query
+		m.query = func(ctx context.Context, _ view.Credential, q string) ([]prom.Sample, error) {
+			return client.Query(ctx, q)
+		}
 	}
 	return m
 }
 
 // ask expands t for a job and asks it. An empty template, or no client,
 // is not asked.
-func (m *Metrics) ask(ctx context.Context, t config.Template, job, team string) health.Answer {
+func (m *Metrics) ask(ctx context.Context, as view.Credential, t config.Template, job, team string) health.Answer {
 	if m.query == nil || t == "" {
 		return health.Answer{}
 	}
-	samples, err := m.query(ctx, t.Expand(job, team))
+	samples, err := m.query(ctx, as, t.Expand(job, team))
 	if err != nil {
 		return health.Answer{Asked: true, Err: err}
 	}
@@ -53,24 +56,24 @@ func (m *Metrics) ask(ctx context.Context, t config.Template, job, team string) 
 
 // Stream asks about a stream: its checkpoint age, its alerts, and the
 // numbers its unfolded card shows.
-func (m *Metrics) Stream(ctx context.Context, job, team string) (health.StreamAnswers, []journey.Number) {
+func (m *Metrics) Stream(ctx context.Context, as view.Credential, job, team string) (health.StreamAnswers, []journey.Number) {
 	a := health.StreamAnswers{
-		CheckpointAge: m.ask(ctx, m.cfg.Streams.CheckpointAge, job, team),
-		Alerts:        m.ask(ctx, m.cfg.Streams.Alerts, job, team),
+		CheckpointAge: m.ask(ctx, as, m.cfg.Streams.CheckpointAge, job, team),
+		Alerts:        m.ask(ctx, as, m.cfg.Streams.Alerts, job, team),
 	}
 	if m.query == nil {
 		return a, nil
 	}
 	var numbers []journey.Number
 	for _, q := range m.cfg.Streams.Numbers {
-		numbers = append(numbers, journey.Number{Label: q.Label, Value: number(m.ask(ctx, q.Query, job, team))})
+		numbers = append(numbers, journey.Number{Label: q.Label, Value: number(m.ask(ctx, as, q.Query, job, team))})
 	}
 	return a, numbers
 }
 
 // Lag asks for the lag of a stream reading a topic.
-func (m *Metrics) Lag(ctx context.Context, job, team string) health.Answer {
-	return m.ask(ctx, m.cfg.Topics.Lag, job, team)
+func (m *Metrics) Lag(ctx context.Context, as view.Credential, job, team string) health.Answer {
+	return m.ask(ctx, as, m.cfg.Topics.Lag, job, team)
 }
 
 // number writes an answer's sum for a card.
