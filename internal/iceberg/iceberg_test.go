@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/aimd54/saravus/internal/fixtures/answers"
 	"github.com/aimd54/saravus/internal/iceberg"
+	"github.com/aimd54/saravus/internal/iceberg/icebergtest"
 )
 
 // catalog serves the recorded configuration at /v1/config and table at
@@ -130,7 +132,7 @@ func TestThePrefixAndTheSeparatorAreUsedAsGiven(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "/v1/config?warehouse=lake-wh " +
-		"/v1/lake/namespaces/ingest%1Fraw%20zone/tables/orders%2Fv2?snapshots=refs"
+		"/v1/lake/namespaces/ingest%1Fraw%20zone/tables/orders%2Fv2?snapshots=all"
 	if got := strings.Join(cat.asked, " "); got != want {
 		t.Fatalf("asked %s\nwant  %s", got, want)
 	}
@@ -140,9 +142,9 @@ func TestThePrefixAndTheSeparatorAreUsedAsGiven(t *testing.T) {
 // either, the prefix is empty and the separator is the spec's.
 func TestOverridesWinOverDefaults(t *testing.T) {
 	for cfg, want := range map[string]string{
-		`{"defaults":{"prefix":"old","namespace-separator":"."},"overrides":{"prefix":"lake","namespace-separator":"%2E"}}`: "/v1/lake/namespaces/a%2Eb/tables/t?snapshots=refs",
-		`{"defaults":{"prefix":"lake"},"overrides":{}}`:                                                                     "/v1/lake/namespaces/a%1Fb/tables/t?snapshots=refs",
-		`{}`: "/v1/namespaces/a%1Fb/tables/t?snapshots=refs",
+		`{"defaults":{"prefix":"old","namespace-separator":"."},"overrides":{"prefix":"lake","namespace-separator":"%2E"}}`: "/v1/lake/namespaces/a%2Eb/tables/t?snapshots=all",
+		`{"defaults":{"prefix":"lake"},"overrides":{}}`:                                                                     "/v1/lake/namespaces/a%1Fb/tables/t?snapshots=all",
+		`{}`: "/v1/namespaces/a%1Fb/tables/t?snapshots=all",
 	} {
 		c, cat := serve(t, "catalog/table-refs", iceberg.Options{})
 		cat.config = body(http.StatusOK, cfg)
@@ -359,5 +361,104 @@ func TestACatalogOverPlainHTTPElsewhereIsRefused(t *testing.T) {
 		if _, err := iceberg.New(base, "lake-wh", iceberg.Options{}); err != nil {
 			t.Errorf("New(%q) = %v", base, err)
 		}
+	}
+}
+
+func hour(h int) time.Time { return time.Date(2026, 12, 1, h, 0, 0, 0, time.UTC) }
+
+// A snapshot that only rewrote files stays in the log but is no write.
+func TestARewriteIsNotAWrite(t *testing.T) {
+	five := int64(5)
+	c, cat := serve(t, "catalog/table-refs", iceberg.Options{})
+	cat.table = icebergtest.Serve(icebergtest.Answer(
+		icebergtest.Snap{At: hour(1), Operation: "append", Engine: "flink", FlinkJobID: "f1", Added: &five},
+		icebergtest.Snap{At: hour(2), Operation: "overwrite", Engine: "flink", FlinkJobID: "f1", Added: &five},
+		icebergtest.Snap{At: hour(3), Operation: "replace", Engine: "spark"},
+		icebergtest.Snap{At: hour(4), Operation: "delete", Engine: "trino"},
+		icebergtest.Snap{At: hour(5), Operation: "replace", Engine: "trino"},
+	))
+	got, err := c.Table(context.Background(), []string{"ingest"}, "orders")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Log) != 5 || !slices.EqualFunc(got.Writes, []time.Time{hour(1), hour(2), hour(4)}, time.Time.Equal) {
+		t.Fatalf("Log %v, Writes %v; want 5 entries and writes at 01:00, 02:00 and 04:00", got.Log, got.Writes)
+	}
+	if w := got.LastWrite; w == nil || !w.At.Equal(hour(4)) || w.Operation != "delete" || w.Engine != "trino" {
+		t.Fatalf("LastWrite = %+v; want the delete at 04:00", got.LastWrite)
+	}
+	if got.Current == nil || got.Current.Operation != "replace" {
+		t.Fatalf("Current = %+v; want the rewrite at 05:00", got.Current)
+	}
+}
+
+// What cannot be told is a write: a log entry whose snapshot the answer
+// leaves out, as snapshots=refs does, and a summary without an operation.
+func TestWhatCannotBeToldIsAWrite(t *testing.T) {
+	c, _ := serve(t, "catalog/table-refs", iceberg.Options{})
+	got, err := c.Table(context.Background(), []string{"ingest"}, "orders")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Writes) != 25 || got.LastWrite == nil || !got.LastWrite.At.Equal(time.UnixMilli(1797523111296)) ||
+		got.LastWrite.FlinkJobID != "04fd7a1e876d8e562781f8819aba2641" {
+		t.Fatalf("%d writes, the last %+v; want 25, the current snapshot last", len(got.Writes), got.LastWrite)
+	}
+	c, cat := serve(t, "catalog/table-refs", iceberg.Options{})
+	cat.table = icebergtest.Serve(icebergtest.Answer(icebergtest.Snap{At: hour(1), Operation: "replace"}, icebergtest.Snap{At: hour(2)}))
+	if got, err = c.Table(context.Background(), []string{"ingest"}, "orders"); err != nil || len(got.Writes) != 1 || got.LastWrite == nil {
+		t.Fatalf("Table() = %+v, %v; want the snapshot without an operation as the one write", got, err)
+	}
+}
+
+// A rollback makes an older snapshot current again; the write is when
+// the log says it happened.
+func TestARollbackIsWrittenWhenItHappened(t *testing.T) {
+	c, cat := serve(t, "catalog/table-refs", iceberg.Options{})
+	cat.table = body(http.StatusOK, `{"metadata":{"current-snapshot-id":1,"snapshots":[
+		{"snapshot-id":1,"timestamp-ms":1000,"summary":{"operation":"append"}},
+		{"snapshot-id":2,"timestamp-ms":2000,"summary":{"operation":"append"}}],
+		"snapshot-log":[{"snapshot-id":1,"timestamp-ms":1000},{"snapshot-id":2,"timestamp-ms":2000},
+		{"snapshot-id":1,"timestamp-ms":3000}]}}`)
+	got, err := c.Table(context.Background(), []string{"ingest"}, "orders")
+	if err != nil || got.LastWrite == nil || !got.LastWrite.At.Equal(time.UnixMilli(3000)) {
+		t.Fatalf("Table() = %+v, %v; want the last write at 3000", got, err)
+	}
+}
+
+// A catalog that keeps no log still names its current snapshot, the last
+// write unless it only rewrote files.
+func TestWithoutALogTheCurrentSnapshotIsTheLastWrite(t *testing.T) {
+	for op, write := range map[string]bool{"append": true, "replace": false} {
+		t.Run(op, func(t *testing.T) {
+			c, cat := serve(t, "catalog/table-refs", iceberg.Options{})
+			cat.table = body(http.StatusOK, `{"metadata":{"current-snapshot-id":7,"snapshots":[
+				{"snapshot-id":7,"timestamp-ms":1000,"summary":{"operation":"`+op+`"}}]}}`)
+			got, err := c.Table(context.Background(), []string{"ingest"}, "orders")
+			if err != nil || (got.LastWrite != nil) != write {
+				t.Fatalf("Table() = %+v, %v; want a last write: %v", got, err, write)
+			}
+		})
+	}
+}
+
+// Every snapshot of a stream committing each minute for Iceberg's default
+// five days of retention measured 7 MB; the default limit is 16 MiB.
+func TestTheDefaultLimitIsSixteenMebibytes(t *testing.T) {
+	recorded, err := answers.FS.ReadFile("catalog/table-refs.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	padded := func(n int) http.HandlerFunc {
+		return body(http.StatusOK, string(recorded)+strings.Repeat(" ", n-len(recorded)))
+	}
+	c, cat := serve(t, "catalog/table-refs", iceberg.Options{})
+	cat.table = padded(16 << 20)
+	if _, err := c.Table(context.Background(), []string{"ingest"}, "orders"); err != nil {
+		t.Fatalf("a 16 MiB answer: %v", err)
+	}
+	cat.table = padded(16<<20 + 1)
+	if _, err := c.Table(context.Background(), []string{"ingest"}, "orders"); !errors.Is(err, iceberg.ErrTooLarge) {
+		t.Fatalf("one byte over 16 MiB: %v; want ErrTooLarge", err)
 	}
 }
