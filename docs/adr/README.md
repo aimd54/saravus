@@ -18,7 +18,8 @@ changes only through a new record superseding it.
 | [0010](0010-a-failed-run-stays-failed.md) | A failed run stays failed | accepted |
 | [0011](0011-dataset-aliases.md) | Configured aliases give a table one name | accepted |
 | [0012](0012-health-judged-on-read.md) | Health is judged on read, from a job's outermost runs | accepted, extended by 0013 |
-| [0013](0013-live-state-read-on-view.md) | Live state is read while a journey is viewed | accepted, superseded in part by 0016 |
+| [0013](0013-live-state-read-on-view.md) | Live state is read while a journey is viewed | accepted, superseded in part by 0016 and 0017 |
 | [0014](0014-login-and-sessions.md) | Login through OpenID Connect, sessions in memory | accepted |
 | [0015](0015-what-a-viewer-sees.md) | What a viewer sees of other teams | accepted |
 | [0016](0016-live-state-read-as-the-viewer.md) | Live state is read as the person viewing | accepted |
+| [0017](0017-maintenance-snapshots.md) | A table's writes are told from its rewrites by the snapshot's operation | accepted |

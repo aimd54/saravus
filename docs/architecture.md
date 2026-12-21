@@ -467,7 +467,7 @@ climb far above its real cost.
 | Batch job | the last run completed and the next is not due | past due, or running far longer than usual | the last run to end failed or was aborted | fewer than 5 completed runs, or too irregular |
 | Stream job | running, with its last checkpoint younger than `metrics.streams.lateAfter` | running, with an older one | its last run failed or was aborted and none has started since, or an alert naming it fires | running, with no checkpoint age read |
 | Dashboard | viewed in the last 24 hours | never | the last chart query failed | not viewed in the last 24 hours |
-| Table | written on time, by a job's runs or the catalog's snapshots | a job writing it, or the next snapshot of a stream or of no known writer, is past due | never | no cadence to expect the next write by, or no snapshot in the catalog |
+| Table | written on time, by a job's runs or the catalog's snapshots | a job writing it, or the next write of a stream or of no known writer, is past due | never | no cadence to expect the next write by, or no write in the catalog |
 | Topic | every stream reading it reports its lag | never | never | no stream reads it, or a lag was not read |
 
 A cadence is learned from the last 14 completed runs. With a schedule,
@@ -479,12 +479,16 @@ minutes, is late. Intervals of whole days are counted in
 change. One missed night does not break a cadence; a weekday schedule's
 weekends do, and the job is then `unknown`.
 
-A table the catalog knows is judged by its current snapshot: the
-snapshot's time and rows replace those of the runs, and its writer is
-the job whose run carries the snapshot's Flink job ID. A table written by
-a stream, or by no known job, is due again by the cadence of its snapshot
-times, learned as for a job without a schedule. When the catalog cannot
-be read, the runs judge the table alone.
+A table the catalog knows is judged by its last write: the write's time
+and rows replace those of the runs, and its writer is the job whose run
+carries the write's Flink job ID. A table written by a stream, or by no
+known job, is due again by the cadence of its write times, learned as for
+a job without a schedule. A snapshot that only rewrote files, which
+Iceberg calls `replace`, neither counts as a write nor teaches the
+cadence ([ADR-0017](adr/0017-maintenance-snapshots.md)), so a table whose
+writer stopped turns late while compaction goes on. A table whose kept
+snapshots are all rewrites is `unknown`. When the catalog cannot be read,
+the runs judge the table alone.
 
 A failed job's write edges are `missing`, and a run that completed within
 the last `--refresh` makes its edges `flowing`. Every hop downstream of a
@@ -704,16 +708,17 @@ When `web`'s configuration has a `metrics` or a `catalog` section,
 drawing a journey also asks about the hops on it
 ([ADR-0013](adr/0013-live-state-read-on-view.md)): a stream job for its
 checkpoint age, its firing alerts and the numbers its card lists, a
-topic for the lag of each stream reading it, and a table for its current
-snapshot. A batch job reading a topic reports no consumer lag, so only
+topic for the lag of each stream reading it, and a table for its
+snapshots. A batch job reading a topic reports no consumer lag, so only
 streams are asked about a topic. Summaries and history ask nothing.
 
 `internal/prom` asks a Prometheus-compatible API for instant vectors,
 and `internal/iceberg` asks an Iceberg REST catalog for a table with
-`snapshots=refs`, which gives the current snapshot and the time of every
-earlier one in one answer. Each client sends a bearer token read from
-its `tokenFile` on every request, or none, waits at most its `timeout`
-(5 seconds by default) and refuses an answer over 1 MiB. Queries are
+`snapshots=all`, which gives every snapshot's operation and the time of
+each in one answer. Each client sends a bearer token read from its
+`tokenFile` on every request, or none, waits at most its `timeout`
+(5 seconds by default) and refuses an answer over 1 MiB, 16 MiB for the
+catalog. Queries are
 templates: `{{job.name}}` is the job's name in lineage,
 `{{job.metricName}}` the same with every character outside
 `[A-Za-z0-9_]` written as `_`, as Flink's Prometheus reporter writes it,
