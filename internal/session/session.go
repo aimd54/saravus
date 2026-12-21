@@ -53,6 +53,8 @@ type session struct {
 	id string
 	// born is when the person logged in.
 	born time.Time
+	// subject is the person's at the provider; it never changes.
+	subject string
 
 	// mu is held for a whole refresh, so requests arriving together share
 	// one.
@@ -212,10 +214,23 @@ func (m *Manager) end(s *session, why string) error {
 	return ErrNone
 }
 
+// of lists the sessions of one person.
+func (m *Manager) of(subject string) []*session {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var all []*session
+	for _, s := range m.sessions {
+		if s.subject == subject {
+			all = append(all, s)
+		}
+	}
+	return all
+}
+
 // start makes a session from a login's tokens and returns its ID.
 func (m *Manager) start(t oidc.Tokens) string {
 	now := m.now()
-	s := &session{id: secret(), born: now, refresh: t.Refresh}
+	s := &session{id: secret(), born: now, subject: t.Person.Subject, refresh: t.Refresh}
 	m.take(s, t, now)
 	m.mu.Lock()
 	defer m.mu.Unlock()

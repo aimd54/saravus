@@ -52,5 +52,10 @@ func (s *server) app(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
+	if s.login != nil {
+		// Kept whole for the Back button, the page would show one person's
+		// view to the next.
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	_, _ = w.Write(index)
 }

@@ -111,6 +111,8 @@ func TestASessionIsAskedForAsItsTeams(t *testing.T) {
 	g := serveLogin(t, f, 0)
 	if res, body := g.get(t, "/journey/x?depth=5"); res.StatusCode != http.StatusOK || !strings.Contains(body, "<title>") || res.Request.URL.RequestURI() != "/journey/x?depth=5" {
 		t.Fatalf("%d at %s: %s", res.StatusCode, res.Request.URL, body)
+	} else if c := res.Header.Get("Cache-Control"); c != "no-store" {
+		t.Errorf("the page's Cache-Control is %q: a browser could show it to the next person", c)
 	}
 	for _, path := range []string{"/api/v1/journeys", "/api/v1/journeys/dash", "/api/v1/hops/job/history"} {
 		res, _ := g.get(t, path)

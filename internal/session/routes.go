@@ -4,6 +4,7 @@
 package session
 
 import (
+	"cmp"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
@@ -25,6 +26,9 @@ const (
 	// longest is the longest path a login returns to, so that the cookie
 	// holding it fits.
 	longest = 2048
+	// room is how many bytes of login cookies a browser may hold. Proxies
+	// commonly refuse a header line over 8 KiB.
+	room = 6 << 10
 )
 
 // Register adds the routes under /auth/ to mux.
@@ -32,7 +36,7 @@ func (m *Manager) Register(mux *http.ServeMux) {
 	for pattern, h := range map[string]http.HandlerFunc{
 		"GET /auth/login": m.begin, "GET /auth/callback": m.callback, "POST /auth/logout": m.logout,
 		"GET " + loggedOut: func(w http.ResponseWriter, _ *http.Request) {
-			page(w, http.StatusOK, "You are logged out", "Your session here has ended.", "Log in again")
+			page(w, http.StatusOK, "You are logged out", "Your session here has ended.", "Log in again", "/")
 		},
 	} {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -42,7 +46,11 @@ func (m *Manager) Register(mux *http.ServeMux) {
 	}
 }
 
-const loggedOut = "/auth/logged-out"
+const (
+	loggedOut = "/auth/logged-out"
+	// asked is the parameter of a login the person chose on a page here.
+	asked = "asked"
+)
 
 // LoginPath is where a browser goes to log in and come back to the page it
 // asked for.
@@ -67,19 +75,59 @@ func (m *Manager) loginCookie(state string) string {
 	return m.cookie() + "-login-" + state[:min(8, len(state))]
 }
 
+// outCookie names the cookie a logout leaves. While a browser has it, no
+// login starts or ends until the person asks for one: the other pages they
+// have open would otherwise log them in again at once.
+func (m *Manager) outCookie() string { return m.cookie() + "-out" }
+
+func (m *Manager) loggedOut(r *http.Request) bool {
+	_, err := r.Cookie(m.outCookie())
+	return err == nil
+}
+
+// trim clears the oldest login cookies r carries until size more bytes fit.
+func (m *Manager) trim(w http.ResponseWriter, r *http.Request, size int) {
+	length := func(c *http.Cookie) int { return len(c.Name) + len(c.Value) + len("=; ") }
+	var held []*http.Cookie
+	for _, c := range r.Cookies() {
+		if strings.HasPrefix(c.Name, m.loginCookie("")) {
+			held = append(held, c)
+			size += length(c)
+		}
+	}
+	// Browsers send the oldest first.
+	for _, c := range held {
+		if size <= room {
+			return
+		}
+		m.set(w, c.Name, "", -1)
+		size -= length(c)
+	}
+}
+
 // begin sends the browser to the provider. What the callback needs travels
 // in a sealed cookie; nothing is kept here for someone not logged in.
 func (m *Manager) begin(w http.ResponseWriter, r *http.Request) {
+	back, out := safeReturn(r.URL.Query().Get("return")), m.loggedOut(r)
+	if out && !r.URL.Query().Has(asked) {
+		page(w, http.StatusOK, "You are logged out", "Your session here has ended.", "Log in again", back)
+		return
+	}
 	state, nonce, verifier := secret(), secret(), secret()
 	to, err := m.client.LoginURL(r.Context(), state, nonce, verifier)
 	if err != nil {
 		m.log.Warn("a login could not start", "err", err)
-		page(w, http.StatusServiceUnavailable, "You cannot log in now", "The identity provider cannot be reached.", "Try again")
+		page(w, http.StatusServiceUnavailable, "You cannot log in now", "The identity provider cannot be reached.", "Try again", back)
 		return
 	}
-	plain := strings.Join([]string{state, nonce, verifier, strconv.FormatInt(m.now().Add(pending).Unix(), 10), safeReturn(r.URL.Query().Get("return"))}, "\n")
+	plain := strings.Join([]string{state, nonce, verifier, strconv.FormatInt(m.now().Add(pending).Unix(), 10), back}, "\n")
 	sealed := m.seal.Seal(nil, nil, []byte(plain), nil) //nolint:gosec // G407: this AEAD makes its own random nonce
-	m.set(w, m.loginCookie(state), base64.RawURLEncoding.EncodeToString(sealed), int(pending.Seconds()))
+	name, value := m.loginCookie(state), base64.RawURLEncoding.EncodeToString(sealed)
+	m.trim(w, r, len(name)+len(value))
+	m.set(w, name, value, int(pending.Seconds()))
+	if out {
+		m.set(w, m.outCookie(), "", -1)
+	}
 	w.Header().Set("Location", to)
 	w.WriteHeader(http.StatusFound)
 }
@@ -111,7 +159,7 @@ func (m *Manager) callback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	fail := func(status int, says string, err error) {
 		m.log.Warn("a login failed", "err", err)
-		page(w, status, "You are not logged in", says, "Log in again")
+		page(w, status, "You are not logged in", says, "Log in again", "/")
 	}
 	const stale = "This login is no longer valid: it took too long, was used already, or your browser keeps no cookies from this site."
 	state := q.Get("state")
@@ -122,6 +170,10 @@ func (m *Manager) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m.set(w, name, "", -1)
+	if m.loggedOut(r) {
+		page(w, http.StatusOK, "You are logged out", "Your session here has ended.", "Log in again", "/")
+		return
+	}
 	l, err := m.open(c.Value)
 	if err == nil && subtle.ConstantTimeCompare([]byte(l.state), []byte(state)) != 1 {
 		err = errors.New("the state is another login's")
@@ -162,21 +214,24 @@ func (m *Manager) drop(s *session, why string) {
 	}
 }
 
-// logout drops the session and says where to go next: to the provider, to
-// end its session too, or to a page here.
+// logout drops the person's sessions and says where to go next: to the
+// provider, to end its session too, or to a page here. The provider's may
+// outlast the one here, so it is ended even when none is found.
 func (m *Manager) logout(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Origin") != m.login.PublicURL && r.Header.Get("Sec-Fetch-Site") != "same-origin" {
 		http.Error(w, "a logout must come from this site", http.StatusForbidden)
 		return
 	}
-	next := loggedOut
 	if s := m.find(r); s != nil {
-		m.drop(s, "the person logged out")
-		if u := m.client.LogoutURL(r.Context(), m.login.PublicURL+loggedOut); u != "" {
-			next = u
+		// Tabs that log in at once can each make a session, and the
+		// browser names only the last.
+		for _, s := range m.of(s.subject) {
+			m.drop(s, "the person logged out")
 		}
 	}
+	next := cmp.Or(m.client.LogoutURL(r.Context(), m.login.PublicURL+loggedOut), loggedOut)
 	m.set(w, m.cookie(), "", -1)
+	m.set(w, m.outCookie(), "1", 0)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"next": next})
 }
@@ -212,14 +267,15 @@ h1 { font-size: 1.25rem; }
 <main>
 <h1>{{.Title}}</h1>
 <p>{{.Says}}</p>
-<p><a href="/auth/login">{{.Link}}</a></p>
+<p><a href="{{.Href}}">{{.Link}}</a></p>
 </main>
 </body>
 </html>
 `))
 
-func page(w http.ResponseWriter, status int, title, says, link string) {
+// page shows a message and a link that logs in, to come back to back.
+func page(w http.ResponseWriter, status int, title, says, link, back string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	_ = pageTemplate.Execute(w, struct{ Title, Says, Link string }{title, says, link})
+	_ = pageTemplate.Execute(w, struct{ Title, Says, Link, Href string }{title, says, link, LoginPath(back) + "&" + asked + "=1"})
 }

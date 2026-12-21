@@ -234,14 +234,15 @@ https endpoints.
 |---|---|
 | `GET /auth/login?return=` | sends the browser to the provider; `return` is the path to come back to |
 | `GET /auth/callback` | redeems the code, makes the session and goes back to that path |
-| `POST /auth/logout` | drops the session and answers `{"next":"..."}`, the page to go to |
+| `POST /auth/logout` | drops the person's sessions and answers `{"next":"..."}`, the page to go to |
 | `GET /auth/logged-out` | says that the session has ended |
 | `GET /api/v1/me` | the person's name and teams, and whether they are an admin; 404 without a login |
 
 A login uses the authorization code flow with PKCE, `state` and `nonce`,
 which travel with the return path in a cookie sealed under a key made at
 start and valid for ten minutes. Each login has its own cookie, so
-several tabs can log in at once. `web` authenticates to the provider with
+several tabs can log in at once; past 6 KiB of them the oldest are
+cleared, since proxies limit the size of a header. `web` authenticates to the provider with
 `assertionFile`, a token sent as a client assertion, or with
 `clientSecretFile`; either is read on every request. The ID token is
 checked as senders' tokens are, then its `azp` and its nonce. A callback
@@ -274,9 +275,18 @@ A stream asks for its viewer before each thing it sends, `alive` events
 included, so it ends with its session: it sends `failed` with the status
 a plain request would get.
 
-A logout must come from the same origin. `next` is the provider's
-`end_session_endpoint` when it has one, with `/auth/logged-out` to come
-back to. No token is put in that URL, so a provider may ask the person to
+A logout must come from the same origin. It ends every session of the
+person in this process, in other browsers too: those log in again, with
+no page shown while the provider's session lasts. The browser that logged
+out keeps a cookie, `__Host-saravus-out`, until someone there follows the
+link to log in again. Until then `/auth/login` and a login under way show
+that they are logged out, so that no other open tab logs them in again.
+The interface's page is sent `no-store` and reloads when the browser
+restores it, so the Back button shows nobody else's view.
+
+`next` is the provider's `end_session_endpoint` when it has one, whether
+or not a session was found here, with `/auth/logged-out` to come back to.
+No token is put in that URL, so a provider may ask the person to
 confirm, as Keycloak does.
 
 Beside a login, a `tokenFile` for metrics or the catalog is refused at

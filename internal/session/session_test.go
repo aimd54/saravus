@@ -8,12 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -130,7 +132,9 @@ func open(t *testing.T, change func(*config.Login)) (*site, func()) {
 	t.Cleanup(func() {
 		u, _ := url.Parse(s.url)
 		for _, c := range s.browser.Jar.Cookies(u) {
-			s.cookies = append(s.cookies, c.Value)
+			if c.Name != "saravus-out" {
+				s.cookies = append(s.cookies, c.Value)
+			}
 		}
 		for _, secret := range append(append(s.Issued(), s.cookies...), oidctest.Credential) {
 			if secret != "" && strings.Contains(s.log.String(), secret) {
@@ -371,7 +375,7 @@ func TestAFailedCallbackShowsAPageAndNeverRedirects(t *testing.T) {
 			s, _ := open(t, nil)
 			to, c := s.halfway(t)
 			status, body, location := tc.run(t, s, to, c)
-			if status != tc.status || location != "" || !strings.Contains(body, "You are not logged in") || !strings.Contains(body, `href="/auth/login"`) || strings.Contains(body, "<b>") {
+			if status != tc.status || location != "" || !strings.Contains(body, "You are not logged in") || !strings.Contains(body, `href="/auth/login?return=%2F&amp;asked=1"`) || strings.Contains(body, "<b>") {
 				t.Fatalf("%d, to %q: %s", status, location, body)
 			}
 		})
@@ -577,7 +581,7 @@ func TestALogoutEndsTheSessionAndTheProvidersToo(t *testing.T) {
 	if code != http.StatusOK || !strings.HasPrefix(next, s.URL+"/logout?") || !strings.Contains(next, url.QueryEscape(s.url+"/auth/logged-out")) {
 		t.Fatalf("%d, next %q", code, next)
 	}
-	if left := s.browser.Jar.Cookies(u); len(left) != 0 {
+	if left := s.browser.Jar.Cookies(u); len(left) != 1 || left[0].Name != "saravus-out" {
 		t.Errorf("cookies left: %v", left)
 	}
 	s.want(t, "after it", http.StatusUnauthorized)
@@ -607,4 +611,84 @@ func TestLoggingInAgainEndsTheEarlierSession(t *testing.T) {
 	s.want(t, "the new one", http.StatusOK, "team-sales")
 	s.browser.Jar.SetCookies(u, earlier)
 	s.want(t, "the earlier one", http.StatusUnauthorized)
+}
+
+// Another tab whose stream ends with the session goes to log in, and the
+// provider may still know the person.
+func TestAfterALogoutNoOpenPageLogsInByItself(t *testing.T) {
+	s, _ := open(t, nil)
+	s.enter(t)
+	late, pending := s.halfway(t)
+	if code, _ := s.logout(t, "Origin", s.url); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	code, body := s.get(t, session.LoginPath("/journey/d-1?depth=5"))
+	if code != http.StatusOK || !strings.Contains(body, "You are logged out") {
+		t.Fatalf("a page that logs in: %d %s", code, body)
+	}
+	s.want(t, "after it", http.StatusUnauthorized)
+	u, _ := url.Parse(s.url)
+	s.browser.Jar.SetCookies(u, []*http.Cookie{pending})
+	if _, body := s.get(t, strings.TrimPrefix(late, s.url)); !strings.Contains(body, "You are logged out") {
+		t.Errorf("a login under way during the logout: %s", body)
+	}
+	s.want(t, "after the late callback", http.StatusUnauthorized)
+
+	link := regexp.MustCompile(`href="([^"]+)"`).FindStringSubmatch(body)
+	if link == nil {
+		t.Fatalf("no link in %s", body)
+	}
+	if code, body := s.get(t, html.UnescapeString(link[1])); code != http.StatusOK || body != "home /journey/d-1?depth=5" {
+		t.Fatalf("the page's link: %d %q", code, body)
+	}
+	s.want(t, "logged in by the link", http.StatusOK, "team-sales")
+	s.enter(t)
+}
+
+func TestALogoutAfterARestartEndsTheProvidersSession(t *testing.T) {
+	s, restart := open(t, nil)
+	s.enter(t)
+	restart()
+	if code, next := s.logout(t, "Origin", s.url); code != http.StatusOK || !strings.HasPrefix(next, s.URL+"/logout?") {
+		t.Fatalf("%d, next %q", code, next)
+	}
+}
+
+func TestALogoutEndsEverySessionOfThePerson(t *testing.T) {
+	s, _ := open(t, nil)
+	s.enter(t)
+	first := s.browser
+	s.browser = newBrowser(t)
+	s.Set(func(b *oidctest.Behaviour) { b.Claims = func(c map[string]any) { c["sub"] = "bob" } })
+	s.enter(t)
+	bob := s.browser
+	s.Set(func(b *oidctest.Behaviour) { b.Claims = nil })
+	s.browser = newBrowser(t)
+	s.enter(t)
+	if code, _ := s.logout(t, "Origin", s.url); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	s.browser = first
+	s.want(t, "the other session", http.StatusUnauthorized)
+	s.browser = bob
+	s.want(t, "another person's", http.StatusOK, "team-sales")
+}
+
+// A proxy commonly refuses a header line over 8 KiB.
+func TestLoginsNeverFinishedDoNotFillTheCookieHeader(t *testing.T) {
+	s, _ := open(t, nil)
+	s.browser.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	u, _ := url.Parse(s.url)
+	for i := range 12 {
+		s.get(t, session.LoginPath("/"+strings.Repeat("a", 2000)))
+		size := 0
+		for _, c := range s.browser.Jar.Cookies(u) {
+			size += len(c.Name) + len(c.Value) + len("=; ")
+		}
+		if size == 0 || size > 7<<10 {
+			t.Fatalf("after %d logins the browser sends %d bytes of cookies", i+1, size)
+		}
+	}
+	s.browser.CheckRedirect = nil
+	s.enter(t)
 }
