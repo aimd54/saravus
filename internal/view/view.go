@@ -66,8 +66,7 @@ func Classify(nodes []Node, links []Link, v Viewer) map[string]Class {
 		if v.Admin || v.owns(n.Team) {
 			class = Full
 		}
-		// Two hops can share an ID, which is a cut hash of names a sender
-		// chooses. The lower class then holds for both.
+		// Should two hops share an ID, the lower class holds for both.
 		if other, ok := classes[n.ID]; ok {
 			class = min(class, other)
 		}

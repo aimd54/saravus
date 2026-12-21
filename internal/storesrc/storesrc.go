@@ -77,9 +77,14 @@ func New(st store.Store, rules health.Rules, refresh time.Duration, now func() t
 	return &Source{st: st, rules: rules, refresh: refresh, now: now, key: key}
 }
 
+// idBytes is how many bytes of its hash a hop ID holds.
+const idBytes = 16
+
+// id is prefix, a dash and the first idBytes of the SHA-256 of the
+// namespace, a zero byte and the name, in hexadecimal.
 func id(prefix string, r lineage.Ref) string {
 	sum := sha256.Sum256([]byte(r.Namespace + "\x00" + r.Name))
-	return prefix + "-" + hex.EncodeToString(sum[:6])
+	return prefix + "-" + hex.EncodeToString(sum[:idBytes])
 }
 
 // DatasetID is a dataset's hop ID.

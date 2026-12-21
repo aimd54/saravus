@@ -112,8 +112,8 @@ func TestAnUnclassedHopIsHidden(t *testing.T) {
 	}
 }
 
-// Hop IDs are cut hashes of names a sender chooses, so two hops can be made
-// to share one. The one the viewer sees less of then decides for both.
+// Should two hops share an ID, the one the viewer sees less of decides
+// for both.
 func TestASharedIDShowsNoMoreThanEitherHop(t *testing.T) {
 	mine, theirs := view.Node{ID: "same", Team: "a"}, view.Node{ID: "same", Team: "b"}
 	links := []view.Link{{Job: "same", Dataset: "b-table"}}

@@ -208,7 +208,7 @@ func TestNothingHiddenIsServed(t *testing.T) {
 				}
 				bodies = append(bodies, body)
 			}
-			_, missing := get(t, h, "/api/v1/journeys/d-000000000000")
+			_, missing := get(t, h, "/api/v1/journeys/d-00000000000000000000000000000000")
 			read("/api/v1/journeys", http.StatusOK)
 			for _, n := range everyName {
 				want := http.StatusNotFound

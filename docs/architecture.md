@@ -412,9 +412,10 @@ the health rules give each hop. What was recorded about it is shown as
 dated evidence from `openlineage`: for a job its latest run and how it
 ended, with the recent runs in the unfolded card; for a dataset the job
 that last read or wrote it. A hop's identifier is `j-` for a job or `d-` for a
-dataset, followed by the first 12 hexadecimal digits of the SHA-256 of
-its namespace and name, so it stays the same across restarts and fits in
-a URL. When the store cannot be reached, every route answers 503.
+dataset, followed by 32 hexadecimal digits: the first 128 bits of the
+SHA-256 of its namespace and name, so it stays the same across restarts,
+fits in a URL, and two names cannot be found that share one. When the
+store cannot be reached, every route answers 503.
 
 ### What a viewer sees
 

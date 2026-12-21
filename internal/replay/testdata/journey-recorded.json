@@ -1,11 +1,11 @@
 {
-  "root": "d-2db74d978d52",
+  "root": "d-2db74d978d52ec8ad56c3a729eb1bf93",
   "direction": "both",
   "depth": 4,
   "observedAt": "2026-12-15T18:00:00Z",
   "hops": [
     {
-      "id": "d-71e563c12487",
+      "id": "d-71e563c124878c5482ead49d26ffcb3e",
       "role": "dataset",
       "kind": "table",
       "kindLabel": "ICEBERG TABLE",
@@ -23,7 +23,7 @@
         }
       ],
       "atRisk": {
-        "cause": "j-2900353b9f04"
+        "cause": "j-2900353b9f04131a29c31103aac7edf1"
       },
       "detail": {
         "status": "Unknown",
@@ -38,7 +38,7 @@
       }
     },
     {
-      "id": "d-9c5012515923",
+      "id": "d-9c5012515923782d67266b4a7c6cc286",
       "role": "dataset",
       "kind": "topic",
       "kindLabel": "KAFKA TOPIC",
@@ -65,7 +65,7 @@
       }
     },
     {
-      "id": "j-2900353b9f04",
+      "id": "j-2900353b9f04131a29c31103aac7edf1",
       "role": "job",
       "kind": "stream",
       "kindLabel": "FLINK",
@@ -107,7 +107,7 @@
       }
     },
     {
-      "id": "j-9a696ff16337",
+      "id": "j-9a696ff16337b2da5f492970f291fbb2",
       "role": "job",
       "kind": "stream",
       "kindLabel": "FLINK",
@@ -149,7 +149,7 @@
       }
     },
     {
-      "id": "j-43dc2f20413c",
+      "id": "j-43dc2f20413c901d3c61092ca7460589",
       "role": "job",
       "kind": "batch",
       "kindLabel": "SPARK",
@@ -202,7 +202,7 @@
       }
     },
     {
-      "id": "d-2db74d978d52",
+      "id": "d-2db74d978d52ec8ad56c3a729eb1bf93",
       "role": "dataset",
       "kind": "table",
       "kindLabel": "ICEBERG TABLE",
@@ -221,7 +221,7 @@
         }
       ],
       "atRisk": {
-        "cause": "j-2900353b9f04"
+        "cause": "j-2900353b9f04131a29c31103aac7edf1"
       },
       "detail": {
         "status": "Written at 15 Dec 16:03 UTC by daily_revenue.append_data.lake_gold_revenue",
@@ -238,7 +238,7 @@
       }
     },
     {
-      "id": "j-52eda0102f6d",
+      "id": "j-52eda0102f6dab2173fc7e09eafcc527",
       "role": "job",
       "kind": "batch",
       "kindLabel": "SPARK",
@@ -256,7 +256,7 @@
         }
       ],
       "atRisk": {
-        "cause": "j-2900353b9f04"
+        "cause": "j-2900353b9f04131a29c31103aac7edf1"
       },
       "detail": {
         "status": "Failed at 15 Dec 16:03 UTC",
@@ -300,7 +300,7 @@
       }
     },
     {
-      "id": "j-08b89189f684",
+      "id": "j-08b89189f684eb10e07503f49d388801",
       "role": "job",
       "kind": "batch",
       "kindLabel": "TRINO",
@@ -315,7 +315,7 @@
         }
       ],
       "atRisk": {
-        "cause": "j-2900353b9f04"
+        "cause": "j-2900353b9f04131a29c31103aac7edf1"
       },
       "detail": {
         "status": "Completed at 15 Dec 16:03 UTC",
@@ -343,7 +343,7 @@
       }
     },
     {
-      "id": "d-99748103db1c",
+      "id": "d-99748103db1c590afb349de4ec1bc843",
       "role": "dataset",
       "kind": "table",
       "kindLabel": "ICEBERG TABLE",
@@ -362,7 +362,7 @@
         }
       ],
       "atRisk": {
-        "cause": "j-2900353b9f04"
+        "cause": "j-2900353b9f04131a29c31103aac7edf1"
       },
       "detail": {
         "status": "Written at 15 Dec 16:03 UTC by 20261215_160357_00004_izzmi",
@@ -374,7 +374,7 @@
       }
     },
     {
-      "id": "j-10be6a9074ce",
+      "id": "j-10be6a9074cef3e14647fd6c71c1fea5",
       "role": "job",
       "kind": "batch",
       "kindLabel": "TRINO",
@@ -392,7 +392,7 @@
         }
       ],
       "atRisk": {
-        "cause": "j-2900353b9f04"
+        "cause": "j-2900353b9f04131a29c31103aac7edf1"
       },
       "detail": {
         "status": "Failed at 15 Dec 16:03 UTC",
@@ -420,7 +420,7 @@
       }
     },
     {
-      "id": "j-9bcdcb91593c",
+      "id": "j-9bcdcb91593caf251a48e647828b7597",
       "role": "dashboard",
       "kind": "dashboard",
       "kindLabel": "DASHBOARD",
@@ -439,7 +439,7 @@
         }
       ],
       "atRisk": {
-        "cause": "j-2900353b9f04"
+        "cause": "j-2900353b9f04131a29c31103aac7edf1"
       },
       "detail": {
         "status": "Viewed at 15 Dec 17:00 UTC",
@@ -464,75 +464,75 @@
   ],
   "edges": [
     {
-      "id": "j-2900353b9f04\u003ed-71e563c12487",
-      "from": "j-2900353b9f04",
-      "to": "d-71e563c12487",
+      "id": "j-2900353b9f04131a29c31103aac7edf1\u003ed-71e563c124878c5482ead49d26ffcb3e",
+      "from": "j-2900353b9f04131a29c31103aac7edf1",
+      "to": "d-71e563c124878c5482ead49d26ffcb3e",
       "flow": "missing"
     },
     {
-      "id": "d-9c5012515923\u003ej-2900353b9f04",
-      "from": "d-9c5012515923",
-      "to": "j-2900353b9f04",
+      "id": "d-9c5012515923782d67266b4a7c6cc286\u003ej-2900353b9f04131a29c31103aac7edf1",
+      "from": "d-9c5012515923782d67266b4a7c6cc286",
+      "to": "j-2900353b9f04131a29c31103aac7edf1",
       "flow": "idle"
     },
     {
-      "id": "j-9a696ff16337\u003ed-71e563c12487",
-      "from": "j-9a696ff16337",
-      "to": "d-71e563c12487",
+      "id": "j-9a696ff16337b2da5f492970f291fbb2\u003ed-71e563c124878c5482ead49d26ffcb3e",
+      "from": "j-9a696ff16337b2da5f492970f291fbb2",
+      "to": "d-71e563c124878c5482ead49d26ffcb3e",
       "flow": "missing"
     },
     {
-      "id": "d-9c5012515923\u003ej-9a696ff16337",
-      "from": "d-9c5012515923",
-      "to": "j-9a696ff16337",
+      "id": "d-9c5012515923782d67266b4a7c6cc286\u003ej-9a696ff16337b2da5f492970f291fbb2",
+      "from": "d-9c5012515923782d67266b4a7c6cc286",
+      "to": "j-9a696ff16337b2da5f492970f291fbb2",
       "flow": "idle"
     },
     {
-      "id": "j-43dc2f20413c\u003ed-2db74d978d52",
-      "from": "j-43dc2f20413c",
-      "to": "d-2db74d978d52",
+      "id": "j-43dc2f20413c901d3c61092ca7460589\u003ed-2db74d978d52ec8ad56c3a729eb1bf93",
+      "from": "j-43dc2f20413c901d3c61092ca7460589",
+      "to": "d-2db74d978d52ec8ad56c3a729eb1bf93",
       "flow": "idle"
     },
     {
-      "id": "j-52eda0102f6d\u003ed-2db74d978d52",
-      "from": "j-52eda0102f6d",
-      "to": "d-2db74d978d52",
+      "id": "j-52eda0102f6dab2173fc7e09eafcc527\u003ed-2db74d978d52ec8ad56c3a729eb1bf93",
+      "from": "j-52eda0102f6dab2173fc7e09eafcc527",
+      "to": "d-2db74d978d52ec8ad56c3a729eb1bf93",
       "flow": "missing"
     },
     {
-      "id": "d-71e563c12487\u003ej-52eda0102f6d",
-      "from": "d-71e563c12487",
-      "to": "j-52eda0102f6d",
+      "id": "d-71e563c124878c5482ead49d26ffcb3e\u003ej-52eda0102f6dab2173fc7e09eafcc527",
+      "from": "d-71e563c124878c5482ead49d26ffcb3e",
+      "to": "j-52eda0102f6dab2173fc7e09eafcc527",
       "flow": "idle"
     },
     {
-      "id": "d-2db74d978d52\u003ej-08b89189f684",
-      "from": "d-2db74d978d52",
-      "to": "j-08b89189f684",
+      "id": "d-2db74d978d52ec8ad56c3a729eb1bf93\u003ej-08b89189f684eb10e07503f49d388801",
+      "from": "d-2db74d978d52ec8ad56c3a729eb1bf93",
+      "to": "j-08b89189f684eb10e07503f49d388801",
       "flow": "idle"
     },
     {
-      "id": "j-08b89189f684\u003ed-99748103db1c",
-      "from": "j-08b89189f684",
-      "to": "d-99748103db1c",
+      "id": "j-08b89189f684eb10e07503f49d388801\u003ed-99748103db1c590afb349de4ec1bc843",
+      "from": "j-08b89189f684eb10e07503f49d388801",
+      "to": "d-99748103db1c590afb349de4ec1bc843",
       "flow": "idle"
     },
     {
-      "id": "d-2db74d978d52\u003ej-10be6a9074ce",
-      "from": "d-2db74d978d52",
-      "to": "j-10be6a9074ce",
+      "id": "d-2db74d978d52ec8ad56c3a729eb1bf93\u003ej-10be6a9074cef3e14647fd6c71c1fea5",
+      "from": "d-2db74d978d52ec8ad56c3a729eb1bf93",
+      "to": "j-10be6a9074cef3e14647fd6c71c1fea5",
       "flow": "idle"
     },
     {
-      "id": "j-10be6a9074ce\u003ed-99748103db1c",
-      "from": "j-10be6a9074ce",
-      "to": "d-99748103db1c",
+      "id": "j-10be6a9074cef3e14647fd6c71c1fea5\u003ed-99748103db1c590afb349de4ec1bc843",
+      "from": "j-10be6a9074cef3e14647fd6c71c1fea5",
+      "to": "d-99748103db1c590afb349de4ec1bc843",
       "flow": "missing"
     },
     {
-      "id": "d-2db74d978d52\u003ej-9bcdcb91593c",
-      "from": "d-2db74d978d52",
-      "to": "j-9bcdcb91593c",
+      "id": "d-2db74d978d52ec8ad56c3a729eb1bf93\u003ej-9bcdcb91593caf251a48e647828b7597",
+      "from": "d-2db74d978d52ec8ad56c3a729eb1bf93",
+      "to": "j-9bcdcb91593caf251a48e647828b7597",
       "flow": "flowing"
     }
   ]
