@@ -13,6 +13,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -55,6 +56,8 @@ type session struct {
 	born time.Time
 	// subject is the person's at the provider; it never changes.
 	subject string
+	// key is the person's issuer and subject; it never changes.
+	key string
 
 	// mu is held for a whole refresh, so requests arriving together share
 	// one.
@@ -63,9 +66,37 @@ type session struct {
 	who     oidc.Person
 	person  Person
 	refresh string
+	access  string
+	// exchanged holds a token per audience and scope, for the access token
+	// of the moment: every refresh starts it again.
+	exchanged map[string]*exchange
 	// renew is when to refresh, and expires when the access token does.
 	renew, expires time.Time
 	tried          time.Time
+}
+
+// exchange is a session's token for one audience through one scope. mu is held for a whole
+// exchange, so questions arriving together share one.
+type exchange struct {
+	mu    sync.Mutex
+	token string
+	// renew is when to exchange again.
+	renew time.Time
+	// err is the last exchange's failure, given again until retry.
+	err   error
+	retry time.Time
+}
+
+// credential is a session as the services live state comes from see it.
+type credential struct {
+	m *Manager
+	s *session
+}
+
+func (c credential) Key() string { return c.s.key }
+
+func (c credential) Token(ctx context.Context, audience, scope string) (string, error) {
+	return c.m.token(ctx, c.s, audience, scope)
 }
 
 // Manager holds every session of this process.
@@ -125,28 +156,75 @@ func (m *Manager) find(r *http.Request) *session {
 	return m.sessions[c.Value]
 }
 
-// Viewer is what the session in ctx may see at this moment. It refreshes
-// the session when that is due, and fails with ErrNone or ErrUnconfirmed.
+// Viewer is what the session in ctx may see at this moment, and how to
+// read live state as its person. It refreshes the session when that is
+// due, and fails with ErrNone or ErrUnconfirmed.
 func (m *Manager) Viewer(ctx context.Context) (view.Viewer, error) {
-	p, err := m.Person(ctx)
+	s, p, err := m.confirmed(ctx)
 	if err != nil {
 		return view.Viewer{}, err
 	}
-	return view.Viewer{Teams: p.Teams, Admin: p.Admin}, nil
+	return view.Viewer{Teams: p.Teams, Admin: p.Admin, As: credential{m, s}}, nil
 }
 
 // Person is who the session in ctx is for, under Viewer's conditions.
 func (m *Manager) Person(ctx context.Context) (Person, error) {
+	_, p, err := m.confirmed(ctx)
+	return p, err
+}
+
+// confirmed is the session in ctx and its person, once confirmed.
+func (m *Manager) confirmed(ctx context.Context) (*session, Person, error) {
 	s, ok := ctx.Value(boundKey{}).(*session)
 	if !ok {
-		return Person{}, ErrNone
+		return nil, Person{}, ErrNone
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := m.confirm(ctx, s); err != nil {
-		return Person{}, err
+		return nil, Person{}, err
 	}
-	return s.person, nil
+	return s, s.person, nil
+}
+
+// token gives s's token for audience through scope: the one kept until
+// shortly before it expires, or a new exchange of the person's access
+// token. A failure is given again until retry, so the questions of one
+// journey do not each wait for the provider.
+func (m *Manager) token(ctx context.Context, s *session, audience, scope string) (string, error) {
+	s.mu.Lock()
+	if err := m.confirm(ctx, s); err != nil {
+		s.mu.Unlock()
+		return "", err
+	}
+	key := audience + "\x00" + scope
+	e := s.exchanged[key]
+	if e == nil {
+		e = &exchange{}
+		s.exchanged[key] = e
+	}
+	access := s.access
+	s.mu.Unlock()
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := m.now()
+	switch {
+	case e.token != "" && now.Before(e.renew):
+		return e.token, nil
+	case e.err != nil && now.Before(e.retry):
+		return "", e.err
+	}
+	// A question that goes away must not end the exchange for the others.
+	t, err := m.client.Exchange(context.WithoutCancel(ctx), access, audience, scope)
+	now = m.now()
+	if err != nil {
+		e.token, e.err, e.retry = "", fmt.Errorf("no token for %s: %w", audience, err), now.Add(retry)
+		m.log.Warn("a token could not be exchanged", "subject", s.subject, "audience", audience, "err", err)
+		return "", e.err
+	}
+	e.token, e.err, e.renew = t.Access, nil, now.Add(t.Lifetime-min(early, t.Lifetime/2))
+	return e.token, nil
 }
 
 // confirm refreshes s when that is due; s.mu is held.
@@ -190,6 +268,7 @@ func (m *Manager) confirm(ctx context.Context, s *session) error {
 // take keeps what a login or a refresh gave; s.mu is held.
 func (m *Manager) take(s *session, t oidc.Tokens, now time.Time) {
 	s.tried = time.Time{}
+	s.access, s.exchanged = t.Access, map[string]*exchange{}
 	s.expires = now.Add(t.Lifetime)
 	s.renew = s.expires.Add(-min(early, t.Lifetime/2))
 	if t.Person == nil {
@@ -206,7 +285,7 @@ func (m *Manager) take(s *session, t oidc.Tokens, now time.Time) {
 
 // end ends s for every request and stream that holds it; s.mu is held.
 func (m *Manager) end(s *session, why string) error {
-	s.ended, s.refresh = true, ""
+	s.ended, s.refresh, s.access, s.exchanged = true, "", "", nil
 	m.mu.Lock()
 	delete(m.sessions, s.id)
 	m.mu.Unlock()
@@ -230,7 +309,7 @@ func (m *Manager) of(subject string) []*session {
 // start makes a session from a login's tokens and returns its ID.
 func (m *Manager) start(t oidc.Tokens) string {
 	now := m.now()
-	s := &session{id: secret(), born: now, subject: t.Person.Subject, refresh: t.Refresh}
+	s := &session{id: secret(), born: now, subject: t.Person.Subject, key: t.Person.Issuer + "\x00" + t.Person.Subject, refresh: t.Refresh}
 	m.take(s, t, now)
 	m.mu.Lock()
 	defer m.mu.Unlock()

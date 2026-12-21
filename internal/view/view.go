@@ -8,6 +8,7 @@ package view
 
 import (
 	"cmp"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -22,6 +23,19 @@ type Viewer struct {
 	Teams []string
 	// Admin sees every hop in full.
 	Admin bool
+	// As reads live state with the viewer's own rights. Nil reads it as
+	// web itself, with answers shared between viewers.
+	As Credential
+}
+
+// Credential is a person logged in, as the services live state comes
+// from see them.
+type Credential interface {
+	// Key tells people apart: their issuer and subject.
+	Key() string
+	// Token gives the person's token for audience, which the provider
+	// grants through scope.
+	Token(ctx context.Context, audience, scope string) (string, error)
 }
 
 // Everything is the viewer of a server without a login.

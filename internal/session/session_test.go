@@ -19,12 +19,14 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/aimd54/saravus/internal/config"
 	"github.com/aimd54/saravus/internal/oidc/oidctest"
 	"github.com/aimd54/saravus/internal/session"
+	"github.com/aimd54/saravus/internal/view"
 )
 
 // lines is a log several requests write to.
@@ -86,6 +88,29 @@ func handler(t *testing.T, l config.Login, log io.Writer, now func() time.Time) 
 		default:
 			t.Errorf("err %v", err)
 		}
+	})
+	var held atomic.Pointer[view.Viewer]
+	// /token gives the person's key and their token for an audience, or
+	// why there is none.
+	mux.HandleFunc("GET /token", func(w http.ResponseWriter, r *http.Request) {
+		v, err := m.Viewer(m.Bind(r).Context())
+		if err != nil {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		held.Store(&v)
+		tok, err := v.As.Token(r.Context(), r.FormValue("audience"), r.FormValue("scope"))
+		if err != nil {
+			w.WriteHeader(http.StatusBadGateway)
+			tok = err.Error()
+		}
+		_, _ = fmt.Fprint(w, v.As.Key()+"\n"+tok)
+	})
+	// /held asks with the credential the last /token was given, as an
+	// open stream keeps its viewer between refreshes.
+	mux.HandleFunc("GET /held", func(w http.ResponseWriter, r *http.Request) {
+		_, err := held.Load().As.Token(r.Context(), "metrics", "metrics")
+		_, _ = fmt.Fprint(w, err)
 	})
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) { _, _ = fmt.Fprint(w, "home "+r.URL.RequestURI()) })
 	return mux
@@ -691,4 +716,159 @@ func TestLoginsNeverFinishedDoNotFillTheCookieHeader(t *testing.T) {
 	}
 	s.browser.CheckRedirect = nil
 	s.enter(t)
+}
+
+// token asks for the session's token for audience through scope: the
+// status, the person's key, and the token or why there is none.
+func (s *site) token(t *testing.T, audience, scope string) (int, string, string) {
+	t.Helper()
+	code, body := s.get(t, "/token?"+url.Values{"audience": {audience}, "scope": {scope}}.Encode())
+	key, rest, _ := strings.Cut(body, "\n")
+	return code, key, rest
+}
+
+func TestATokenIsExchangedPerAudienceAndRenewedBeforeItExpires(t *testing.T) {
+	s, _ := open(t, nil)
+	s.Set(func(b *oidctest.Behaviour) { b.NoRefreshToken = true })
+	s.enter(t)
+	code, _, metrics := s.token(t, "metrics", "metrics")
+	if code != http.StatusOK || !strings.HasPrefix(metrics, "secret-exchanged-metrics-") {
+		t.Fatalf("metrics: %d %q", code, metrics)
+	}
+	if _, _, catalog := s.token(t, "catalog", "catalog"); !strings.HasPrefix(catalog, "secret-exchanged-catalog-") {
+		t.Fatalf("catalog: %q", catalog)
+	}
+	s.clock.advance(5*time.Minute - 31*time.Second)
+	if _, _, again := s.token(t, "metrics", "metrics"); again != metrics || s.Exchanges() != 2 {
+		t.Fatalf("31 s before it expires: %q after %d exchanges", again, s.Exchanges())
+	}
+	s.clock.advance(2 * time.Second)
+	if _, _, again := s.token(t, "metrics", "metrics"); again == metrics || !strings.HasPrefix(again, "secret-exchanged-metrics-") || s.Exchanges() != 3 {
+		t.Fatalf("29 s before it expires: %q after %d exchanges", again, s.Exchanges())
+	}
+}
+
+// A token exchanged two minutes in would last until 6m30s; the refresh at
+// 4m30s starts it again, from the new access token.
+func TestARefreshStartsTheTokensAgain(t *testing.T) {
+	s, _ := open(t, nil)
+	s.enter(t)
+	s.clock.advance(2 * time.Minute)
+	_, _, before := s.token(t, "metrics", "metrics")
+	s.clock.advance(2*time.Minute + 31*time.Second)
+	_, _, after := s.token(t, "metrics", "metrics")
+	if after == before || !strings.HasPrefix(after, "secret-exchanged-metrics-") || s.Refreshes() != 1 || s.Exchanges() != 2 {
+		t.Fatalf("%q then %q, after %d refreshes and %d exchanges", before, after, s.Refreshes(), s.Exchanges())
+	}
+	var latest string
+	for _, tok := range s.Issued() {
+		if strings.HasPrefix(tok, "secret-access-") {
+			latest = tok
+		}
+	}
+	if s.Asked().Get("subject_token") != latest {
+		t.Fatal("the exchange presented an access token older than the refresh's")
+	}
+}
+
+func TestARefusedExchangeIsAskedAgainAfterTenSeconds(t *testing.T) {
+	s, _ := open(t, nil)
+	s.enter(t)
+	for range 3 {
+		if code, _, why := s.token(t, "reports", "reports"); code != http.StatusBadGateway || why != `no token for reports: the provider refused with 400 "invalid_scope"` {
+			t.Fatalf("%d %q", code, why)
+		}
+	}
+	if n := s.Exchanges(); n != 1 {
+		t.Fatalf("%d exchanges within 10 s, want 1", n)
+	}
+	s.clock.advance(10 * time.Second)
+	s.token(t, "reports", "reports")
+	if n := s.Exchanges(); n != 2 {
+		t.Fatalf("%d exchanges after 10 s, want 2", n)
+	}
+	s.want(t, "after the refusals", http.StatusOK, "team-sales")
+}
+
+func TestQuestionsArrivingTogetherShareOneExchange(t *testing.T) {
+	s, _ := open(t, nil)
+	s.enter(t)
+	asked, release := make(chan struct{}, 9), make(chan struct{})
+	s.Set(func(b *oidctest.Behaviour) { b.WaitExchange = func() { asked <- struct{}{}; <-release } })
+	tokens := make(chan string, 8)
+	for range 8 {
+		go func() { _, _, tok := s.token(t, "metrics", "metrics"); tokens <- tok }()
+	}
+	<-asked
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	first := <-tokens
+	for range 7 {
+		if tok := <-tokens; tok != first || !strings.HasPrefix(tok, "secret-exchanged-metrics-") {
+			t.Errorf("%q, want %q", tok, first)
+		}
+	}
+	if n := s.Exchanges(); n != 1 {
+		t.Fatalf("%d exchanges, want 1", n)
+	}
+}
+
+func TestEachPersonHasTheirOwnKey(t *testing.T) {
+	s, _ := open(t, nil)
+	s.enter(t)
+	_, alice, _ := s.token(t, "metrics", "metrics")
+	again := *s
+	again.browser = newBrowser(t)
+	again.enter(t)
+	if _, key, _ := again.token(t, "metrics", "metrics"); key != alice {
+		t.Errorf("alice in another browser: %q, want %q", key, alice)
+	}
+	s.Set(func(b *oidctest.Behaviour) {
+		b.Claims = func(c map[string]any) { c["sub"], c["preferred_username"] = "bob", "bob" }
+	})
+	bob := *s
+	bob.browser = newBrowser(t)
+	bob.enter(t)
+	if _, key, _ := bob.token(t, "metrics", "metrics"); key != s.URL+"\x00bob" || key == alice {
+		t.Errorf("bob: %q, alice: %q", key, alice)
+	}
+}
+
+func TestAHeldCredentialEndsWithItsSession(t *testing.T) {
+	s, _ := open(t, nil)
+	s.enter(t)
+	s.token(t, "metrics", "metrics")
+	if code, _ := s.logout(t, "Origin", s.url); code != http.StatusOK {
+		t.Fatalf("logout: %d", code)
+	}
+	if _, body := s.get(t, "/held"); body != session.ErrNone.Error() {
+		t.Fatalf("after the logout: %q", body)
+	}
+}
+
+// A credential held past the session's greatest age gives no token, even
+// one exchanged moments before and still far from expiring.
+func TestAHeldCredentialEndsAtTheSessionsGreatestAge(t *testing.T) {
+	s, _ := open(t, func(l *config.Login) { l.MaxAge = 2 * time.Minute })
+	s.enter(t)
+	s.token(t, "metrics", "metrics")
+	s.clock.advance(2 * time.Minute)
+	if _, body := s.get(t, "/held"); body != session.ErrNone.Error() || s.Exchanges() != 1 {
+		t.Fatalf("past the greatest age: %q after %d exchanges", body, s.Exchanges())
+	}
+}
+
+// One audience asked for through two scopes is two tokens: each carries
+// what its own scope grants.
+func TestATokenIsKeptPerAudienceAndScope(t *testing.T) {
+	s, _ := open(t, nil)
+	s.enter(t)
+	_, _, one := s.token(t, "metrics", "metrics")
+	_, _, two := s.token(t, "metrics", "metrics catalog")
+	if !strings.HasPrefix(two, "secret-exchanged-metrics-") || two == one || s.Exchanges() != 2 {
+		t.Fatalf("%q then %q after %d exchanges", one, two, s.Exchanges())
+	}
+	if _, _, again := s.token(t, "metrics", "metrics"); again != one || s.Exchanges() != 2 {
+		t.Fatalf("the first scope again: %q after %d exchanges", again, s.Exchanges())
+	}
 }
