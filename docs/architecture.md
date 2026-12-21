@@ -290,8 +290,8 @@ No token is put in that URL, so a provider may ask the person to
 confirm, as Keycloak does.
 
 Beside a login, a `tokenFile` for metrics or the catalog is refused at
-start, since everyone would see what that one token may read, and `web`
-asks neither of them: hops judged by them are `unknown`.
+start, since everyone would see what that one token may read. Live state
+is read with each person's own token instead (see "Live state").
 
 ## The store
 
@@ -715,10 +715,10 @@ streams are asked about a topic. Summaries and history ask nothing.
 `internal/prom` asks a Prometheus-compatible API for instant vectors,
 and `internal/iceberg` asks an Iceberg REST catalog for a table with
 `snapshots=all`, which gives every snapshot's operation and the time of
-each in one answer. Each client sends a bearer token read from its
-`tokenFile` on every request, or none, waits at most its `timeout`
-(5 seconds by default) and refuses an answer over 1 MiB, 16 MiB for the
-catalog. Queries are
+each in one answer. Without a login, each client sends a bearer token
+read from its `tokenFile` on every request, or none. Each waits at most
+its `timeout` (5 seconds by default) and refuses an answer over 1 MiB,
+16 MiB for the catalog. Queries are
 templates: `{{job.name}}` is the job's name in lineage,
 `{{job.metricName}}` the same with every character outside
 `[A-Za-z0-9_]` written as `_`, as Flink's Prometheus reporter writes it,
@@ -726,10 +726,23 @@ and `{{team}}` the job's team. A dataset finds its table through
 `catalog.tables`, the first pattern covering its whole `namespace/name`
 after aliases; a dataset no pattern covers is not asked about.
 
+Beside a login ([ADR-0016](adr/0016-live-state-read-as-the-viewer.md)),
+`web` exchanges the access token of the person viewing for one naming
+the section's `audience`, through its `scope`, and sends that. The
+session keeps one token per audience and scope until 30 seconds before
+it expires, and a refresh of the session exchanges again, so that a change
+of group reaches the APIs when it reaches the filter. A refused exchange
+is tried again after 10 seconds. An API whose section names no audience
+is not asked, and its hops are `unknown` with "no audience is
+configured". What a person sees of metrics is then what the API lets
+their token read: with an API that applies no rule per person, a query
+that names no `{{team}}` matches every team's job of that name.
+
 The questions about one journey are asked at once, under one deadline,
 the longer of the two timeouts. `internal/live` keeps each answer, or
 failure, for `--refresh` and gives it to every view that asks the same
-question meanwhile. A question in flight is waited for, not asked again,
+question meanwhile; beside a login, only to the views of the same
+person, told apart by issuer and subject. A question in flight is waited for, not asked again,
 and a viewer who leaves does not cancel it for the others. An answer
 that fails, comes too late or holds no series leaves the hop `unknown`
 with the reason. No answer turns a hop that the runs found failed or late

@@ -6,8 +6,11 @@ package cli
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -18,6 +21,9 @@ import (
 
 	"github.com/aimd54/saravus/internal/fixtures/answers"
 	"github.com/aimd54/saravus/internal/health"
+	"github.com/aimd54/saravus/internal/lineage"
+	"github.com/aimd54/saravus/internal/live"
+	"github.com/aimd54/saravus/internal/oidc/oidctest"
 )
 
 func TestHealthRules(t *testing.T) {
@@ -104,13 +110,134 @@ func TestWebLogin(t *testing.T) {
 	if m, err := webLogin(path, log); m == nil || err != nil {
 		t.Fatalf("with a login: %v %v", m, err)
 	}
-	// It would be read with one credential for everyone.
-	if r, _, err := liveReader(path, time.Second); r != nil || err != nil {
+	// Beside a login it reads as each viewer.
+	if r, _, err := liveReader(path, time.Second); r == nil || err != nil {
 		t.Fatalf("live state beside a login: %v %v", r, err)
 	}
 	write(read + login + ", clientSecretFile: /nowhere}\n")
 	var out, errb bytes.Buffer
 	if code := Execute(context.Background(), []string{"web", "--config", path}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "give one of assertionFile and clientSecretFile") {
 		t.Fatalf("web with two credentials: exit %d, stderr %q", code, errb.String())
+	}
+}
+
+// Beside a login, live state is asked with the viewer's token, exchanged
+// for the section's audience; without an audience it is not asked.
+func TestBesideALoginLiveStateIsReadAsTheViewer(t *testing.T) {
+	p := oidctest.New(t)
+	var asked atomic.Int32
+	var sent atomic.Value
+	lag := answers.Handler("http/lag")
+	metrics := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		sent.Store(r.Header.Get("Authorization"))
+		lag(w, r)
+	}))
+	t.Cleanup(metrics.Close)
+	web := httptest.NewUnstartedServer(nil)
+	t.Cleanup(web.Close)
+	public := "http://" + web.Listener.Addr().String()
+	path := filepath.Join(t.TempDir(), "saravus.yaml")
+	write := func(audience string) {
+		t.Helper()
+		cfg := "ownership: {people: [{match: /team-(.+), team: team-$1}]}\n" +
+			"login: {issuer: '" + p.URL + "', clientID: saravus, publicURL: '" + public + "', assertionFile: '" + p.Login(t, public).AssertionFile + "'}\n" +
+			"metrics: {url: '" + metrics.URL + "'" + audience + ", topics: {lag: 'lag'}}\n"
+		if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(", audience: metrics, scope: metrics")
+	m, err := webLogin(path, slog.New(slog.DiscardHandler))
+	if err != nil || m == nil {
+		t.Fatalf("login: %v %v", m, err)
+	}
+	readers := map[string]*live.Reader{}
+	for name, audience := range map[string]string{"with": ", audience: metrics, scope: metrics", "without": ""} {
+		write(audience)
+		r, _, err := liveReader(path, time.Second)
+		if err != nil || r == nil {
+			t.Fatalf("%s an audience: %v %v", name, r, err)
+		}
+		readers[name] = r
+	}
+	mux := http.NewServeMux()
+	m.Register(mux)
+	mux.HandleFunc("GET /lag", func(w http.ResponseWriter, r *http.Request) {
+		v, err := m.Viewer(r.Context())
+		if err != nil {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		a := readers[r.FormValue("audience")].Lag(r.Context(), v.As, "ingest-orders", "team-sales")
+		_, _ = fmt.Fprint(w, len(a.Series), " ", a.Err)
+	})
+	mux.HandleFunc("GET /", func(http.ResponseWriter, *http.Request) {})
+	web.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { mux.ServeHTTP(w, m.Bind(r)) })
+	web.Start()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	browser := &http.Client{Jar: jar}
+	get := func(path string) string {
+		t.Helper()
+		res, err := browser.Get(public + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = res.Body.Close() }()
+		b, err := io.ReadAll(res.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	get("/auth/login")
+	if got := get("/lag?audience=with"); got != "1 <nil>" || !strings.HasPrefix(fmt.Sprint(sent.Load()), "Bearer secret-exchanged-metrics-") || p.Exchanges() != 1 {
+		t.Fatalf("with an audience: %q, sent %v, %d exchanges", got, sent.Load(), p.Exchanges())
+	}
+	if got := get("/lag?audience=without"); got != "0 "+live.ErrNoAudience.Error() || asked.Load() != 1 {
+		t.Fatalf("without an audience: %q after %d requests", got, asked.Load())
+	}
+}
+
+// asking is someone logged in, whose token for an audience names the
+// audience and the scope it was asked through.
+type asking struct{}
+
+func (asking) Key() string { return "https://sso.internal\x00alice" }
+func (asking) Token(_ context.Context, audience, scope string) (string, error) {
+	return "token-for-" + audience + "-through-" + scope, nil
+}
+
+// Beside a login, the catalog is asked with the viewer's token exchanged
+// for the catalog section's audience.
+func TestBesideALoginTheCatalogIsReadAsTheViewer(t *testing.T) {
+	var sent atomic.Value
+	cfg, table := answers.Handler("catalog/config"), answers.Handler("catalog/table-refs")
+	catalog := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/config" {
+			cfg(w, r)
+			return
+		}
+		sent.Store(r.Header.Get("Authorization"))
+		table(w, r)
+	}))
+	t.Cleanup(catalog.Close)
+	path := filepath.Join(t.TempDir(), "saravus.yaml")
+	cfgYAML := "ownership: {people: [{match: /team-(.+), team: team-$1}]}\n" +
+		"login: {issuer: 'http://127.0.0.1:1', clientID: saravus, publicURL: 'http://127.0.0.1:2', clientSecretFile: /nowhere}\n" +
+		"catalog: {url: '" + catalog.URL + "', warehouse: lake-wh, audience: catalog, scope: catalog-read, tables: [{match: '.*/(\\w+)\\.(\\w+)', namespace: '$1', table: '$2'}]}\n"
+	if err := os.WriteFile(path, []byte(cfgYAML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, _, err := liveReader(path, time.Second)
+	if err != nil || r == nil {
+		t.Fatalf("live state beside a login: %v %v", r, err)
+	}
+	ref := lineage.Ref{Namespace: "iceberg://polaris.internal/ingest", Name: "ingest.orders"}
+	if s := r.Table(context.Background(), asking{}, ref); s.Err != nil || !s.Found || sent.Load() != "Bearer token-for-catalog-through-catalog-read" {
+		t.Fatalf("table %+v, sent %v", s, sent.Load())
 	}
 }

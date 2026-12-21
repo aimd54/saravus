@@ -123,9 +123,9 @@ func webLogin(path string, log *slog.Logger) (*session.Manager, error) {
 }
 
 // liveReader reads the metrics and catalog sections of the file at path,
-// and gives a reader of what they name with the longest of their timeouts.
-// It is nil when the file names neither, or has a login: what it reads is
-// read as saravus, and may be more than the person viewing may see.
+// and gives a reader of what they name with the longest of their
+// timeouts; nil when the file names neither. Beside a login it asks as
+// each viewer, with their token exchanged for each section's audience.
 func liveReader(path string, refresh time.Duration) (*live.Reader, time.Duration, error) {
 	if path == "" {
 		return nil, 0, nil
@@ -134,7 +134,7 @@ func liveReader(path string, refresh time.Duration) (*live.Reader, time.Duration
 	if err != nil {
 		return nil, 0, err
 	}
-	if c.Login != nil || (c.Metrics.URL == "" && c.Catalog.URL == "") {
+	if c.Metrics.URL == "" && c.Catalog.URL == "" {
 		return nil, 0, nil
 	}
 	tokens := func(file string) token.Source {
@@ -143,7 +143,7 @@ func liveReader(path string, refresh time.Duration) (*live.Reader, time.Duration
 		}
 		return token.File(file)
 	}
-	o := live.Options{Metrics: c.Metrics, Fresh: refresh, Now: time.Now}
+	o := live.Options{Metrics: c.Metrics, CatalogExchange: c.Catalog.Exchange, AsViewer: c.Login != nil, Fresh: refresh, Now: time.Now}
 	var within time.Duration
 	if c.Metrics.URL != "" {
 		if o.Prom, err = prom.New(c.Metrics.URL, prom.Options{Token: tokens(c.Metrics.TokenFile), Timeout: c.Metrics.Timeout}); err != nil {
