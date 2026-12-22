@@ -54,6 +54,9 @@ type Options struct {
 	// Login, when set, says who is asking in place of Viewer, and every page
 	// and API request needs a session.
 	Login *session.Manager
+	// Now is the clock that tells one view from the next in the log; the
+	// real one when nil.
+	Now func() time.Time
 }
 
 const (
@@ -69,12 +72,16 @@ type server struct {
 	log    *slog.Logger
 	alive  time.Duration
 	login  *session.Manager
+	audit  *audit
 	viewer func(ctx context.Context) (view.Viewer, error)
 }
 
 // New returns the handler for every route.
 func New(src Source, ui fs.FS, log *slog.Logger, o Options) http.Handler {
-	s := &server{src: src, ui: ui, log: log, alive: o.Alive, login: o.Login}
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	s := &server{src: src, ui: ui, log: log, alive: o.Alive, login: o.Login, audit: newAudit(o.Now)}
 	switch {
 	case o.Login != nil:
 		s.viewer = o.Login.Viewer
@@ -220,6 +227,7 @@ func (s *server) journey(w http.ResponseWriter, r *http.Request, v view.Viewer) 
 		return
 	}
 	j, status, msg := s.build(r.Context(), v, q)
+	defer s.saw(r.Context(), q.root, pageJourney, status)()
 	if status != http.StatusOK {
 		writeError(w, status, msg)
 		return
@@ -251,6 +259,7 @@ func (s *server) history(w http.ResponseWriter, r *http.Request, v view.Viewer) 
 	h, err := s.src.History(r.Context(), v, r.PathValue("id"))
 	switch {
 	case errors.Is(err, journey.ErrNotFound):
+		defer s.saw(r.Context(), r.PathValue("id"), pageHistory, http.StatusNotFound)()
 		writeError(w, http.StatusNotFound, "no such hop")
 	case errors.Is(err, journey.ErrUnavailable):
 		s.log.Warn("the store cannot be reached", "hop", r.PathValue("id"), "err", err)
@@ -264,6 +273,7 @@ func (s *server) history(w http.ResponseWriter, r *http.Request, v view.Viewer) 
 			writeError(w, http.StatusInternalServerError, "the history could not be built")
 			return
 		}
+		defer s.saw(r.Context(), r.PathValue("id"), pageHistory, http.StatusOK)()
 		writeJSON(w, http.StatusOK, h)
 	}
 }

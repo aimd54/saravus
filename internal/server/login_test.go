@@ -4,13 +4,17 @@
 package server
 
 import (
+	"bytes"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
@@ -28,13 +32,50 @@ type guarded struct {
 	url     string
 	later   atomic.Int64
 	browser *http.Client
+	log     *logged
+}
+
+// logged is a log several requests write to.
+type logged struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *logged) Write(p []byte) (int, error) { l.mu.Lock(); defer l.mu.Unlock(); return l.b.Write(p) }
+func (l *logged) String() string              { l.mu.Lock(); defer l.mu.Unlock(); return l.b.String() }
+
+// views decodes the log's lines about a view.
+func (l *logged) views(t *testing.T) []map[string]any {
+	t.Helper()
+	var all []map[string]any
+	for line := range strings.Lines(l.String()) {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(line), &m); err != nil {
+			t.Fatalf("%q: %v", line, err)
+		}
+		if m["msg"] == "view" {
+			all = append(all, m)
+		}
+	}
+	return all
+}
+
+func newBrowser(t *testing.T) *http.Client {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &http.Client{Jar: jar}
 }
 
 func (g *guarded) advance(d time.Duration) { g.later.Add(int64(d)) }
 
+// serveLogin starts a server with a login. When the test ends, nothing
+// secret may be in its log.
 func serveLogin(t *testing.T, f *fake, alive time.Duration) *guarded {
 	t.Helper()
-	g := &guarded{Provider: oidctest.New(t)}
+	g := &guarded{Provider: oidctest.New(t), browser: newBrowser(t), log: &logged{}}
 	now := func() time.Time { return time.Now().Add(time.Duration(g.later.Load())) }
 	g.Now = now
 	srv := httptest.NewUnstartedServer(nil)
@@ -46,20 +87,29 @@ func serveLogin(t *testing.T, f *fake, alive time.Duration) *guarded {
 		}
 		return out
 	}
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	log := slog.New(slog.NewJSONHandler(g.log, nil))
 	login, err := session.New(g.Login(t, g.url), teams, log, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	files := fstest.MapFS{"index.html": {Data: []byte("<title>saravus</title>")}, "assets/app.js": {Data: []byte("//")}}
-	srv.Config.Handler = New(f, files, log, Options{Login: login, Alive: alive})
+	srv.Config.Handler = New(f, files, log, Options{Login: login, Alive: alive, Now: now})
 	srv.Start()
-	t.Cleanup(srv.Close)
-	jar, err := cookiejar.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	g.browser = &http.Client{Jar: jar}
+	t.Cleanup(func() {
+		srv.Close()
+		secrets := append(g.Issued(), oidctest.Credential)
+		u, _ := url.Parse(g.url)
+		for _, c := range g.browser.Jar.Cookies(u) {
+			if c.Name != "saravus-out" {
+				secrets = append(secrets, c.Value)
+			}
+		}
+		for _, secret := range secrets {
+			if secret != "" && strings.Contains(g.log.String(), secret) {
+				t.Errorf("the log holds the secret %.20s...", secret)
+			}
+		}
+	})
 	return g
 }
 

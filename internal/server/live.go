@@ -29,6 +29,7 @@ func (s *server) live(w http.ResponseWriter, r *http.Request, v view.Viewer) {
 	refreshes, events, stop := s.src.Subscribe()
 	defer stop()
 	j, same, status, msg := s.follow(r.Context(), v, q)
+	defer s.saw(r.Context(), q.root, pageJourney, status)()
 	if status != http.StatusOK {
 		writeError(w, status, msg)
 		return
@@ -86,6 +87,7 @@ func (s *server) live(w http.ResponseWriter, r *http.Request, v view.Viewer) {
 	// stream goes on.
 	again := func() bool {
 		j, same, status, msg = s.follow(r.Context(), v, q)
+		defer s.saw(r.Context(), q.root, pageJourney, status)()
 		if status != http.StatusOK {
 			// The hop went away or the source failed. A stream cannot
 			// change its status, so say why in an event and close; the
