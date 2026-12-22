@@ -3,7 +3,7 @@
 
 import { Background, BackgroundVariant, ReactFlow, useReactFlow } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
-import { useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import type { Journey } from '../api/types';
 import { useMotion } from '../motion/Motion';
 import { useArrivals } from './arrivals';
@@ -11,7 +11,9 @@ import { SharedDefs } from './Defs';
 import { FlowEdge, type FlowEdgeType } from './Edge';
 import { UNFOLDED } from './geometry';
 import { HopNode, type HopNodeType } from './HopNode';
+import { BOX_HELP, CARD_HELP, edgeLabel, hopLabel } from './label';
 import type { LayoutEngine } from './layout';
+import { pathOrder } from './pathOrder';
 import { useLayout } from './useLayout';
 import { useRootInView } from './useRootInView';
 import { forgetView, recallView, rememberView, restoredView } from './viewMemory';
@@ -19,6 +21,8 @@ import { forgetView, recallView, rememberView, restoredView } from './viewMemory
 const nodeTypes = { hop: HopNode };
 const edgeTypes = { flow: FlowEdge };
 const DOUBLE_CLICK_MS = 250;
+// React Flow's own text speaks of moving and deleting nodes.
+const HELP = { 'node.a11yDescription.default': CARD_HELP, 'node.a11yDescription.keyboardDisabled': CARD_HELP };
 
 export interface CanvasProps {
   journey: Journey;
@@ -80,17 +84,24 @@ export function Canvas(p: CanvasProps) {
   // The cards unfolded in the frame on screen, for a test to wait on: the
   // layout runs after a toggle with the old frame still drawn.
   const shownOpen = journey.hops.filter((h) => frame[h.id]?.width === UNFOLDED.width).map((h) => h.id).join(',');
-  const nodes: HopNodeType[] = journey.hops.filter((h) => frame[h.id]).map((h) => {
+  const hopById = useMemo(() => new Map(journey.hops.map((h) => [h.id, h])), [journey.hops]);
+  // The order of the nodes is the order of Tab; the layout has its own.
+  const along = useMemo(() => pathOrder(journey.hops, journey.edges), [journey.hops, journey.edges]);
+  const boxHelp = useId();
+  const nodes: HopNodeType[] = along.map((id) => hopById.get(id)!).filter((h) => frame[h.id]).map((h) => {
     const b = frame[h.id]!;
     return {
       id: h.id, type: 'hop', position: { x: b.x, y: b.y }, width: b.width, height: b.height,
       draggable: false, connectable: false, selected: selected === h.id,
+      ariaLabel: hopLabel(h, open.has(h.id)),
+      ...(h.role === 'collapsed' && { domAttributes: { 'aria-describedby': boxHelp } }),
       data: { hop: h, now: journey.observedAt, unfolded: open.has(h.id), width: b.width, height: b.height, ripple: ripples[h.id],
         onSelectCause: (cause) => selectCause(cause, h.id), onExpand: p.onExpand, onHistory: toHistory },
     } satisfies HopNodeType;
   });
   const edges: FlowEdgeType[] = journey.edges.filter((e) => frame[e.from] && frame[e.to]).map((e) => ({
     id: e.id, source: e.from, target: e.to, type: 'flow', data: { flow: e.flow }, focusable: false,
+    ariaLabel: edgeLabel(hopById.get(e.from)!, hopById.get(e.to)!),
   } satisfies FlowEdgeType));
 
   const toggleHop = (id: string | null | undefined) => {
@@ -182,6 +193,7 @@ export function Canvas(p: CanvasProps) {
         }
       }}>
       <SharedDefs />
+      <p id={boxHelp} hidden>{BOX_HELP}</p>
       {/* Over the canvas, so that a banner coming or going moves no card. */}
       <div className="sv-banners">
         {p.banners}
@@ -189,7 +201,7 @@ export function Canvas(p: CanvasProps) {
       </div>
       {phase !== 'pending' && (
         <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
-          onNodeClick={onCardClick} nodesDraggable={false} nodesConnectable={false} deleteKeyCode={null}
+          onNodeClick={onCardClick} nodesDraggable={false} nodesConnectable={false} ariaLabelConfig={HELP} deleteKeyCode={null}
           {...(startAt ? { defaultViewport: startAt } : { fitView: true })} fitViewOptions={{ padding: 0.12, maxZoom: 1 }} minZoom={0.2} maxZoom={1.5}>
           <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="var(--sv-grid)" />
         </ReactFlow>

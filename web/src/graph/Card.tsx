@@ -9,6 +9,7 @@ import { useNameFit } from './fit';
 import { flatness, foldCorner, padding, rrect, silhouette } from './geometry';
 import { Glyph, STATE_WORD } from './Glyph';
 import { KindIcon } from './KindIcon';
+import { UNOWNED } from './label';
 
 export interface Ripple { key: number; state: State }
 
@@ -43,15 +44,12 @@ export function Card(p: CardProps) {
   const fit = useNameFit();
   const pad = padding(hop.role);
   const flat = flatness(h);
-  const label = collapsed
-    ? `${hop.team}, another team's part`
-    : `${hop.kindLabel.toLowerCase()} ${hop.name}, ${state}${hop.atRisk ? ', at risk' : ''}`;
   const classes = ['sv-node', `sv-role-${hop.role}`, state && `sv-st-${state}`, p.unfolded && 'sv-unfolded'].filter(Boolean).join(' ');
   const figure = figureText(hop.figure, p.now);
 
   return (
-    <div className={classes} style={{ width: w, height: h }} role="group" aria-label={label}
-      aria-expanded={collapsed ? undefined : p.unfolded} data-hop={hop.id}>
+    <div className={classes} style={{ width: w, height: h }}
+      data-unfolded={collapsed ? undefined : p.unfolded} data-hop={hop.id}>
       <svg className="sv-sil" width={w + 32} height={h + 32} viewBox={`-16 -16 ${w + 32} ${h + 32}`} aria-hidden="true">
         {p.ripple && state && (
           <path key={p.ripple.key} className={`sv-ripple sv-ripple-${p.ripple.state}`} d={silhouette(hop.role, 0, 0, w, h, flat)}
@@ -92,7 +90,7 @@ export function Card(p: CardProps) {
         <div className="sv-name" title={hop.name}>{fit(hop.name, w - pad.left - pad.right)}</div>
         <div className="sv-line">
           {collapsed ? (
-            <span>owns this part</span>
+            <span>{hop.team === UNOWNED ? 'no team owns this part' : 'owns this part'}</span>
           ) : (
             <>
               <Glyph state={state!} />

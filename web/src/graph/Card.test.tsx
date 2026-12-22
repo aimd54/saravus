@@ -71,6 +71,12 @@ describe('Card', () => {
     expect(container.querySelector('.sv-hatch')).not.toBeNull();
   });
 
+  it('says no team owns the box of unowned datasets', () => {
+    card({ id: 'b-1', role: 'collapsed', kind: 'team', kindLabel: 'NO OWNER', name: 'unowned', team: 'unowned', evidence: [] });
+    expect(screen.getByText('no team owns this part')).toBeInTheDocument();
+    expect(screen.queryByText('owns this part')).toBeNull();
+  });
+
   it('badges a non-ok state below 60% zoom, at a constant size', () => {
     const { container } = card(hop({ state: 'failed' }), { zoom: 0.5 });
     const badge = container.querySelector<HTMLElement>('.sv-badge');
@@ -140,7 +146,7 @@ describe('Card', () => {
     rerender(<Card hop={h} now={now} zoom={1} unfolded width={UNFOLDED.width} height={UNFOLDED.height} />);
     expect(container.querySelector('.sv-full')).not.toHaveAttribute('inert');
     expect(screen.getByText('Written 8 min ago')).toBeInTheDocument();
-    expect(container.firstElementChild).toHaveAttribute('aria-expanded', 'true');
+    expect(container.firstElementChild).toHaveAttribute('data-unfolded', 'true');
   });
 
   it.each(['ok', 'late', 'failed', 'unknown'] as State[])('shows %s unfolded by glyph and word', (state) => {

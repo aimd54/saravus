@@ -38,7 +38,7 @@ for (const theme of ['dark', 'light'] as const) {
     const mask = [page.locator('.sv-live')];
     await expect(page).toHaveScreenshot(`incident-${theme}.png`, { mask });
     await page.locator('[data-hop="daily-revenue"] .sv-name').click();
-    await expect(page.locator('[data-hop="daily-revenue"]')).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('[data-hop="daily-revenue"]')).toHaveAttribute('data-unfolded', 'true');
     await settled(page, 'daily-revenue');
     // Unfolding moves the cards past the job right; the view pans so that
     // the journey's root, the dashboard, stays wholly in view with the job.
@@ -101,10 +101,10 @@ test('unfold and fold with the keyboard', async ({ page }) => {
   await settled(page);
   await page.locator('.react-flow__node[data-id="gold-revenue"]').focus();
   await page.keyboard.press('Enter');
-  await expect(page.locator('[data-hop="gold-revenue"]')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('[data-hop="gold-revenue"]')).toHaveAttribute('data-unfolded', 'true');
   await expect(page).toHaveURL(/open=gold-revenue/);
   await page.keyboard.press('Escape');
-  await expect(page.locator('[data-hop="gold-revenue"]')).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('[data-hop="gold-revenue"]')).toHaveAttribute('data-unfolded', 'false');
 });
 
 const bodyStroke = (page: Page, id: string) =>
@@ -174,7 +174,7 @@ test("Enter on a card's link opens it, and leaves the card unfolded", async ({ p
   const opened = context.waitForEvent('page');
   await page.keyboard.press('Enter');
   expect((await opened).url()).toContain('grafana');
-  await expect(page.locator('[data-hop="daily-revenue"]')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('[data-hop="daily-revenue"]')).toHaveAttribute('data-unfolded', 'true');
 });
 
 test('the at-risk tab moves to the cause', async ({ page }) => {
@@ -287,15 +287,15 @@ test('text in an unfolded card can be selected and copied', async ({ page }) => 
   await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toContain('ExecutorLost');
   // A fold waits out a possible double click, so check after that wait.
   await page.waitForTimeout(FOLD_WAIT);
-  await expect(card).toHaveAttribute('aria-expanded', 'true');
+  await expect(card).toHaveAttribute('data-unfolded', 'true');
   expect(await viewport()).toBe(before);
   // A click on the selection only clears it; the next folds the card as ever.
   await reason.click();
   await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('');
   await page.waitForTimeout(FOLD_WAIT);
-  await expect(card).toHaveAttribute('aria-expanded', 'true');
+  await expect(card).toHaveAttribute('data-unfolded', 'true');
   await reason.click();
-  await expect(card).toHaveAttribute('aria-expanded', 'false');
+  await expect(card).toHaveAttribute('data-unfolded', 'false');
 });
 
 async function selectReason(page: Page) {
@@ -312,7 +312,7 @@ test('a selection in one card leaves the others free to unfold', async ({ page }
   await settled(page, 'daily-revenue');
   await selectReason(page);
   await page.locator('[data-hop="gold-revenue"] .sv-compact .sv-name').click();
-  await expect(page.locator('[data-hop="gold-revenue"]')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('[data-hop="gold-revenue"]')).toHaveAttribute('data-unfolded', 'true');
 });
 
 test('a click with no press, as assistive technology sends, works beside a selection', async ({ page }) => {
@@ -320,7 +320,7 @@ test('a click with no press, as assistive technology sends, works beside a selec
   await settled(page, 'daily-revenue');
   await selectReason(page);
   await page.locator('[data-hop="gold-revenue"] .sv-compact .sv-name').evaluate((el: HTMLElement) => el.click());
-  await expect(page.locator('[data-hop="gold-revenue"]')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('[data-hop="gold-revenue"]')).toHaveAttribute('data-unfolded', 'true');
 });
 
 test('a selection folded away with its card leaves every card free', async ({ page }) => {
@@ -330,7 +330,7 @@ test('a selection folded away with its card leaves every card free', async ({ pa
   await page.keyboard.press('Escape');
   await settled(page);
   await page.locator('[data-hop="gold-revenue"] .sv-compact .sv-name').click();
-  await expect(page.locator('[data-hop="gold-revenue"]')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('[data-hop="gold-revenue"]')).toHaveAttribute('data-unfolded', 'true');
 });
 
 test('a double click selects a word in an unfolded card, which stays open and still', async ({ page }) => {
@@ -341,7 +341,7 @@ test('a double click selects a word in an unfolded card, which stays open and st
   await page.locator('[data-hop="daily-revenue"] .sv-reason').dblclick({ position: { x: 30, y: 12 } });
   await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toContain('ExecutorLost');
   await page.waitForTimeout(FOLD_WAIT);
-  await expect(page.locator('[data-hop="daily-revenue"]')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('[data-hop="daily-revenue"]')).toHaveAttribute('data-unfolded', 'true');
   expect(await viewport()).toBe(before);
 });
 
@@ -357,7 +357,7 @@ test('a selection dragged past the end of the text keeps the card open', async (
   await page.mouse.up();
   await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toContain('ExecutorLost');
   await page.waitForTimeout(FOLD_WAIT);
-  await expect(card).toHaveAttribute('aria-expanded', 'true');
+  await expect(card).toHaveAttribute('data-unfolded', 'true');
   expect(await page.evaluate(() => getSelection()?.toString())).toContain('ExecutorLost');
 });
 
@@ -367,7 +367,7 @@ test('a card folded by Esc during the wait stays folded', async ({ page }) => {
   await page.locator('[data-hop="daily-revenue"] .sv-reason').click();
   await page.keyboard.press('Escape');
   await page.waitForTimeout(FOLD_WAIT);
-  await expect(page.locator('[data-hop="daily-revenue"]')).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('[data-hop="daily-revenue"]')).toHaveAttribute('data-unfolded', 'false');
   expect(new URL(page.url()).searchParams.get('open')).toBeNull();
 });
 
@@ -376,8 +376,8 @@ test('clicks in the text of two cards fold both', async ({ page }) => {
   await settled(page, 'daily-revenue,gold-revenue');
   await page.locator('[data-hop="daily-revenue"] .sv-full-name').click();
   await page.locator('[data-hop="gold-revenue"] .sv-full-name').click();
-  await expect(page.locator('[data-hop="daily-revenue"]')).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.locator('[data-hop="gold-revenue"]')).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('[data-hop="daily-revenue"]')).toHaveAttribute('data-unfolded', 'false');
+  await expect(page.locator('[data-hop="gold-revenue"]')).toHaveAttribute('data-unfolded', 'false');
 });
 
 test('a chip at the greatest depth counts, cannot be pressed, and looks it', async ({ page }) => {
@@ -445,7 +445,7 @@ test('full history returns to the journey as it was', async ({ page }) => {
   await page.getByRole('link', { name: 'Back to the journey' }).click();
   // The whole address: direction and depth come back with the open card.
   await expect.poll(() => { const u = new URL(page.url()); return u.pathname + u.search; }).toBe(`${INCIDENT}&open=daily-revenue`);
-  await expect(page.locator('[data-hop="daily-revenue"]')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('[data-hop="daily-revenue"]')).toHaveAttribute('data-unfolded', 'true');
 });
 
 test('full history returns to the same zoom and place, by the link and by Back', async ({ page }) => {
