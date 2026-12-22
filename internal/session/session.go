@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/aimd54/saravus/internal/config"
@@ -52,6 +53,8 @@ type Person struct {
 
 type session struct {
 	id string
+	// serial tells this session from the others where its ID must not go.
+	serial uint64
 	// born is when the person logged in.
 	born time.Time
 	// subject is the person's at the provider; it never changes.
@@ -108,6 +111,7 @@ type Manager struct {
 	now    func() time.Time
 	seal   cipher.AEAD
 	secure bool // publicURL is https
+	serial atomic.Uint64
 
 	mu       sync.Mutex
 	sessions map[string]*session
@@ -171,6 +175,25 @@ func (m *Manager) Viewer(ctx context.Context) (view.Viewer, error) {
 func (m *Manager) Person(ctx context.Context) (Person, error) {
 	_, p, err := m.confirmed(ctx)
 	return p, err
+}
+
+// Visitor is who made a request. Session tells one login from another and
+// is worth nothing to a browser, unlike the session's ID.
+type Visitor struct {
+	Session       uint64
+	Subject, Name string
+}
+
+// Visitor is who the session in ctx is for, confirmed or not; false
+// without a session.
+func (m *Manager) Visitor(ctx context.Context) (Visitor, bool) {
+	s, ok := ctx.Value(boundKey{}).(*session)
+	if !ok {
+		return Visitor{}, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return Visitor{Session: s.serial, Subject: s.subject, Name: s.person.Name}, true
 }
 
 // confirmed is the session in ctx and its person, once confirmed.
@@ -309,7 +332,7 @@ func (m *Manager) of(subject string) []*session {
 // start makes a session from a login's tokens and returns its ID.
 func (m *Manager) start(t oidc.Tokens) string {
 	now := m.now()
-	s := &session{id: secret(), born: now, subject: t.Person.Subject, key: t.Person.Issuer + "\x00" + t.Person.Subject, refresh: t.Refresh}
+	s := &session{id: secret(), serial: m.serial.Add(1), born: now, subject: t.Person.Subject, key: t.Person.Issuer + "\x00" + t.Person.Subject, refresh: t.Refresh}
 	m.take(s, t, now)
 	m.mu.Lock()
 	defer m.mu.Unlock()

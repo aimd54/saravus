@@ -89,6 +89,13 @@ func handler(t *testing.T, l config.Login, log io.Writer, now func() time.Time) 
 			t.Errorf("err %v", err)
 		}
 	})
+	mux.HandleFunc("GET /visitor", func(w http.ResponseWriter, r *http.Request) {
+		v, ok := m.Visitor(m.Bind(r).Context())
+		if !ok {
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+		_, _ = fmt.Fprintf(w, "%d %s %s", v.Session, v.Subject, v.Name)
+	})
 	var held atomic.Pointer[view.Viewer]
 	// /token gives the person's key and their token for an audience, or
 	// why there is none.
@@ -218,6 +225,32 @@ func TestALoginComesBackToThePageAskedFor(t *testing.T) {
 		t.Fatalf("%d %q", code, body)
 	}
 	s.want(t, "after", http.StatusOK, "team-sales")
+}
+
+func TestAVisitorIsToldBySessionWithoutItsID(t *testing.T) {
+	s, _ := open(t, nil)
+	if code, body := s.get(t, "/visitor"); code != http.StatusUnauthorized || body != "0  " {
+		t.Fatalf("without a session: %d %q", code, body)
+	}
+	visitor := func() (number, subject string) {
+		t.Helper()
+		code, body := s.get(t, "/visitor")
+		f := strings.Split(body, " ")
+		if code != http.StatusOK || len(f) != 3 || f[0] == "0" || f[1] == "" || f[2] != "alice" {
+			t.Fatalf("%d %q", code, body)
+		}
+		return f[0], f[1]
+	}
+	s.enter(t)
+	number, subject := visitor()
+	if n, sub := visitor(); n != number || sub != subject {
+		t.Errorf("one session is %s %s, then %s %s", number, subject, n, sub)
+	}
+	s.browser = newBrowser(t)
+	s.enter(t)
+	if n, sub := visitor(); n == number || sub != subject {
+		t.Errorf("a second login is %s %s, after %s %s", n, sub, number, subject)
+	}
 }
 
 func TestAdminsAreNamedByTheirGroupWhole(t *testing.T) {
