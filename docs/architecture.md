@@ -294,6 +294,35 @@ Beside a login, a `tokenFile` for metrics or the catalog is refused at
 start, since everyone would see what that one token may read. Live state
 is read with each person's own token instead (see "Live state").
 
+### Audit
+
+With a login, `web` writes one JSON line for each view of a journey or a
+history. It goes to standard error with the other logs:
+
+    {"time":"2026-12-22T09:14:03.251760572Z","level":"INFO","msg":"view","subject":"5f0c...","username":"alice","hop":"d-31b0...","page":"journey","result":"shown"}
+
+| Field | Holds |
+|---|---|
+| `subject`, `username` | the person, as the provider names them |
+| `hop` | the ID asked for, cut to 128 bytes; a real one is shorter |
+| `page` | `journey` or `history` |
+| `result` | `shown`, or `not found` |
+
+Requests with the same session, hop and page are one view until more than
+five minutes pass without one. An open stream keeps its view going, so
+refreshes, reconnects and reloads write nothing. A result other than the
+last one starts a new view: a hop lost while its stream is open, or shown
+after being refused. `web` keeps at most 10,000 views in memory; past
+that, each request that would start one writes a line.
+
+A hop hidden from the person and one that does not exist are both `not
+found`, as they are in the answer. A request that fails for another reason
+shows nothing and is not a view, and neither is the list of journeys. The
+line names the hop asked for, not the others drawn in its journey.
+
+No line holds a token, a cookie or a session ID. The lines do name
+people, and are kept for as long as the operator's log store keeps them.
+
 ## The store
 
 `internal/store` defines one `Store` interface with two implementations:
