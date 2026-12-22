@@ -86,9 +86,10 @@ runs ended, not what they read and wrote.
 | `--refresh` | `15s` | how often open views are refreshed |
 | `--alive-every` | `10s` | how often a live stream says it is still there |
 
-The demo holds four scenarios: an incident that fails and recovers on the
+The demo holds five scenarios: an incident that fails and recovers on the
 timeline, a large journey with long names, a degraded journey with
-missing evidence and a dated known failure, and a table with no lineage.
+missing evidence and a dated known failure, a journey that crosses a part
+of another team's and one no team owns, and a table with no lineage.
 
 The licences of the packages bundled into the interface's scripts are served
 at `/licenses.md`, a file Vite writes during the build. `NOTICE` reproduces
@@ -425,7 +426,9 @@ store cannot be reached, every route answers 503.
 neighbour's dataset, or not at all. `storesrc` calls it before it writes
 anything about a hop, so a hidden job is "a job of" its team everywhere
 its name would be read. `Collapse` then replaces hidden hops by boxes,
-before risk is marked and before the walk.
+before risk is marked and before the walk. A box is labelled `OTHER TEAM`,
+or `NO OWNER` when it hides datasets no ownership pattern names, whose team
+is `unowned`.
 
 | Served | What is withheld |
 |---|---|
@@ -531,6 +534,17 @@ team's part. A job's notch and point flatten as it unfolds, since on a tall
 side they would read as a dent and a bump, so an edge enters an unfolded job
 on its straight side. A long name is shortened in the middle, since an identifier's
 ends tell similar names apart, and the full name stays in its title.
+
+A box shows its label, its team and "owns this part", or "no team owns this
+part" for `unowned`. It has no state and does not unfold.
+
+For a screen reader, a card is named by its kind, name and state, with "at
+risk" and "unfolded" when they hold, and described by what Enter does. A box
+is named by its team, and its description says that the path goes on through
+it and that it does not unfold. An edge is named by its two ends, as in
+"gold.revenue feeds team-finance's part". Tab follows the path, each hop
+after those that feed it, with the journey's order where the path does not
+say; the layout keeps the journey's order throughout.
 
 State never rests on colour alone:
 
