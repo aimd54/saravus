@@ -3,8 +3,8 @@
 
 // Package demo is a scripted source of journeys, for documentation
 // screenshots and for working on the interface without a cluster. It holds
-// four scenarios: an incident on a timeline, a
-// large journey, a degraded one and a table with no lineage.
+// five scenarios: an incident on a timeline, a large journey, a degraded
+// one, one that crosses other teams' parts and a table with no lineage.
 package demo
 
 import (
@@ -126,6 +126,7 @@ func (d *Demo) graph() (journey.Graph, time.Time) {
 	add(incident(step, now))
 	add(large(now))
 	add(degraded(now))
+	add(crossing(now))
 	add(lone())
 	return g, now
 }

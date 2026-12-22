@@ -20,7 +20,7 @@ const TESTDATA = join(__dirname, '../../../internal/demo/testdata');
 // a decoder rule that refuses valid data fails here as well as in the
 // contract test.
 const golden = (name: string): Journey => decodeJourney(JSON.parse(readFileSync(join(TESTDATA, `${name}.json`), 'utf8')));
-const GOLDENS = ['journey', 'journey-both', 'journey-depth1', 'journey-downstream'];
+const GOLDENS = ['journey', 'journey-both', 'journey-depth1', 'journey-downstream', 'journey-crossing'];
 
 const journey = golden('journey');
 const elk = elkEngine(new ELK());

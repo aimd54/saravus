@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/aimd54/saravus/internal/journey"
+	"github.com/aimd54/saravus/internal/owner"
 	"github.com/aimd54/saravus/internal/view"
 )
 
@@ -131,5 +132,14 @@ func TestAPseudonymHolds128Bits(t *testing.T) {
 	got := view.Pseudonym(key, "b", "b1")
 	if len(got) != len("b-")+32 || strings.Trim(got[2:], "0123456789abcdef") != "" {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestABoxSaysWhetherATeamOwnsIt(t *testing.T) {
+	for team, label := range map[string]string{"team-b": "OTHER TEAM", owner.Unowned: "NO OWNER"} {
+		got := view.Collapse(journey.Graph{Hops: []journey.Hop{hop("x", team)}}, nil, key)
+		if h := got.Hops[0]; h.KindLabel != label || h.Name != team || h.Team != team {
+			t.Errorf("the box of %s is %+v, want the label %q", team, h, label)
+		}
 	}
 }

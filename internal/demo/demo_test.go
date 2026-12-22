@@ -388,9 +388,15 @@ func TestGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Boxes in the middle of a path, one of them of datasets no team owns.
+	across, err := d.Journey(ctx, view.Everything(), "delivery-performance", journey.Upstream, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, v := range map[string]any{
 		"journey.json": j, "journey-depth1.json": cut, "journey-downstream.json": down, "journey-both.json": both,
-		"summaries.json": summaries(t, d), "history.json": h,
+		"journey-crossing.json": across,
+		"summaries.json":        summaries(t, d), "history.json": h,
 	} {
 		got, err := json.MarshalIndent(v, "", "  ")
 		if err != nil {

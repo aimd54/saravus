@@ -1,0 +1,355 @@
+{
+  "root": "delivery-performance",
+  "direction": "upstream",
+  "depth": 7,
+  "observedAt": "2026-10-16T02:40:00Z",
+  "hops": [
+    {
+      "id": "logistics-scans",
+      "role": "dataset",
+      "kind": "topic",
+      "kindLabel": "KAFKA TOPIC",
+      "name": "logistics.scans",
+      "team": "team-logistics",
+      "state": "ok",
+      "figure": {
+        "text": "lag 40"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "consumer lag 40 records"
+        }
+      ],
+      "detail": {
+        "status": "Consumed by scans-ingest, lag within its usual range",
+        "numbers": [
+          {
+            "label": "lag",
+            "value": "40 records"
+          }
+        ],
+        "outputs": [
+          "scans-ingest"
+        ]
+      }
+    },
+    {
+      "id": "scans-ingest",
+      "role": "job",
+      "kind": "stream",
+      "kindLabel": "FLINK",
+      "name": "scans-ingest",
+      "team": "team-logistics",
+      "state": "ok",
+      "figure": {
+        "text": "ckpt 6 s"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "checkpoint completed 6 s ago"
+        }
+      ],
+      "detail": {
+        "status": "Running; last checkpoint 6 s ago",
+        "numbers": [
+          {
+            "label": "checkpoint age",
+            "value": "6 s"
+          }
+        ],
+        "inputs": [
+          "logistics.scans"
+        ],
+        "outputs": [
+          "logistics.parcel_scans"
+        ]
+      }
+    },
+    {
+      "id": "logistics-parcel-scans",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "logistics.parcel_scans",
+      "team": "team-logistics",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T02:39:54Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "snapshot committed by scans-ingest"
+        }
+      ],
+      "detail": {
+        "status": "Written 6 s ago by scans-ingest",
+        "numbers": [
+          {
+            "label": "last write",
+            "value": "6 s ago"
+          }
+        ],
+        "inputs": [
+          "scans-ingest"
+        ],
+        "outputs": [
+          "a job of team-finance"
+        ]
+      }
+    },
+    {
+      "id": "gold-delivery-costs",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "gold.delivery_costs",
+      "team": "team-finance",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T01:48:00Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "snapshot committed 52 min ago"
+        }
+      ],
+      "detail": {
+        "status": "Written 52 min ago",
+        "numbers": [
+          {
+            "label": "last write",
+            "value": "52 min ago"
+          }
+        ],
+        "outputs": [
+          "delivery-report"
+        ]
+      }
+    },
+    {
+      "id": "delivery-report",
+      "role": "job",
+      "kind": "batch",
+      "kindLabel": "SPARK · AIRFLOW",
+      "name": "delivery-report",
+      "team": "team-logistics",
+      "state": "ok",
+      "figure": {
+        "text": "ended",
+        "since": "2026-10-16T02:19:00Z"
+      },
+      "evidence": [
+        {
+          "source": "runs",
+          "observedAt": "2026-10-16T02:19:00Z",
+          "summary": "the last run succeeded"
+        }
+      ],
+      "detail": {
+        "status": "Succeeded 21 min ago",
+        "runs": [
+          {
+            "state": "ok",
+            "durationSeconds": 360
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 397
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 434
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 381
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 418
+          },
+          {
+            "state": "late",
+            "durationSeconds": 528
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 402
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 439
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 386
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 423
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 370
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 407
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 444
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 372
+          }
+        ],
+        "cadence": "hourly (learned from 14 runs)",
+        "inputs": [
+          "gold.delivery_costs"
+        ],
+        "outputs": [
+          "logistics.delivery_report"
+        ]
+      }
+    },
+    {
+      "id": "logistics-delivery-report",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "logistics.delivery_report",
+      "team": "team-logistics",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T02:19:00Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "snapshot committed by delivery-report"
+        }
+      ],
+      "detail": {
+        "status": "Written 21 min ago by delivery-report",
+        "numbers": [
+          {
+            "label": "last write",
+            "value": "21 min ago"
+          }
+        ],
+        "inputs": [
+          "delivery-report"
+        ],
+        "outputs": [
+          "Delivery performance"
+        ]
+      }
+    },
+    {
+      "id": "delivery-performance",
+      "role": "dashboard",
+      "kind": "dashboard",
+      "kindLabel": "DASHBOARD",
+      "name": "Delivery performance",
+      "team": "team-logistics",
+      "state": "ok",
+      "figure": {
+        "text": "viewed",
+        "since": "2026-10-16T02:35:00Z"
+      },
+      "evidence": [
+        {
+          "source": "superset",
+          "observedAt": "2026-10-16T02:35:00Z",
+          "summary": "viewed, every chart query succeeded"
+        }
+      ],
+      "detail": {
+        "status": "Viewed 5 min ago; every chart query succeeded",
+        "inputs": [
+          "logistics.delivery_report"
+        ]
+      }
+    },
+    {
+      "id": "b-finance",
+      "role": "collapsed",
+      "kind": "team",
+      "kindLabel": "OTHER TEAM",
+      "name": "team-finance",
+      "team": "team-finance"
+    },
+    {
+      "id": "b-unowned",
+      "role": "collapsed",
+      "kind": "team",
+      "kindLabel": "NO OWNER",
+      "name": "unowned",
+      "team": "unowned"
+    }
+  ],
+  "edges": [
+    {
+      "id": "logistics-scans\u003escans-ingest",
+      "from": "logistics-scans",
+      "to": "scans-ingest",
+      "flow": "flowing"
+    },
+    {
+      "id": "scans-ingest\u003elogistics-parcel-scans",
+      "from": "scans-ingest",
+      "to": "logistics-parcel-scans",
+      "flow": "flowing"
+    },
+    {
+      "id": "gold-delivery-costs\u003edelivery-report",
+      "from": "gold-delivery-costs",
+      "to": "delivery-report",
+      "flow": "idle"
+    },
+    {
+      "id": "delivery-report\u003elogistics-delivery-report",
+      "from": "delivery-report",
+      "to": "logistics-delivery-report",
+      "flow": "idle"
+    },
+    {
+      "id": "logistics-delivery-report\u003edelivery-performance",
+      "from": "logistics-delivery-report",
+      "to": "delivery-performance",
+      "flow": "idle"
+    },
+    {
+      "id": "b-finance\u003egold-delivery-costs",
+      "from": "b-finance",
+      "to": "gold-delivery-costs",
+      "flow": "idle"
+    },
+    {
+      "id": "b-unowned\u003eb-finance",
+      "from": "b-unowned",
+      "to": "b-finance",
+      "flow": "idle"
+    },
+    {
+      "id": "logistics-parcel-scans\u003eb-finance",
+      "from": "logistics-parcel-scans",
+      "to": "b-finance",
+      "flow": "idle"
+    }
+  ]
+}

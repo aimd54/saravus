@@ -136,6 +136,9 @@ describe('the golden files decode', () => {
 
     expect(decodeJourney(golden('journey-downstream.json')).direction).toBe('downstream');
 
+    const across = decodeJourney(golden('journey-crossing.json'));
+    expect(across.hops.filter((h) => h.role === 'collapsed').map((h) => h.kindLabel)).toEqual(['OTHER TEAM', 'NO OWNER']);
+
     const one = decodeJourney(golden('journey-depth1.json'));
     expect(one.depth).toBe(1);
     expect(one.hops.some((h) => h.beyond !== undefined)).toBe(true);

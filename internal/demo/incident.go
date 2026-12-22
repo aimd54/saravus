@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/aimd54/saravus/internal/journey"
+	"github.com/aimd54/saravus/internal/view"
 )
 
 // The incident's timeline.
@@ -84,7 +85,7 @@ func incident(step int, now time.Time) ([]journey.Hop, []journey.Edge) {
 			brief("Written 9 s ago by events-ingest", []string{"events-ingest"}, []string{"daily-revenue"},
 				num("last write", "9 s ago"), num("records added", "1 802"), num("commits", "every 10 s"), num("writer", "events-ingest")),
 			seen("catalog", now, "snapshot committed by events-ingest")),
-		other("team-ingest"),
+		view.Box("team-ingest", "team-ingest"),
 		with(table("ingest-orders", "ingest.orders", "team-ingest"), journey.StateOK, since("written", now, 38*time.Second),
 			brief("Written 38 s ago; upstream owned by team-ingest", nil, []string{"daily-revenue"},
 				num("last write", "38 s ago"), num("records added", "311"), num("owner", "team-ingest"), num("access", "read grant")),

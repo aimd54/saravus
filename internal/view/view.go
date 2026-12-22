@@ -102,6 +102,15 @@ func Pseudonym(key []byte, prefix, id string) string {
 	return prefix + "-" + hex.EncodeToString(mac.Sum(nil)[:16])
 }
 
+// Box stands for hidden hops: it names their team and nothing more.
+func Box(id, team string) journey.Hop {
+	label := "OTHER TEAM"
+	if team == owner.Unowned {
+		label = "NO OWNER"
+	}
+	return journey.Hop{ID: id, Role: journey.RoleCollapsed, Kind: journey.KindTeam, KindLabel: label, Name: team, Team: team}
+}
+
 // Collapse replaces the hidden hops of g by boxes naming only their team:
 // one for each set of one team's hidden hops that edges join. An edge that
 // touches a box is idle, and edges between the same two ends are one.
@@ -146,8 +155,7 @@ func Collapse(g journey.Graph, classes map[string]Class, key []byte) journey.Gra
 			continue
 		}
 		box[r] = Pseudonym(key, "b", r)
-		boxes = append(boxes, journey.Hop{ID: box[r], Role: journey.RoleCollapsed, Kind: journey.KindTeam, KindLabel: "OTHER TEAM",
-			Name: h.Team, Team: h.Team})
+		boxes = append(boxes, Box(box[r], h.Team))
 	}
 	slices.SortFunc(boxes, func(a, b journey.Hop) int { return cmp.Or(cmp.Compare(a.Team, b.Team), cmp.Compare(a.ID, b.ID)) })
 	out.Hops = append(out.Hops, boxes...)

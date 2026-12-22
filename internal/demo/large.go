@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/aimd54/saravus/internal/journey"
+	"github.com/aimd54/saravus/internal/view"
 )
 
 var (
@@ -39,7 +40,7 @@ func large(now time.Time) ([]journey.Hop, []journey.Edge) {
 	var edges []journey.Edge
 	link := func(a, b string, f journey.Flow) { edges = append(edges, edge(a, b, f)) }
 
-	hops = append(hops, other("team-payments"))
+	hops = append(hops, view.Box("team-payments", "team-payments"))
 	for i, s := range lgSources {
 		t, f, r := fmt.Sprintf("lg-topic-%d", i), fmt.Sprintf("lg-stream-%d", i), fmt.Sprintf("lg-raw-%d", i)
 		hops = append(hops, with(topic(t, s, team), journey.StateOK, fig(fmt.Sprintf("lag %d", 40*(i+1))),

@@ -89,6 +89,19 @@
         "text": "viewed",
         "since": "2026-10-16T02:38:00Z"
       }
+    },
+    {
+      "id": "delivery-performance",
+      "role": "dashboard",
+      "kind": "dashboard",
+      "kindLabel": "DASHBOARD",
+      "name": "Delivery performance",
+      "team": "team-logistics",
+      "state": "ok",
+      "figure": {
+        "text": "viewed",
+        "since": "2026-10-16T02:35:00Z"
+      }
     }
   ]
 }

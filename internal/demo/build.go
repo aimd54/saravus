@@ -33,11 +33,6 @@ func dashboard(id, name, team string) journey.Hop {
 	return hop(id, journey.RoleDashboard, journey.KindDashboard, "DASHBOARD", name, team)
 }
 
-// other is another team's part: one box naming the team, nothing more.
-func other(team string) journey.Hop {
-	return hop(team, journey.RoleCollapsed, journey.KindTeam, "OTHER TEAM", team, team)
-}
-
 // with sets a hop's state, figure, detail and evidence.
 func with(h journey.Hop, s journey.State, f *journey.Figure, d *journey.Detail, ev ...journey.Evidence) journey.Hop {
 	h.State, h.Figure, h.Detail, h.Evidence = s, f, d, ev
