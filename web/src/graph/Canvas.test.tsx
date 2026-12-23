@@ -39,15 +39,21 @@ const draw = (p: Props = {}) => render(canvas(p));
 // outlasts waitFor's default second.
 const SLOW = { timeout: 8000 };
 
-// Laid out, the tween over, and React Flow drawing the nodes named: it
-// takes its nodes into its store in an effect, so they can trail the
-// layout by a render.
+// Laid out, the tween over, and React Flow drawing the final frame of the
+// nodes named: it takes its nodes into its store in an effect, so they can
+// trail the layout by a render. data-open names the cards that frame shows
+// unfolded, and a card opening or folding has its full width only there.
 const settled = (...ids: string[]) =>
   waitFor(() => {
     const c = screen.getByTestId('canvas');
     expect(c).toHaveAttribute('data-layout', 'done');
     expect(c).toHaveAttribute('data-tween', 'idle');
-    for (const id of ids) expect(c.querySelector(`.react-flow__node[data-id="${id}"]`), `node ${id}`).not.toBeNull();
+    const open = c.getAttribute('data-open')!.split(',');
+    for (const id of ids) {
+      const card = c.querySelector(`.react-flow__node[data-id="${id}"] [data-hop]`);
+      expect(card, `node ${id}`).not.toBeNull();
+      expect(card, `node ${id}`).toHaveStyle({ width: `${(open.includes(id) ? UNFOLDED : CARD).width}px` });
+    }
   }, SLOW);
 
 // A card's left middle point in the flow's coordinates, read from the node
