@@ -258,6 +258,36 @@ func TestTheRecordingThroughIntake(t *testing.T) {
 	}
 }
 
+// A cancelled, a failed and a finished Flink job each end with their own
+// outcome.
+func TestHowFlinksJobsEnd(t *testing.T) {
+	evs, err := recorded.Events(os.DirFS("../fixtures/ends"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := newRig(t)
+	r.sendRecorded(t, evs, "stored")
+	got := map[string]map[store.Outcome]int{}
+	for _, j := range graph(t, r.st).Jobs {
+		// OpenLineage calls a job whose sources are bounded a batch one.
+		want := store.Stream
+		if j.Name == "stream-finished" {
+			want = store.Batch
+		}
+		if j.Kind != want || j.Team != "team-ingest" {
+			t.Errorf("%s: a %s job of %s, want a %s one of team-ingest", j.Ref, j.Kind, j.Team, want)
+		}
+		got[j.Name] = outcomes(t, r.st, j.Ref)
+	}
+	if want := map[string]map[store.Outcome]int{
+		"stream-cancelled": {store.Aborted: 1},
+		"stream-failed":    {store.Failed: 1},
+		"stream-finished":  {store.Completed: 1},
+	}; !reflect.DeepEqual(got, want) {
+		t.Errorf("outcomes %v, want %v", got, want)
+	}
+}
+
 // The recording sent backwards leaves the same graph and runs: event
 // times, not arrival, decide.
 func TestTheRecordingInReverse(t *testing.T) {

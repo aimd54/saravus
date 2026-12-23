@@ -10,10 +10,11 @@
 # the engine sends to saravus's intake with signed tokens that expire and
 # are renewed. What arrived stays in .run/tokens.
 #
-#   hack/characterize/tokens/run.sh [spark|flink|airflow]...
+#   hack/characterize/tokens/run.sh [spark|flink|airflow|ends]...
 #
 # Without an argument it runs the three engines, one after the other, and
-# writes nothing into the repository.
+# writes nothing into the repository. ends records how Flink's jobs end
+# and replaces internal/fixtures/ends.
 set -euo pipefail
 
 TOKENS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -37,7 +38,7 @@ dc() { docker compose -p saravus-char-token -f "$TOKENS/compose.yaml" --env-file
 engines=("$@")
 ((${#engines[@]})) || engines=(spark flink airflow)
 for engine in "${engines[@]}"; do
-  [[ "$engine" =~ ^(spark|flink|airflow)$ ]] || die "unknown engine $engine"
+  [[ "$engine" =~ ^(spark|flink|airflow|ends)$ ]] || die "unknown engine $engine"
 done
 
 [[ -z "$(dc ps -aq)" ]] || die "the project saravus-char-token has containers already; remove them first"
@@ -98,11 +99,11 @@ PY
 log "the jars"
 fetch spark "$OPENLINEAGE_SPARK_JAR" "$OPENLINEAGE_SPARK_SHA256"
 fetch flink "$OPENLINEAGE_FLINK_JAR" "$OPENLINEAGE_FLINK_SHA256"
-log "the token providers and saravus"
+log "the token providers, saravus and the recorder"
 "$ROOT/senders/check.sh" > "$OUT/senders.log" 2>&1 || die "building the token providers (see $OUT/senders.log)"
 command cp -f "$ROOT/senders/build/dist/saravus-openlineage.jar" "$OUT/jars/"
 command cp -f "$ROOT/senders/build/dist/saravus_openlineage.py" "$OUT/python/"
-(cd "$ROOT" && CGO_ENABLED=0 go build -trimpath -o "$OUT/bin/" ./cmd/saravus ./hack/characterize/tokens/issuer) ||
+(cd "$ROOT" && CGO_ENABLED=0 go build -trimpath -o "$OUT/bin/" ./cmd/saravus ./hack/characterize/recorder ./hack/characterize/tokens/issuer) ||
   die "building the binaries"
 "$OUT/bin/issuer" keys -dir "$OUT/keys" || die "making the issuer's keys"
 dc up -d capture > "$OUT/up-capture.log" 2>&1 || die "starting the capture server (see $OUT/up-capture.log)"

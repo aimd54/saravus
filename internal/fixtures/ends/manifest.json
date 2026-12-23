@@ -1,0 +1,24 @@
+{
+  "recorded": "2026-12-23",
+  "platform": "linux/x86_64, Docker 29.10.2",
+  "pins": {
+    "FLINK_IMAGE": "flink:2.3.1-java21@sha256:f62753478f32e469e09e9347485ebfc0cb6e07d12f7894e5f19d423d6ddb61cc",
+    "OPENLINEAGE_FLINK_JAR": "https://repo1.maven.org/maven2/io/openlineage/openlineage-flink/1.55.0/openlineage-flink-1.55.0.jar",
+    "OPENLINEAGE_FLINK_SHA256": "b9250f5c35239766f438df766ddc4df47bc6956353422f7046863c7e006d2f3b"
+  },
+  "files": {
+    "http/0001-flink.json": "d0b8a3d22907387c1e9cfe8e27800239ab2c52563aa8a6088c3b53dac42ffd34",
+    "http/0001-flink.meta.json": "fcd88d117a62bed346ff0cb4c1703ead9ef7d15dadf51478dc4780dd951030d5",
+    "http/0002-flink.json": "5d71389fbf4187b6164c2c20ee1cebed8c52f4f2549e64f44975add3cffed419",
+    "http/0002-flink.meta.json": "c20d54774adbf4b3945d820aa1c49d16a9bc81c771c3d0e8fbfdb680ca45b47e",
+    "http/0003-flink.json": "bcb9ac9be66cbffcc9e66d25dd2891a0c83fcf5c40d73b0e2b20c42275849dab",
+    "http/0003-flink.meta.json": "e914dda44e6fa5e63b1c5e29a89f5e9d89686b94dd2aaf82ea2bf3610c975226",
+    "http/0004-flink.json": "ed104f6bc13b62c5d3254fdd0623fcd4a2edd0bab4f6400c355aa48f973978cb",
+    "http/0004-flink.meta.json": "039da6a332a97f3738595d4c6ba976f933591481a233df5aacd2166865ef34c7",
+    "http/0005-flink.json": "3e953ab266a800797a3f59c18d9e13c16fdd7d0fe5d1de3754b56b9babe4d3bd",
+    "http/0005-flink.meta.json": "7abeb9172297591dc88c5211baa2484c96c9c1d28204964f9bfc0ddbd58a3b5c",
+    "http/0006-flink.json": "f350f821ae8218233fc13bdd70c8c6d4c85c5b5fc296108bd2afe30a7598750b",
+    "http/0006-flink.meta.json": "497d178b4a161348a49aa92d50c992e0cff4fbaf04308f2201ef53de16a0285c"
+  },
+  "openRuns": null
+}

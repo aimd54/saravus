@@ -57,6 +57,10 @@
   writes nothing into the repository; `ENGINES=spark` runs one engine. Run
   it after changing a provider, or the pin of an engine or of OpenLineage
   in `hack/characterize/pins.env`.
+- `make characterize-ends` records how a cancelled, a failed and a
+  finished Flink job end with checkpoint tracking off, and replaces
+  `internal/fixtures/ends/`. Run it after changing the pin of Flink or of
+  its OpenLineage jar.
 - `make build` builds the interface, then the binary into `bin/`.
 - `make e2e-web` runs the Playwright suite in its pinned container
   image, which is also what CI runs, so screenshots match.

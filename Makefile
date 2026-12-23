@@ -95,6 +95,10 @@ characterize-identity: ## Record how Keycloak answers logins, exchanges and refr
 characterize-tokens: ## Check that each engine sends to intake with a token that is renewed (Docker; several minutes; ENGINES="spark flink" for some)
 	POSTGRES_IMAGE='$(POSTGRES_IMAGE)' hack/characterize/tokens/run.sh $(ENGINES)
 
+.PHONY: characterize-ends
+characterize-ends: ## Record how a cancelled, a failed and a finished Flink job end (Docker; a few minutes)
+	POSTGRES_IMAGE='$(POSTGRES_IMAGE)' hack/characterize/tokens/run.sh ends
+
 .PHONY: check
 check: fmt-check vet lint tidy-check notice-check test test-postgres senders-check web-check web lint-docs ## Every local gate; CI runs the same
 

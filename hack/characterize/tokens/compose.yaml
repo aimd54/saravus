@@ -1,8 +1,8 @@
 # Copyright The saravus Authors
 # SPDX-License-Identifier: Apache-2.0
 #
-# One engine at a time, and what receives its events: the capture server or
-# saravus's intake with its Postgres. Every container joins the
+# One engine at a time, and what receives its events: the capture server,
+# saravus's intake with its Postgres, or the recorder. Every container joins the
 # capture server's network namespace, whose only interface is loopback, so
 # nothing is published and no bridge is created. run.sh drives it; the
 # engines' images come from ../pins.env, Postgres's from the Makefile.
@@ -28,7 +28,7 @@ services:
     environment:
       POSTGRES_PASSWORD: saravus
 
-  # The binary is static, so any image runs it.
+  # The binaries are static, so any image runs them.
   intake:
     image: ${POSTGRES_IMAGE}
     network_mode: service:capture
@@ -40,6 +40,15 @@ services:
       - ./saravus.yaml:/harness/saravus.yaml:ro
       - ../.run/tokens/bin:/harness/bin:ro
       - ../.run/tokens/keys/jwks.json:/keys/jwks.json:ro
+
+  recorder:
+    image: ${POSTGRES_IMAGE}
+    network_mode: service:capture
+    user: "${HOST_UID}:${HOST_GID}"
+    entrypoint: [/harness/bin/recorder, -addr, "127.0.0.1:5002", -dir, /recordings]
+    volumes:
+      - ../.run/tokens/bin:/harness/bin:ro
+      - ../.run/recordings:/recordings
 
   spark:
     image: ${SPARK_IMAGE}
