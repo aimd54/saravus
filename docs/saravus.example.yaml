@@ -13,6 +13,20 @@ senders:
     kind: workload
     jwksURL: https://kubernetes.default.svc.cluster.local/openid/v1/jwks
     caFile: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+    # Workloads that send for many teams. Each may state a job's team, in
+    # the Saravus-Team header, and is trusted with it; without the header a
+    # job is unowned. It writes only to its job namespaces, and nobody
+    # else may write to those, so each is listed once in the whole file.
+    actsFor:
+      # The ServiceAccount. No ownership.workloads pattern may match its
+      # namespace.
+      - namespace: trino
+        name: saravus-relay
+        jobNamespaces: [trino, dashboards]
+        # Its own limit; what is left out is that of intake.rate.
+        rate:
+          perSecond: 200
+          burst: 1000
   # People: tokens from notebook sessions. The job's namespace names the
   # team, which must be among the person's groups.
   - issuer: https://sso.internal/realms/platform

@@ -6,6 +6,7 @@ package config_test
 import (
 	"fmt"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -21,6 +22,10 @@ func TestTheExampleLoads(t *testing.T) {
 	}
 	if len(c.Senders) != 2 || c.Senders[0].Kind != "workload" || c.Senders[1].GroupsClaim != "groups" {
 		t.Fatalf("senders %+v", c.Senders)
+	}
+	want := []config.ActsFor{{Namespace: "trino", Name: "saravus-relay", JobNamespaces: []string{"trino", "dashboards"}, Rate: config.Rate{PerSecond: 200, Burst: 1000}}}
+	if !reflect.DeepEqual(c.Senders[0].ActsFor, want) {
+		t.Fatalf("actsFor %+v", c.Senders[0].ActsFor)
 	}
 	if len(c.Ownership.Datasets) != 4 || c.Ownership.Datasets[1].Team != "team-$1" {
 		t.Fatalf("datasets %+v", c.Ownership.Datasets)
@@ -294,5 +299,67 @@ func TestATableIsLocated(t *testing.T) {
 		if ok != (tc.table != "") || table != tc.table || !slices.Equal(ns, tc.namespace) {
 			t.Errorf("Locate(%s) = %q %q %v; want %q %q", tc.dataset, ns, table, ok, tc.namespace, tc.table)
 		}
+	}
+}
+
+// actsFor is a workload issuer whose list holds entries, one per line.
+func actsFor(entries ...string) string {
+	return "senders:\n  - issuer: https://a.internal\n    audience: a\n    kind: workload\n    actsFor:\n      - " + strings.Join(entries, "\n      - ") + "\n"
+}
+
+func TestAListedSenderTakesTheSharedRateUnlessGivenItsOwn(t *testing.T) {
+	c, err := config.Parse([]byte(actsFor("{namespace: a, name: relay.v1, jobNamespaces: [x]}",
+		"{namespace: b, name: relay, jobNamespaces: [y, 'trino://trino.internal:8080'], rate: {perSecond: 50}}",
+		"{namespace: b, name: other, jobNamespaces: [z], rate: {burst: 7}}") + "intake: {rate: {perSecond: 3, burst: 4}}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []config.Rate
+	for _, a := range c.Senders[0].ActsFor {
+		got = append(got, a.Rate)
+	}
+	if want := []config.Rate{{PerSecond: 3, Burst: 4}, {PerSecond: 50, Burst: 4}, {PerSecond: 3, Burst: 7}}; !slices.Equal(got, want) {
+		t.Fatalf("rates %+v, want %+v", got, want)
+	}
+}
+
+func TestActsForRefuses(t *testing.T) {
+	person := "senders:\n  - issuer: https://a.internal\n    audience: a\n    kind: person\n    actsFor: [{namespace: a, name: r, jobNamespaces: [x]}]\n"
+	otherIssuer := "  - issuer: https://b.internal\n    audience: a\n    kind: workload\n    actsFor: [{namespace: a, name: r, jobNamespaces: [x]}]\n"
+	for name, tc := range map[string]struct{ in, want string }{
+		"a person":                          {person, "senders[0]: actsFor applies to workloads only"},
+		"an unknown key":                    {actsFor("{namespace: a, name: r, jobNamespaces: [x], team: t}"), "field team not found"},
+		"no namespace":                      {actsFor("{name: r, jobNamespaces: [x]}"), `senders[0].actsFor[0]: namespace "" is not a Kubernetes namespace`},
+		"a namespace holding a colon":       {actsFor("{namespace: 'a:b', name: r, jobNamespaces: [x]}"), `namespace "a:b" is not a Kubernetes namespace`},
+		"a pattern for a namespace":         {actsFor("{namespace: 'team-.*', name: r, jobNamespaces: [x]}"), `namespace "team-.*" is not a Kubernetes namespace`},
+		"a namespace ending in a line feed": {actsFor(`{namespace: "a\n", name: r, jobNamespaces: [x]}`), "is not a Kubernetes namespace"},
+		"no name":                           {actsFor("{namespace: a, jobNamespaces: [x]}"), `senders[0].actsFor[0]: name "" is not a ServiceAccount's`},
+		"a name holding a colon":            {actsFor("{namespace: a, name: 'b:r', jobNamespaces: [x]}"), `name "b:r" is not a ServiceAccount's`},
+		"a namespace a pattern gives a team": {actsFor("{namespace: team-a, name: r, jobNamespaces: [x]}") + "ownership: {workloads: [{match: other, team: o}, {match: 'team-(.+)', team: 'team-$1'}]}\n",
+			`senders[0].actsFor[0]: ownership.workloads[1] gives namespace "team-a" a team, and a workload that states teams may have none`},
+		"no job namespaces":                 {actsFor("{namespace: a, name: r}"), "senders[0].actsFor[0]: a job namespace is required"},
+		"an empty job namespace":            {actsFor("{namespace: a, name: r, jobNamespaces: ['']}"), "a job namespace is empty"},
+		"a job namespace of spaces":         {actsFor("{namespace: a, name: r, jobNamespaces: [' ']}"), "a job namespace is empty"},
+		"spaces around a job namespace":     {actsFor("{namespace: a, name: r, jobNamespaces: ['x ']}"), `job namespace "x " has spaces around it`},
+		"a job namespace twice":             {actsFor("{namespace: a, name: r, jobNamespaces: [x, x]}"), `job namespace "x" is listed twice`},
+		"a job namespace of two senders":    {actsFor("{namespace: a, name: r, jobNamespaces: [x]}", "{namespace: a, name: s, jobNamespaces: [x]}"), `senders[0].actsFor[1]: job namespace "x" is listed twice`},
+		"a job namespace under two issuers": {actsFor("{namespace: a, name: r, jobNamespaces: [x]}") + otherIssuer, `senders[1].actsFor[0]: job namespace "x" is listed twice`},
+		"a ServiceAccount twice":            {actsFor("{namespace: a, name: r, jobNamespaces: [x]}", "{namespace: a, name: r, jobNamespaces: [y]}"), "senders[0].actsFor[1]: ServiceAccount a/r is listed twice"},
+		"a negative rate":                   {actsFor("{namespace: a, name: r, jobNamespaces: [x], rate: {perSecond: -1}}"), "senders[0].actsFor[0].rate.perSecond -1: must be positive"},
+		"a rate that is not a number":       {actsFor("{namespace: a, name: r, jobNamespaces: [x], rate: {perSecond: .nan}}"), "rate.perSecond NaN: must be positive"},
+		"an infinite rate":                  {actsFor("{namespace: a, name: r, jobNamespaces: [x], rate: {perSecond: .inf}}"), "rate.perSecond +Inf: must be positive"},
+		"a negative burst":                  {actsFor("{namespace: a, name: r, jobNamespaces: [x], rate: {burst: -1}}"), "senders[0].actsFor[0].rate.burst -1: at least 1"},
+	} {
+		if _, err := config.Parse([]byte(tc.in)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err %v, want %q", name, err, tc.want)
+		}
+	}
+	part := actsFor("{namespace: my-team-a, name: r, jobNamespaces: [x]}") + "ownership: {workloads: [{match: team-a, team: a}]}\n"
+	if _, err := config.Parse([]byte(part)); err != nil {
+		t.Errorf("a pattern matching a part of the namespace: %v", err)
+	}
+	same := actsFor("{namespace: a, name: r, jobNamespaces: [x]}") + strings.Replace(otherIssuer, "[x]", "[y]", 1)
+	if _, err := config.Parse([]byte(same)); err != nil {
+		t.Errorf("one ServiceAccount name under two issuers: %v", err)
 	}
 }

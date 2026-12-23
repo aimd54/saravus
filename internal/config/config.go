@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/url"
 	"os"
@@ -197,6 +198,18 @@ type Sender struct {
 	JWKSFile    string `yaml:"jwksFile"`
 	CAFile      string `yaml:"caFile"`
 	GroupsClaim string `yaml:"groupsClaim"`
+	// ActsFor lists the workloads that may state a job's team.
+	ActsFor []ActsFor `yaml:"actsFor"`
+}
+
+// ActsFor is a workload that sends for many teams: its ServiceAccount, and
+// the job namespaces that it alone may write to, and no other.
+type ActsFor struct {
+	Namespace     string   `yaml:"namespace"`
+	Name          string   `yaml:"name"`
+	JobNamespaces []string `yaml:"jobNamespaces"`
+	// Rate is this sender's own; what it leaves out is intake's.
+	Rate Rate `yaml:"rate"`
 }
 
 // Pattern maps a value to a team.
@@ -232,7 +245,7 @@ type Intake struct {
 	Rate          Rate  `yaml:"rate"`
 }
 
-// Rate is the rate each sender may send at.
+// Rate is the rate a sender may send at.
 type Rate struct {
 	PerSecond float64 `yaml:"perSecond"`
 	Burst     int     `yaml:"burst"`
@@ -293,6 +306,12 @@ func Parse(b []byte) (Config, error) {
 	}
 	if c.Intake.Rate.Burst == 0 {
 		c.Intake.Rate.Burst = 100
+	}
+	for _, s := range c.Senders {
+		for i := range s.ActsFor {
+			r := &s.ActsFor[i].Rate
+			r.PerSecond, r.Burst = cmp.Or(r.PerSecond, c.Intake.Rate.PerSecond), cmp.Or(r.Burst, c.Intake.Rate.Burst)
+		}
 	}
 	if c.Health.TimeZone == "" {
 		c.Health.TimeZone = "UTC"
@@ -379,6 +398,7 @@ func (c Config) validate() error {
 			add("%s: give jwksURL or jwksFile, not both", at)
 		}
 	}
+	errs = append(errs, c.validateActsFor()...)
 	for name, ps := range map[string][]Pattern{
 		"workloads": c.Ownership.Workloads, "people": c.Ownership.People,
 		"personJobs": c.Ownership.PersonJobs, "datasets": c.Ownership.Datasets,
@@ -436,6 +456,69 @@ func (c Config) validate() error {
 	// The patterns come from a map, so sort for a stable message.
 	slices.SortStableFunc(errs, func(a, b error) int { return cmp.Compare(a.Error(), b.Error()) })
 	return errors.Join(errs...)
+}
+
+var (
+	// label is a Kubernetes namespace's name, and subdomain a
+	// ServiceAccount's. Neither holds the colon that joins them in a
+	// token's subject.
+	label     = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	subdomain = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$`)
+)
+
+// validateActsFor checks the workloads that act for many teams. A job
+// namespace belongs to one of them, whatever their issuers, and their own
+// namespaces name no team.
+func (c Config) validateActsFor() []error {
+	var errs []error
+	add := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
+	jobs := map[string]bool{}
+	for i, s := range c.Senders {
+		if s.Kind == "person" && s.ActsFor != nil {
+			add("senders[%d]: actsFor applies to workloads only", i)
+		}
+		accounts := map[string]bool{}
+		for k, a := range s.ActsFor {
+			at := fmt.Sprintf("senders[%d].actsFor[%d]", i, k)
+			if !label.MatchString(a.Namespace) {
+				add("%s: namespace %q is not a Kubernetes namespace", at, a.Namespace)
+			}
+			for n, p := range c.Ownership.Workloads {
+				if re, err := regexp.Compile(`^(?:` + p.Match + `)$`); err == nil && re.MatchString(a.Namespace) {
+					add("%s: ownership.workloads[%d] gives namespace %q a team, and a workload that states teams may have none", at, n, a.Namespace)
+				}
+			}
+			if !subdomain.MatchString(a.Name) || len(a.Name) > 253 {
+				add("%s: name %q is not a ServiceAccount's", at, a.Name)
+			}
+			account := a.Namespace + "/" + a.Name
+			if accounts[account] {
+				add("%s: ServiceAccount %s is listed twice", at, account)
+			}
+			accounts[account] = true
+			if len(a.JobNamespaces) == 0 {
+				add("%s: a job namespace is required", at)
+			}
+			for _, ns := range a.JobNamespaces {
+				switch trimmed := strings.TrimSpace(ns); {
+				case trimmed == "":
+					add("%s: a job namespace is empty", at)
+				case trimmed != ns:
+					add("%s: job namespace %q has spaces around it", at, ns)
+				case jobs[ns]:
+					add("%s: job namespace %q is listed twice", at, ns)
+				}
+				jobs[ns] = true
+			}
+			if r := a.Rate.PerSecond; r < 0 || math.IsNaN(r) || math.IsInf(r, 0) {
+				add("%s.rate.perSecond %v: must be positive", at, r)
+			}
+			if a.Rate.Burst < 1 {
+				add("%s.rate.burst %d: at least 1", at, a.Rate.Burst)
+			}
+		}
+	}
+	return errs
 }
 
 func (m Metrics) validate() []error {
