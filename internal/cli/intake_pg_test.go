@@ -158,3 +158,67 @@ func TestIntakeAppliesAliases(t *testing.T) {
 		t.Fatalf("datasets in Postgres: %v", teams)
 	}
 }
+
+// The command reads actsFor: a listed workload states a team and has its
+// own rate, and nobody else writes to its job namespaces.
+func TestIntakeListsTheWorkloadsThatStateATeam(t *testing.T) {
+	db := pgtest.NewDB(t)
+	t.Setenv("SARAVUS_DATABASE_URL", db)
+	iss := sendertest.NewIssuer(t)
+	cfg := filepath.Join(t.TempDir(), "saravus.yaml")
+	if err := os.WriteFile(cfg, []byte(fmt.Sprintf(`senders:
+  - issuer: %q
+    audience: saravus
+    kind: workload
+    actsFor:
+      - {namespace: trino, name: sender, jobNamespaces: [team-sales], rate: {perSecond: 0.001, burst: 2}}
+ownership:
+  workloads:
+    - {match: '^team-(.+)$', team: 'team-$1'}
+`, iss.URL)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	url := start(t, "intake", "--config", cfg, "--addr", "127.0.0.1:0")
+	ev, err := recorded.Body(os.DirFS("../fixtures/recorded"), "0007-spark")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev = regexp.MustCompile(`("job":\s*\{[^{}]*"namespace":\s*)"[^"]*"`).ReplaceAll(ev, []byte(`$1"team-sales"`))
+	for _, step := range []struct {
+		what, namespace, team string
+		want                  int
+	}{
+		{"another workload", "team-sales", "", http.StatusForbidden},
+		{"another workload stating a team", "team-sales", "team-sales", http.StatusForbidden},
+		{"the listed one", "trino", "team-ingest", http.StatusOK},
+		{"the listed one again", "trino", "", http.StatusOK},
+		{"the listed one past its rate", "trino", "", http.StatusTooManyRequests},
+	} {
+		req, _ := http.NewRequest(http.MethodPost, url+"/api/v1/lineage", bytes.NewReader(ev))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+iss.Workload(t, step.namespace, "saravus"))
+		if step.team != "" {
+			req.Header.Set("Saravus-Team", step.team)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != step.want {
+			t.Errorf("%s: %d, want %d", step.what, res.StatusCode, step.want)
+		}
+	}
+	s, err := postgres.Open(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	g, err := s.Graph(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Jobs) != 1 || g.Jobs[0].Team != "team-ingest" || g.Jobs[0].Namespace != "team-sales" {
+		t.Fatalf("jobs in Postgres: %+v", g.Jobs)
+	}
+}

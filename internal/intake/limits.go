@@ -15,8 +15,6 @@ import (
 // rate in all.
 type limits struct {
 	mu    sync.Mutex
-	per   rate.Limit
-	burst int
 	m     map[string]*bucket
 	swept time.Time
 }
@@ -26,12 +24,11 @@ type bucket struct {
 	seen time.Time
 }
 
-func newLimits(per rate.Limit, burst int) *limits {
-	return &limits{per: per, burst: burst, m: map[string]*bucket{}}
-}
+func newLimits() *limits { return &limits{m: map[string]*bucket{}} }
 
-// allow takes one event from key's bucket, or says how long to wait.
-func (l *limits) allow(key string) (time.Duration, bool) {
+// allow takes one event from key's bucket, or says how long to wait. The
+// bucket is made with the rate its first event gives.
+func (l *limits) allow(key string, per rate.Limit, burst int) (time.Duration, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
@@ -45,7 +42,7 @@ func (l *limits) allow(key string) (time.Duration, bool) {
 	}
 	b, ok := l.m[key]
 	if !ok {
-		b = &bucket{l: rate.NewLimiter(l.per, l.burst)}
+		b = &bucket{l: rate.NewLimiter(per, burst)}
 		l.m[key] = b
 	}
 	b.seen = now

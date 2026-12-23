@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -37,6 +38,7 @@ import (
 	"github.com/aimd54/saravus/internal/sender/sendertest"
 	"github.com/aimd54/saravus/internal/store"
 	"github.com/aimd54/saravus/internal/store/memory"
+	"github.com/aimd54/saravus/internal/store/storetest"
 	"github.com/aimd54/saravus/internal/storesrc"
 	"github.com/aimd54/saravus/internal/view"
 )
@@ -68,11 +70,14 @@ func newRigOn(t *testing.T, st store.Store) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := sender.New([]config.Sender{{Issuer: r.iss.URL, Audience: "saravus", Kind: "workload"}})
+	// The workload of the namespace relay is listed.
+	senders := []config.Sender{{Issuer: r.iss.URL, Audience: "saravus", Kind: "workload", ActsFor: []config.ActsFor{
+		{Namespace: "relay", Name: "sender", JobNamespaces: []string{"queries"}, Rate: config.Rate{PerSecond: 1e6, Burst: 1e6}}}}}
+	v, err := sender.New(senders)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(intake.New(intake.Options{Verifier: v, Owners: rules, Aliases: aliases, Store: r.st,
+	srv := httptest.NewServer(intake.New(intake.Options{Verifier: v, Owners: rules, Listed: owner.List(senders), Aliases: aliases, Store: r.st,
 		Log: slog.New(slog.DiscardHandler), MaxBytes: 1 << 20, Rate: rate.Inf, Burst: 1}))
 	t.Cleanup(srv.Close)
 	r.url = srv.URL
@@ -434,4 +439,47 @@ func TestReplayReadsTheTokenForEachEvent(t *testing.T) {
 	if !reflect.DeepEqual(seen, []string{"Bearer first", "Bearer second"}) {
 		t.Fatalf("authorization %q", seen)
 	}
+}
+
+// Replay names no team, so a listed sender's job is recorded unowned, and
+// one that has gained a team keeps it.
+func TestReplayingAListedSendersEventsKeepsTheJobsTeam(t *testing.T) {
+	replaysAListedSender(t, memory.New())
+}
+
+func replaysAListedSender(t *testing.T, st store.Store) {
+	r := newRigOn(t, st)
+	job := lineage.Ref{Namespace: "queries", Name: "q"}
+	events := func() replay.Input {
+		var b strings.Builder
+		for n, typ := range []string{"START", "COMPLETE"} {
+			fmt.Fprintf(&b, `{"eventTime":"2026-11-05T09:0%d:00Z","eventType":%q,"producer":"https://producer.internal",`+
+				`"schemaURL":"https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",`+
+				`"run":{"runId":%q},"job":{"namespace":"queries","name":"q"}}`+"\n", n, typ, storetest.RunID(1))
+		}
+		return replay.Input{Name: "events.ndjson", R: strings.NewReader(b.String())}
+	}
+	wantJob := func(what, team string) {
+		t.Helper()
+		g, err := st.Graph(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(g.Jobs) != 1 || g.Jobs[0].Ref != job || g.Jobs[0].Team != team {
+			t.Fatalf("%s: jobs %+v, want one of %s", what, g.Jobs, team)
+		}
+	}
+	if res := r.send(t, "relay", events()); res.Stored != 2 {
+		t.Fatalf("%+v, want both stored", res)
+	}
+	wantJob("replayed once", owner.Unowned)
+	at := storetest.At(5, 10, 0, 0)
+	if _, err := st.Record(ctx, store.Record{Key: "live", ReceivedAt: at, Time: at, Sender: r.iss.URL + " system:serviceaccount:relay:sender",
+		Listed: true, Team: "team-sales", Raw: []byte("{}"), Job: &store.JobClaim{Ref: job}}); err != nil {
+		t.Fatal(err)
+	}
+	if res := r.send(t, "relay", events()); res.Duplicates != 2 {
+		t.Fatalf("%+v, want both repeats", res)
+	}
+	wantJob("replayed again", "team-sales")
 }

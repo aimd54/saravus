@@ -4,26 +4,80 @@
 package intake
 
 import (
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/aimd54/saravus/internal/lineage"
+	"github.com/aimd54/saravus/internal/owner"
 	"github.com/aimd54/saravus/internal/sender"
 	"github.com/aimd54/saravus/internal/store"
 )
 
-// record turns an accepted event into what the store applies.
-func (h *handler) record(s sender.Sender, e lineage.Event, raw []byte) (store.Record, error) {
-	r := store.Record{Key: e.Key(), ReceivedAt: h.o.Now(), Time: e.Time, Sender: s.String(), Raw: raw}
-	var err error
-	if e.Kind == lineage.KindDataset {
-		if r.Team, err = h.o.Owners.SenderTeam(s); err != nil {
-			return r, err
+// TeamHeader carries the team a listed sender states for its event's job.
+const TeamHeader = "Saravus-Team"
+
+var (
+	errNotListed = errors.New("this sender may not state a team: " + TeamHeader + " is for the workloads the configuration lists")
+	errBadTeam   = errors.New(TeamHeader + " must name one team, in at most 63 letters, digits, dots, dashes and underscores, " +
+		"and not unowned; leave it out to name none")
+	errOutside = errors.New("this sender may not write to the job namespace")
+	errKept    = errors.New("the job namespace is kept for another sender")
+
+	teamName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
+)
+
+// statedTeam reads the team header: owner.Unowned without one. Any use of
+// it by a sender that is not listed is refused.
+func statedTeam(hd http.Header, listed bool) (string, error) {
+	teams := hd.Values(TeamHeader)
+	switch {
+	case len(teams) == 0:
+		return owner.Unowned, nil
+	case !listed:
+		return "", errNotListed
+	case len(teams) > 1 || !teamName.MatchString(teams[0]) || strings.EqualFold(teams[0], owner.Unowned):
+		return "", errBadTeam
+	}
+	return teams[0], nil
+}
+
+// team is the team an event is sent for. A listed sender states it, and
+// sends for jobs in its own job namespaces alone, so not for a dataset
+// without a job. Any other sender's follows from its token.
+func (h *handler) team(s sender.Sender, stated string, e lineage.Event) (string, error) {
+	ns := e.Job.Namespace
+	if account, ok := h.o.Listed.Find(s); ok {
+		switch {
+		case e.Kind == lineage.KindDataset:
+			return "", fmt.Errorf("%w: the event names no job", errOutside)
+		case !account.MayUse(ns):
+			return "", fmt.Errorf("%w: %q", errOutside, ns)
 		}
+		return stated, nil
+	}
+	if e.Kind == lineage.KindDataset {
+		return h.o.Owners.SenderTeam(s)
+	}
+	if h.o.Listed.Keeps(ns) {
+		return "", fmt.Errorf("%w: %q", errKept, ns)
+	}
+	return h.o.Owners.JobTeam(s, e.Job.Ref)
+}
+
+// record turns an accepted event into what the store applies.
+func (h *handler) record(s sender.Sender, stated string, e lineage.Event, raw []byte) (store.Record, error) {
+	r := store.Record{Key: e.Key(), ReceivedAt: h.o.Now(), Time: e.Time, Sender: s.String(), Raw: raw}
+	_, r.Listed = h.o.Listed.Find(s)
+	var err error
+	if r.Team, err = h.team(s, stated, e); err != nil {
+		return r, err
+	}
+	if e.Kind == lineage.KindDataset {
 		r.Datasets = []store.Dataset{h.dataset(e.Dataset.Ref)}
 		return r, nil
-	}
-	if r.Team, err = h.o.Owners.JobTeam(s, e.Job.Ref); err != nil {
-		return r, err
 	}
 	r.Job = &store.JobClaim{Ref: e.Job.Ref, Kind: kind(e.Job), Integration: integration(e.Job)}
 	for _, in := range e.Inputs {

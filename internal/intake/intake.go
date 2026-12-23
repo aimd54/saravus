@@ -39,12 +39,15 @@ type Verifier interface {
 type Options struct {
 	Verifier Verifier
 	Owners   owner.Rules
+	// Listed are the workloads that may state a job's team.
+	Listed   owner.Listed
 	Aliases  alias.Rules
 	Store    store.Store
 	Log      *slog.Logger
 	MaxBytes int64
-	Rate     rate.Limit
-	Burst    int
+	// Rate and Burst limit each sender that is not listed.
+	Rate  rate.Limit
+	Burst int
 	// BodyTimeout bounds reading an event's body; 30 s when zero.
 	BodyTimeout time.Duration
 	// Now stamps receipt times; time.Now when nil.
@@ -59,7 +62,7 @@ type handler struct {
 // New returns intake's routes.
 func New(o Options) http.Handler {
 	o = o.withDefaults()
-	h := &handler{o: o, limits: newLimits(o.Rate, o.Burst)}
+	h := &handler{o: o, limits: newLimits()}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/v1/lineage", h.lineage)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { text(w, http.StatusOK, "ok") })
@@ -129,10 +132,25 @@ func (h *handler) lineage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log := h.o.Log.With("sender", s.String())
-	if wait, ok := h.limits.allow(s.String()); !ok {
+	account, listed := h.o.Listed.Find(s)
+	per, burst := h.o.Rate, h.o.Burst
+	if listed {
+		per, burst = rate.Limit(account.Rate.PerSecond), account.Rate.Burst
+	}
+	if wait, ok := h.limits.allow(s.String(), per, burst); !ok {
 		log.Warn("event refused", "reason", "rate")
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 		refuse(w, http.StatusTooManyRequests, "too many events from this sender")
+		return
+	}
+	stated, err := statedTeam(r.Header, listed)
+	if err != nil {
+		log.Warn("event refused", "reason", err.Error())
+		status := http.StatusBadRequest
+		if errors.Is(err, errNotListed) {
+			status = http.StatusForbidden
+		}
+		refuse(w, status, err.Error())
 		return
 	}
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(h.o.BodyTimeout))
@@ -159,7 +177,7 @@ func (h *handler) lineage(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	rec, err := h.record(s, e, body)
+	rec, err := h.record(s, stated, e, body)
 	if err != nil {
 		log.Warn("event refused", "reason", err.Error(), "job", e.Job.String())
 		refuse(w, http.StatusForbidden, err.Error())

@@ -109,10 +109,12 @@ in order:
 1. the body is declared as `application/json`;
 2. a bearer token is present and valid (see "Senders and ownership");
 3. the sender is under its rate;
-4. the body arrives within 30 seconds and within the size limit;
-5. the body passes the specification's JSON schema, from spec 2-0-2,
+4. a `Saravus-Team` header comes from a sender that may state a team, and
+   names one (see "Senders that act for many teams");
+5. the body arrives within 30 seconds and within the size limit;
+6. the body passes the specification's JSON schema, from spec 2-0-2,
    embedded and compiled at start with formats asserted;
-6. the sender may send for the event's job.
+7. the sender may send for the event's job.
 
 `internal/lineage` declares the event envelope itself, field for field
 from the schema, and decodes facets with the OpenLineage Go client's
@@ -154,9 +156,9 @@ The answers:
 | Status | When |
 |---|---|
 | 200 | stored, `{"status":"stored"}`, or already stored, `{"status":"duplicate"}` |
-| 400 | the schema refuses the body, or it cannot be read |
+| 400 | the schema refuses the body, or it cannot be read, or a listed sender's `Saravus-Team` does not name one team |
 | 401 | the token is missing or invalid |
-| 403 | the sender may not send for the job, or another team owns it |
+| 403 | the sender may not send for the job or its job namespace, another team or sender owns the job, or a sender that is not listed sent `Saravus-Team` |
 | 408 | the body takes longer than 30 seconds to arrive |
 | 409 | the run is already recorded under another job |
 | 413 | the body exceeds `intake.maxEventBytes` |
@@ -165,10 +167,10 @@ The answers:
 | 500 | the store refused the event for another reason |
 | 503 | the store or the sender's issuer cannot be reached, with `Retry-After` |
 
-Every refusal is a JSON object with an `error` message. The rate is a
-token bucket per sender (`intake.rate.perSecond` and `burst`) held in
-each process, so with two intake replicas a sender may send at up to
-twice the configured rate in all. Once an hour, and at start, intake
+Every refusal is a JSON object with an `error` message. The rate is a token
+bucket per sender (`intake.rate.perSecond` and `burst`, or a listed sender's
+own) held in each process, so with two intake replicas a sender may send at
+up to twice the configured rate in all. Once an hour, and at start, intake
 removes what is past retention (see "The store").
 
 ## Senders and ownership
@@ -208,6 +210,42 @@ gives that team is refused.
 `internal/oidc` holds the checks on a token and the cache of keys, which
 logins use too.
 
+### Senders that act for many teams
+
+One workload can send for many teams, as a relay beside Trino does, so
+its token does not give a job's team
+([ADR-0019](adr/0019-senders-for-many-teams.md)). An issuer's `actsFor`
+lists such workloads by ServiceAccount, each with the job namespaces it
+may use and, optionally, its own rate. The issuer and the ServiceAccount
+together make the sender: the same name under another issuer is not listed.
+
+- A listed sender states the team in the `Saravus-Team` header and is
+  trusted with it. The header holds one name of at most 63 letters, digits,
+  dots, dashes and underscores, starting with a letter or a digit. An
+  empty, repeated or malformed header, or the name `unowned`, is refused
+  with 400. Without the header the event names no team, and a job it
+  records is `unowned`.
+- Any other sender, a person included, gets 403 for sending the header,
+  whatever it holds.
+- A listed sender writes only to its own job namespaces, compared exactly,
+  and no `workloads` pattern may match its own namespace. A dataset event has no
+  job, so a listed sender's is refused.
+- No other sender may write to a listed job namespace, even one whose team
+  the patterns say it is. Each is listed once in the whole file. Dataset
+  events from other senders are not concerned: a dataset's namespace is not
+  a job's.
+
+`events` and the log lines hold the team each event was sent for, so
+`unowned` for an event that named none, even when its job has a team.
+`saravus replay` sends no team: a job recorded only by replaying a listed
+sender's events is `unowned`.
+
+Finish rolling out an intake that knows `actsFor`, with its configuration,
+before starting a sender that states teams: an older intake ignores the
+header.
+
+### A job's team
+
 A job's team is fixed by its first event. An event for that job from
 another team is refused with 403 and changes nothing, so every edge is a
 claim made by the job's own team.
@@ -221,12 +259,20 @@ that team for good; its later events may name that team or none. A job
 recorded by any other sender, or before senders were kept, has none, and no
 sender matches it.
 
+A listed sender whose ServiceAccount or issuer is renamed is another
+sender. For a job that has a team it must then state it, and jobs still
+unowned refuse it until an administrator hands them over:
+
+    UPDATE jobs SET sender = 'https://k8s.internal system:serviceaccount:trino:saravus-relay'
+    WHERE sender = 'https://k8s.internal system:serviceaccount:trino:relay' AND team = 'unowned';
+
 ## Configuration
 
 `intake` reads one YAML file, given with `--config`, once at start
 ([ADR-0007](adr/0007-configuration.md)). Unknown keys are refused and
 every error is listed at once. It holds the `senders` (issuer, audience,
-kind, and where to find the keys), the `ownership` patterns, the
+kind, where to find the keys, and the workloads that act for many teams),
+the `ownership` patterns, the
 `datasets` aliases and the
 `intake` limits. The database URL is read only from
 `SARAVUS_DATABASE_URL`, so the file can sit in a ConfigMap and the URL in
@@ -250,6 +296,13 @@ dataset's `namespace/name` whole, and the first that matches decides. A
 changed alias applies to events received afterwards.
 [docs/saravus.example.yaml](saravus.example.yaml) documents every key,
 and a test loads it.
+
+An `actsFor` entry needs a ServiceAccount's `namespace` and `name`, given
+whole and not as patterns, and at least one of `jobNamespaces`. The
+namespace may match no `ownership.workloads` pattern, so that the workload
+gains no team if it is taken off the list. A person's issuer cannot have an
+entry. What its `rate` leaves out is that of
+`intake.rate`.
 
 ## Login and sessions
 

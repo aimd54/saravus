@@ -183,3 +183,26 @@ func TestNoPatternGivesASenderTheTeamUnowned(t *testing.T) {
 		t.Errorf("a workload: %q, %v; want ErrNoTeam", got, err)
 	}
 }
+
+func TestAListedSenderIsFoundByIssuerAndSubject(t *testing.T) {
+	issuer := workload("trino").Issuer
+	l := owner.List([]config.Sender{{Issuer: issuer, Kind: "workload", ActsFor: []config.ActsFor{
+		{Namespace: "trino", Name: "s", JobNamespaces: []string{"trino", "dashboards"}, Rate: config.Rate{PerSecond: 5, Burst: 6}}}}})
+	a, ok := l.Find(workload("trino"))
+	if !ok || !a.MayUse("trino") || !a.MayUse("dashboards") || a.MayUse("team-sales") || a.MayUse("") || a.Rate != (config.Rate{PerSecond: 5, Burst: 6}) {
+		t.Fatalf("the listed one: %+v, %v", a, ok)
+	}
+	elsewhere, asPerson := workload("trino"), workload("trino")
+	elsewhere.Issuer, asPerson.Kind = "https://other.internal", sender.Person
+	for what, s := range map[string]sender.Sender{"another namespace": workload("team-sales"), "another issuer": elsewhere, "a person": asPerson, "nobody": {}} {
+		if _, ok := l.Find(s); ok {
+			t.Errorf("%s is listed", what)
+		}
+	}
+	if !l.Keeps("dashboards") || l.Keeps("team-sales") || (owner.Listed{}).Keeps("trino") {
+		t.Error("the wrong job namespaces are kept")
+	}
+	if _, ok := (owner.Listed{}).Find(workload("trino")); ok {
+		t.Error("the zero value lists a workload")
+	}
+}
