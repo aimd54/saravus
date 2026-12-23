@@ -22,10 +22,12 @@ func TestClassify(t *testing.T) {
 		{ID: "a-job", Team: "a"}, {ID: "a-table", Team: "a", Dataset: true},
 		{ID: "b-job", Team: "b"}, {ID: "b-table", Team: "b", Dataset: true}, {ID: "b-far", Team: "b", Dataset: true},
 		{ID: "free", Team: "unowned", Dataset: true}, {ID: "free-far", Team: "unowned", Dataset: true},
+		{ID: "free-job", Team: "unowned"}, {ID: "c-table", Team: "c", Dataset: true},
 	}
 	links := []view.Link{
 		{Job: "a-job", Dataset: "b-table"}, {Job: "a-job", Dataset: "free"}, {Job: "a-job", Dataset: "a-table"},
 		{Job: "b-job", Dataset: "b-table"}, {Job: "b-job", Dataset: "b-far"}, {Job: "b-job", Dataset: "a-table"}, {Job: "b-job", Dataset: "free-far"},
+		{Job: "free-job", Dataset: "a-table"}, {Job: "free-job", Dataset: "c-table"},
 	}
 	for _, c := range []struct {
 		name            string
@@ -35,8 +37,8 @@ func TestClassify(t *testing.T) {
 		{"one team", view.Viewer{Teams: []string{"a"}}, []string{"a-job", "a-table"}, []string{"b-table", "free"}},
 		{"two teams", view.Viewer{Teams: []string{"a", "b"}}, []string{"a-job", "a-table", "b-far", "b-job", "b-table"}, []string{"free", "free-far"}},
 		{"no team", view.Viewer{}, nil, nil},
-		{"a group that names the team of unowned datasets", view.Viewer{Teams: []string{"unowned"}}, nil, nil},
-		{"an admin", view.Viewer{Admin: true}, []string{"a-job", "a-table", "b-far", "b-job", "b-table", "free", "free-far"}, nil},
+		{"a group that names the team of unowned hops", view.Viewer{Teams: []string{"unowned"}}, nil, nil},
+		{"an admin", view.Viewer{Admin: true}, []string{"a-job", "a-table", "b-far", "b-job", "b-table", "c-table", "free", "free-far", "free-job"}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got := map[view.Class][]string{}

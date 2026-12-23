@@ -24,6 +24,7 @@ import (
 	"github.com/aimd54/saravus/internal/health"
 	"github.com/aimd54/saravus/internal/journey"
 	"github.com/aimd54/saravus/internal/lineage"
+	"github.com/aimd54/saravus/internal/owner"
 	"github.com/aimd54/saravus/internal/store"
 	"github.com/aimd54/saravus/internal/view"
 )
@@ -273,6 +274,9 @@ func (s *Source) build(ctx context.Context, v view.Viewer, now time.Time) (built
 		job := jobs[j.Ref]
 		if b.job(j.Ref) != view.Full {
 			job.Name = "a job of " + j.Team
+			if j.Team == owner.Unowned {
+				job.Name = "a job no team owns"
+			}
 		}
 		known := make([]store.JobRun, len(job.Runs))
 		for i, r := range job.Runs {

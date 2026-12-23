@@ -18,7 +18,8 @@ import (
 	"github.com/aimd54/saravus/internal/sender"
 )
 
-// Unowned is the team of a dataset no pattern names.
+// Unowned is nobody's team: a dataset no pattern names, or a job whose
+// sender acts for many teams and named none.
 const Unowned = "unowned"
 
 var (
@@ -91,7 +92,7 @@ func (r Rules) SenderTeam(s sender.Sender) (string, error) {
 		return "", fmt.Errorf("%w: a person's event must name a job", ErrNoTeam)
 	}
 	t, ok := r.workloads.team(s.Namespace)
-	if !ok {
+	if !ok || t == Unowned {
 		return "", fmt.Errorf("%w: namespace %q", ErrNoTeam, s.Namespace)
 	}
 	return t, nil
@@ -103,7 +104,7 @@ func (r Rules) JobTeam(s sender.Sender, job lineage.Ref) (string, error) {
 		return r.SenderTeam(s)
 	}
 	t, ok := r.personJobs.team(job.Namespace)
-	if !ok {
+	if !ok || t == Unowned {
 		return "", fmt.Errorf("%w: job namespace %q", ErrNoTeam, job.Namespace)
 	}
 	if !slices.Contains(r.PersonTeams(s.Groups), t) {

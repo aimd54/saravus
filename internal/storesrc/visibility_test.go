@@ -9,6 +9,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -578,5 +579,46 @@ func TestHiddenHopsChangeNothingServed(t *testing.T) {
 	}
 	if !boxed {
 		t.Fatal("no answer held a box")
+	}
+}
+
+// Nobody sees an unowned job but an admin, not even a viewer whose group is
+// named after it, and the owner of a table it reads or writes sees that a
+// job no team owns does.
+func TestAnUnownedJobIsNobodys(t *testing.T) {
+	b := &board{t: t, st: memory.New(), team: map[string]string{"a.daily": "team-a", "c.copy": "team-c"}}
+	at := boardNow.Add(-time.Hour)
+	r := store.Record{Key: "q", ReceivedAt: at, Time: at, Sender: "https://issuer.internal system:serviceaccount:trino:relay", Listed: true, Team: "unowned",
+		Job:      &store.JobClaim{Ref: jobRef("trino", "alice"), Kind: store.Batch},
+		Run:      &store.RunUpdate{ID: storetest.RunID(1), Type: lineage.Complete},
+		Datasets: []store.Dataset{{Ref: tableRef("a.daily"), Team: "team-a"}, {Ref: tableRef("c.copy"), Team: "team-c"}},
+		Edges:    []store.EdgeClaim{{Dataset: tableRef("a.daily"), Access: store.Writes}, {Dataset: tableRef("c.copy"), Access: store.Reads}}}
+	if ok, err := b.st.Record(ctx, r); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	s := storesrc.New(b.st, health.Defaults(), time.Hour, func() time.Time { return boardNow })
+	daily, query := storesrc.DatasetID(tableRef("a.daily")), storesrc.JobID(jobRef("trino", "alice"))
+
+	j, hop := see(t, s, view.Viewer{Teams: []string{"team-a", "unowned"}}, daily)
+	own := hop["a.daily"]
+	if !slices.Equal(own.Detail.Inputs, []string{"a job no team owns"}) || own.Evidence[0].Summary != "written by a job no team owns" ||
+		!strings.HasSuffix(own.Detail.Status, "by a job no team owns") {
+		t.Errorf("a.daily: inputs %q, evidence %+v, status %q", own.Detail.Inputs, own.Evidence, own.Detail.Status)
+	}
+	if box := hop["unowned"]; box.Role != journey.RoleCollapsed || box.KindLabel != "NO OWNER" {
+		t.Errorf("the job's box: %+v", box)
+	}
+	body, err := json.Marshal(j)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), "alice") || strings.Contains(string(body), "c.copy") {
+		t.Errorf("a hidden name is served: %s", body)
+	}
+	if _, err := s.Journey(ctx, view.Viewer{Teams: []string{"unowned"}}, query, journey.Both, 10); !errors.Is(err, journey.ErrNotFound) {
+		t.Errorf("a viewer in a group named unowned: %v, want ErrNotFound", err)
+	}
+	if _, hop := see(t, s, view.Everything(), query); hop["alice"].Team != "unowned" {
+		t.Errorf("an admin sees %+v", hop["alice"])
 	}
 }

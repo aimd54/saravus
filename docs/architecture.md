@@ -202,6 +202,9 @@ A sender is a workload or a person, by its issuer's `kind`, and
   `datasets` patterns, after its alias is applied. One no pattern names
   is `unowned`.
 
+No pattern can make a job `unowned`: a workload or a person whose pattern
+gives that team is refused.
+
 `internal/oidc` holds the checks on a token and the cache of keys, which
 logins use too.
 
@@ -483,11 +486,11 @@ store cannot be reached, every route answers 503.
 [ADR-0015](adr/0015-what-a-viewer-sees.md) as two functions without I/O.
 `Classify` says of each hop whether the viewer sees it in full, as a
 neighbour's dataset, or not at all. `storesrc` calls it before it writes
-anything about a hop, so a hidden job is "a job of" its team everywhere
-its name would be read. `Collapse` then replaces hidden hops by boxes,
-before risk is marked and before the walk. A box is labelled `OTHER TEAM`,
-or `NO OWNER` when it hides datasets no ownership pattern names, whose team
-is `unowned`.
+anything about a hop, so a hidden job is "a job of" its team, or "a job no
+team owns", everywhere its name would be read. `Collapse` then replaces
+hidden hops by boxes, before risk is marked and before the walk. A box is
+labelled `OTHER TEAM`, or `NO OWNER` when it hides datasets or jobs whose
+team is `unowned`, which nobody but an admin sees in full.
 
 | Served | What is withheld |
 |---|---|

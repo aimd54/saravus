@@ -42,7 +42,7 @@ type Credential interface {
 func Everything() Viewer { return Viewer{Admin: true} }
 
 // owns reports whether team is one of the viewer's. Nobody is in the team
-// of the datasets no pattern names, whatever their groups say.
+// unowned, whatever their groups say.
 func (v Viewer) owns(team string) bool {
 	return team != owner.Unowned && slices.Contains(v.Teams, team)
 }

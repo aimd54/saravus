@@ -165,3 +165,21 @@ func TestAPersonsTeamsAreThoseTheirGroupsName(t *testing.T) {
 		t.Fatalf("without groups: %q", got)
 	}
 }
+
+// Unowned is nobody's team: no pattern gives it to a sender.
+func TestNoPatternGivesASenderTheTeamUnowned(t *testing.T) {
+	whole := []config.Pattern{{Match: "(.*)", Team: "$1"}}
+	r, err := owner.Compile(config.Ownership{Workloads: whole, People: whole, PersonJobs: whole})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := lineage.Ref{Namespace: owner.Unowned, Name: "x"}
+	for _, s := range []sender.Sender{workload(owner.Unowned), person(owner.Unowned)} {
+		if got, err := r.JobTeam(s, job); !errors.Is(err, owner.ErrNoTeam) {
+			t.Errorf("a %s's job: %q, %v; want ErrNoTeam", s.Kind, got, err)
+		}
+	}
+	if got, err := r.SenderTeam(workload(owner.Unowned)); !errors.Is(err, owner.ErrNoTeam) {
+		t.Errorf("a workload: %q, %v; want ErrNoTeam", got, err)
+	}
+}
