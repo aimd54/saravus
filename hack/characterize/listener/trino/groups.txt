@@ -1,0 +1,2 @@
+team-sales:alice,bruno,airflow
+team-ops:bruno

@@ -1,0 +1,5 @@
+{
+  "impersonation": [
+    {"original_user": "superset", "new_user": ".*", "allow": true}
+  ]
+}

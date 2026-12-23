@@ -1,0 +1,15 @@
+{
+  "engine": "trino",
+  "method": "POST",
+  "path": "/trino",
+  "received": "2026-12-23T23:20:42.622134377Z",
+  "length": 5888,
+  "headers": {
+    "Content-Length": [
+      "5888"
+    ],
+    "Content-Type": [
+      "application/json; charset=utf-8"
+    ]
+  }
+}

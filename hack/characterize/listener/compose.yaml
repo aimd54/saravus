@@ -1,0 +1,104 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# The listener harness: one Trino that authenticates its users and sends
+# every query event to the recorder, and the two applications that query
+# it, on one private network with a fixed subnet and fixed hostnames.
+# run.sh drives it. No port is published.
+name: saravus-char-trino
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.231.8.0/24
+
+volumes:
+  superset:
+
+x-superset: &superset
+  build:
+    context: images/superset
+    args:
+      SUPERSET_IMAGE: ${SUPERSET_IMAGE}
+      SUPERSET_TRINO_CLIENT: ${SUPERSET_TRINO_CLIENT}
+  environment:
+    # Not empty: charts are loaded by the Celery worker.
+    SUPERSET_ASYNC: ${SUPERSET_ASYNC:-}
+  volumes:
+    - superset:/app/superset_home
+    - ./superset:/app/pythonpath:ro
+    - ../.run/listener/tls/ca.pem:/harness/ca.pem:ro
+    - ../.run/listener/mutator:/harness/mutator
+
+services:
+  recorder:
+    build:
+      context: ../../..
+      dockerfile: hack/characterize/images/recorder/Dockerfile
+      args:
+        GO_IMAGE: ${GO_IMAGE}
+    hostname: recorder
+    user: "${HOST_UID}:${HOST_GID}"
+    command: ["-addr", ":5000", "-dir", "/recordings"]
+    volumes:
+      - ../.run/listener/recordings:/recordings
+
+  trino:
+    image: ${TRINO_IMAGE}
+    hostname: trino
+    mem_limit: 2g
+    volumes:
+      - ./trino/config.properties:/etc/trino/config.properties:ro
+      - ./trino/event-listener.properties:/etc/trino/event-listener.properties:ro
+      - ./trino/password-authenticator.properties:/etc/trino/password-authenticator.properties:ro
+      - ./trino/group-provider.properties:/etc/trino/group-provider.properties:ro
+      - ./trino/groups.txt:/etc/trino/groups.txt:ro
+      - ./trino/access-control.properties:/etc/trino/access-control.properties:ro
+      - ./trino/access-control.json:/etc/trino/access-control.json:ro
+      - ./trino/catalog/lake.properties:/etc/trino/catalog/lake.properties:ro
+      - ../.run/listener/tls:/etc/trino/tls:ro
+    depends_on: [recorder]
+
+  airflow:
+    build:
+      context: images/airflow
+      args:
+        AIRFLOW_IMAGE: ${AIRFLOW_IMAGE}
+        AIRFLOW_VERSION: ${AIRFLOW_VERSION}
+        AIRFLOW_OPENLINEAGE_PROVIDER: ${AIRFLOW_OPENLINEAGE_PROVIDER}
+        AIRFLOW_TRINO_PROVIDER: ${AIRFLOW_TRINO_PROVIDER}
+        AIRFLOW_TRINO_CLIENT: ${AIRFLOW_TRINO_CLIENT}
+    hostname: airflow
+    command: standalone
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__DAGS_FOLDER: /harness/dags
+      AIRFLOW__OPENLINEAGE__NAMESPACE: team-sales
+      AIRFLOW__OPENLINEAGE__TRANSPORT: '{"type": "http", "url": "http://recorder:5000", "endpoint": "/airflow/api/v1/lineage"}'
+      AIRFLOW_CONN_TRINO: '{"conn_type": "trino", "host": "trino", "port": 8443, "login": "airflow", "password": "characterize", "schema": "sales", "extra": {"catalog": "lake", "protocol": "https", "verify": "/harness/ca.pem"}}'
+    volumes:
+      - ./airflow/dags:/harness/dags:ro
+      - ../.run/listener/tls/ca.pem:/harness/ca.pem:ro
+    depends_on: [recorder, trino]
+
+  redis:
+    image: ${REDIS_IMAGE}
+    hostname: redis
+  superset:
+    <<: *superset
+    hostname: superset
+  worker:
+    <<: *superset
+    hostname: worker
+    command: [celery, --app=superset.tasks.celery_app:app, worker, --pool=prefork, --concurrency=1, --loglevel=INFO]
+
+  browser:
+    build:
+      context: images/browser
+      args:
+        PLAYWRIGHT_IMAGE: ${PLAYWRIGHT_IMAGE}
+        PLAYWRIGHT_VERSION: ${PLAYWRIGHT_VERSION}
+    ipc: host
+    volumes:
+      - ./browser:/harness:ro

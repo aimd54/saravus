@@ -103,6 +103,10 @@ characterize-ends: ## Record how a cancelled, a failed and a finished Flink job 
 characterize-outages: ## Check what each client does while intake fails (Docker; about 45 minutes; ENGINES="spark" for one)
 	POSTGRES_IMAGE='$(POSTGRES_IMAGE)' OUTAGE_ENGINES='$(ENGINES)' hack/characterize/tokens/run.sh outage
 
+.PHONY: characterize-trino
+characterize-trino: ## Record what Trino's HTTP event listener sends (Docker; several minutes)
+	hack/characterize/listener/run.sh
+
 .PHONY: check
 check: fmt-check vet lint tidy-check notice-check test test-postgres senders-check web-check web lint-docs ## Every local gate; CI runs the same
 

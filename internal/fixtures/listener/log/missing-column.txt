@@ -1,0 +1,4 @@
+Query 20261223_232049_00023_4j5wg failed: line 1:48: Column 'price' cannot be resolved
+LINE 1: INSERT INTO lake.sales.daily SELECT order_day, price FROM lake.sales.orders
+                                                       ^
+

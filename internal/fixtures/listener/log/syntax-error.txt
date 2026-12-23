@@ -1,0 +1,4 @@
+Query 20261223_232053_00024_4j5wg failed: line 1:30: mismatched input 'SELEC'. Expecting: '(', '@', 'WITH', <query>
+LINE 1: INSERT INTO lake.sales.daily SELEC 1
+                                     ^
+

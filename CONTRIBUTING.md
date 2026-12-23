@@ -67,6 +67,12 @@
   fails when an outcome differs from
   `hack/characterize/tokens/outage.txt`; `ENGINES=spark` runs one engine.
   Run it after changing the pin of an engine or of OpenLineage.
+- `make characterize-trino` records what Trino's HTTP event listener
+  sends for writes, failures, an Airflow task and Superset's dashboards,
+  and replaces `internal/fixtures/listener/`. It needs Docker, about
+  4 GB of memory and several minutes. Run it through `mise exec --`
+  after changing a pin in `hack/characterize/listener/pins.env`, or the
+  pin of Trino, Airflow or Go in `hack/characterize/pins.env`.
 - `make build` builds the interface, then the binary into `bin/`.
 - `make e2e-web` runs the Playwright suite in its pinned container
   image, which is also what CI runs, so screenshots match.

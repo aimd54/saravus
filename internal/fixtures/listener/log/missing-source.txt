@@ -1,0 +1,4 @@
+Query 20261223_232042_00021_4j5wg failed: line 1:60: Table 'lake.sales.nothing' does not exist
+LINE 1: INSERT INTO lake.sales.daily SELECT order_day, amount FROM lake.sales.nothing
+                                                                   ^
+

@@ -1,0 +1,2 @@
+Query 20261223_232059_00026_4j5wg failed: Access Denied: User alice cannot impersonate user bruno
+

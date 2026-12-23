@@ -789,6 +789,11 @@ the last journey viewed in the tab.
 - **Recorded answers.** `internal/fixtures/answers` holds what
   VictoriaMetrics, vmalert and Polaris answered while a Flink job ran,
   recorded by `make characterize-answers`. A test ties it to its pins.
+- **Trino's own events.** `internal/fixtures/listener` holds what Trino
+  sent through its HTTP event listener for its own client, an Airflow
+  task and Superset, recorded by `make characterize-trino`; its README
+  lists the cases and how to read the events. Tests tie it to its pins
+  and check each case.
 - **The identity provider.** `internal/fixtures/identity` holds what
   Keycloak answered to token exchanges, recorded by
   `make characterize-identity`; its README lists the cases. Tests tie it
