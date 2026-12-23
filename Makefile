@@ -87,6 +87,10 @@ characterize-answers: ## Record what a metrics API and a catalog answer (Docker;
 characterize-identity: ## Record how Keycloak answers logins, exchanges and refreshes (Docker, mise; a few minutes)
 	hack/characterize/identity/run.sh
 
+.PHONY: characterize-tokens
+characterize-tokens: ## Check that each engine loads a token provider and reads its file again (Docker; several minutes)
+	hack/characterize/tokens/run.sh
+
 .PHONY: check
 check: fmt-check vet lint tidy-check notice-check test test-postgres web-check web lint-docs ## Every local gate; CI runs the same
 

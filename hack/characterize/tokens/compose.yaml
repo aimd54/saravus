@@ -1,0 +1,93 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# One engine at a time and the capture server. Every container joins the
+# capture server's network namespace, whose only interface is loopback, so
+# nothing is published and no bridge is created. run.sh drives it; the
+# images come from ../pins.env.
+# Every engine reads /secret/token, mounted as a directory so that a
+# replaced file shows inside the containers.
+name: saravus-char-token
+
+services:
+  capture:
+    image: ${SPARK_IMAGE}
+    network_mode: none
+    hostname: engines
+    extra_hosts: ["engines:127.0.0.1"]
+    user: "${HOST_UID}:${HOST_GID}"
+    entrypoint: [python3, -I, /harness/capture.py, /capture/events.ndjson]
+    volumes:
+      - ./capture.py:/harness/capture.py:ro
+      - ../.run/tokens/capture:/capture
+
+  spark:
+    image: ${SPARK_IMAGE}
+    network_mode: service:capture
+    entrypoint: [/opt/spark/bin/spark-submit, --master, "local[2]"]
+    environment:
+      SPARK_LOCAL_IP: 127.0.0.1
+    volumes:
+      - ./spark:/harness/spark:ro
+      - ../.run/jars/spark:/harness/jars:ro
+      - ../.run/tokens/jars/saravus-openlineage.jar:/harness/saravus-openlineage.jar:ro
+      - ../.run/tokens/secret:/secret:ro
+      - ../.run/tokens/control:/control
+
+  jobmanager: &flink
+    image: ${FLINK_IMAGE}
+    network_mode: service:capture
+    command: jobmanager
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: localhost
+        taskmanager.host: localhost
+        taskmanager.numberOfTaskSlots: 1
+        execution.checkpointing.interval: 2s
+        restart-strategy.type: none
+        execution.job-status-changed-listeners: io.openlineage.flink.listener.OpenLineageJobStatusChangedListenerFactory
+        openlineage.job.namespace: team-ingest
+        openlineage.flink.enableDetachedJobTracking: true
+        openlineage.trackingIntervalInSeconds: 3
+        openlineage.transport.type: http
+        openlineage.transport.url: http://localhost:5000
+        openlineage.transport.endpoint: /flink/api/v1/lineage
+        openlineage.transport.auth.type: ${FLINK_PROVIDER_CLASS:-saravus.openlineage.FileTokenProvider}
+        openlineage.transport.auth.tokenFile: /secret/token
+    volumes:
+      - ./flink:/harness/flink:ro
+      - ../.run/jars/flink/openlineage-flink-1.55.0.jar:/opt/flink/lib/openlineage-flink-1.55.0.jar:ro
+      - ../.run/tokens/jars/saravus-openlineage.jar:/opt/flink/lib/saravus-openlineage.jar:ro
+      - ../.run/tokens/secret:/secret:ro
+  taskmanager:
+    <<: *flink
+    command: taskmanager
+
+  airflow:
+    build:
+      context: ../images/airflow
+      network: host
+      additional_contexts:
+        jars: ../.run/jars/spark
+      args:
+        SPARK_IMAGE: ${SPARK_IMAGE}
+        AIRFLOW_IMAGE: ${AIRFLOW_IMAGE}
+        AIRFLOW_VERSION: ${AIRFLOW_VERSION}
+        AIRFLOW_OPENLINEAGE_PROVIDER: ${AIRFLOW_OPENLINEAGE_PROVIDER}
+        AIRFLOW_SPARK_PROVIDER: ${AIRFLOW_SPARK_PROVIDER}
+    network_mode: service:capture
+    command: standalone
+    environment:
+      PYTHONPATH: ${PROVIDER_PYTHONPATH-/harness/python}
+      AIRFLOW__CORE__PLUGINS_FOLDER: ${PROVIDER_PLUGINS-/opt/airflow/plugins}
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__DAGS_FOLDER: /harness/airflow/dags
+      AIRFLOW__OPENLINEAGE__NAMESPACE: team-sales
+      AIRFLOW__OPENLINEAGE__TRANSPORT: >-
+        {"type": "http", "url": "http://localhost:5000", "endpoint": "/airflow/api/v1/lineage",
+        "auth": {"type": "saravus_openlineage.FileTokenProvider", "tokenFile": "/secret/token"}}
+    volumes:
+      - ./airflow/dags:/harness/airflow/dags:ro
+      - ./python:/harness/python:ro
+      - ../.run/tokens/secret:/secret:ro
+      - ../.run/tokens/control:/control:ro
