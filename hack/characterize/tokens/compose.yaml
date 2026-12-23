@@ -1,10 +1,11 @@
 # Copyright The saravus Authors
 # SPDX-License-Identifier: Apache-2.0
 #
-# One engine at a time and the capture server. Every container joins the
+# One engine at a time, and what receives its events: the capture server or
+# saravus's intake with its Postgres. Every container joins the
 # capture server's network namespace, whose only interface is loopback, so
 # nothing is published and no bridge is created. run.sh drives it; the
-# images come from ../pins.env.
+# engines' images come from ../pins.env, Postgres's from the Makefile.
 # Every engine reads /secret/token, mounted as a directory so that a
 # replaced file shows inside the containers.
 name: saravus-char-token
@@ -20,6 +21,25 @@ services:
     volumes:
       - ./capture.py:/harness/capture.py:ro
       - ../.run/tokens/capture:/capture
+
+  postgres:
+    image: ${POSTGRES_IMAGE}
+    network_mode: service:capture
+    environment:
+      POSTGRES_PASSWORD: saravus
+
+  # The binary is static, so any image runs it.
+  intake:
+    image: ${POSTGRES_IMAGE}
+    network_mode: service:capture
+    user: "${HOST_UID}:${HOST_GID}"
+    entrypoint: [/harness/bin/saravus, intake, --config, /harness/saravus.yaml, --addr, "127.0.0.1:5001"]
+    environment:
+      SARAVUS_DATABASE_URL: postgres://postgres:saravus@127.0.0.1:5432/postgres?sslmode=disable
+    volumes:
+      - ./saravus.yaml:/harness/saravus.yaml:ro
+      - ../.run/tokens/bin:/harness/bin:ro
+      - ../.run/tokens/keys/jwks.json:/keys/jwks.json:ro
 
   spark:
     image: ${SPARK_IMAGE}
@@ -42,16 +62,17 @@ services:
       FLINK_PROPERTIES: |
         jobmanager.rpc.address: localhost
         taskmanager.host: localhost
-        taskmanager.numberOfTaskSlots: 1
+        taskmanager.numberOfTaskSlots: 3
         execution.checkpointing.interval: 2s
         restart-strategy.type: none
         execution.job-status-changed-listeners: io.openlineage.flink.listener.OpenLineageJobStatusChangedListenerFactory
         openlineage.job.namespace: team-ingest
         openlineage.flink.enableDetachedJobTracking: true
+        openlineage.flink.disableCheckpointTracking: ${FLINK_NO_CHECKPOINT_EVENTS:-false}
         openlineage.trackingIntervalInSeconds: 3
         openlineage.transport.type: http
-        openlineage.transport.url: http://localhost:5000
-        openlineage.transport.endpoint: /flink/api/v1/lineage
+        openlineage.transport.url: ${FLINK_LINEAGE_URL:-http://localhost:5000}
+        openlineage.transport.endpoint: ${FLINK_LINEAGE_ENDPOINT:-/flink/api/v1/lineage}
         openlineage.transport.auth.type: ${FLINK_PROVIDER_CLASS:-io.github.aimd54.saravus.openlineage.FileTokenProvider}
         openlineage.transport.auth.tokenFile: /secret/token
     volumes:
@@ -84,10 +105,16 @@ services:
       AIRFLOW__CORE__DAGS_FOLDER: /harness/airflow/dags
       AIRFLOW__OPENLINEAGE__NAMESPACE: team-sales
       AIRFLOW__OPENLINEAGE__TRANSPORT: >-
-        {"type": "http", "url": "http://localhost:5000", "endpoint": "/airflow/api/v1/lineage",
+        {"type": "http", "url": "${AIRFLOW_LINEAGE_URL:-http://localhost:5000}",
+        "endpoint": "${AIRFLOW_LINEAGE_ENDPOINT:-/airflow/api/v1/lineage}",
         "auth": {"type": "saravus_openlineage.FileTokenProvider", "tokenFile": "/secret/token"}}
+      AIRFLOW__OPENLINEAGE__SPARK_INJECT_PARENT_JOB_INFO: "True"
+      AIRFLOW__OPENLINEAGE__SPARK_INJECT_TRANSPORT_INFO: "True"
+      AIRFLOW_CONN_SPARK_LOCAL: '{"conn_type": "spark", "host": "local[2]"}'
     volumes:
       - ./airflow/dags:/harness/airflow/dags:ro
+      - ./spark:/harness/spark:ro
       - ../.run/tokens/python:/harness/python:ro
+      - ../.run/tokens/jars/saravus-openlineage.jar:/harness/saravus-openlineage.jar:ro
       - ../.run/tokens/secret:/secret:ro
-      - ../.run/tokens/control:/control:ro
+      - ../.run/tokens/control:/control

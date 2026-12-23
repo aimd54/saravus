@@ -1,0 +1,14 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Intake's configuration in the harness: the keys come from a file, and a
+# workload's namespace names its team.
+senders:
+  - issuer: https://kubernetes.internal
+    audience: saravus
+    kind: workload
+    jwksFile: /keys/jwks.json
+ownership:
+  workloads:
+    - match: ^team-([a-z0-9-]+)$
+      team: team-$1

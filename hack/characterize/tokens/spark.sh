@@ -5,6 +5,7 @@
 # One Spark application runs an action per state of the file; then two
 # submissions differ only in which classloader holds each jar.
 submit=(
+  --name token-actions
   --conf spark.extraListeners=io.openlineage.spark.agent.OpenLineageSparkListener
   --conf spark.openlineage.namespace=team-sales
   --conf spark.openlineage.transport.type=http

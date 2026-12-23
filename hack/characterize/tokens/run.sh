@@ -5,19 +5,22 @@
 # Checks that OpenLineage's Java and Python clients load the token
 # providers of senders/ by class name in the pinned engines, and read the
 # file again for every event. For each engine it replaces the file while
-# one process keeps running, then removes it, empties it and restores
-# it. The tokens are dummy strings. What arrived stays in .run/tokens;
-# nothing is written into the repository.
+# one process keeps running, then removes it, empties it and restores it,
+# with dummy strings for tokens and a server that keeps what arrives. Then
+# the engine sends to saravus's intake with signed tokens that expire and
+# are renewed. What arrived stays in .run/tokens.
 #
 #   hack/characterize/tokens/run.sh [spark|flink|airflow]...
 #
-# Without an argument it runs the three engines, one after the other.
+# Without an argument it runs the three engines, one after the other, and
+# writes nothing into the repository.
 set -euo pipefail
 
 TOKENS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HERE="$(cd "$TOKENS/.." && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 RUN="$HERE/.run"
+: "${POSTGRES_IMAGE:?POSTGRES_IMAGE is not set; run make characterize-tokens}"
 # shellcheck source=../lib.sh
 . "$HERE/lib.sh"
 set -a
@@ -42,7 +45,7 @@ cleanup() { dc down -v --remove-orphans >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
 command rm -rf "$OUT"
-mkdir -p "$OUT"/{capture,control,secret,jars,python}
+mkdir -p "$OUT"/{capture,control,secret,jars,python,bin,keys}
 # Spark's own user writes its marks here.
 chmod 777 "$OUT/control"
 : > "$EVENTS"
@@ -89,18 +92,30 @@ sys.exit([token for token, _ in runs] != [f"Bearer {token}" for token in want])
 PY
 }
 
+# shellcheck source=intake.sh
+. "$TOKENS/intake.sh"
+
 log "the jars"
 fetch spark "$OPENLINEAGE_SPARK_JAR" "$OPENLINEAGE_SPARK_SHA256"
 fetch flink "$OPENLINEAGE_FLINK_JAR" "$OPENLINEAGE_FLINK_SHA256"
-log "the token providers"
+log "the token providers and saravus"
 "$ROOT/senders/check.sh" > "$OUT/senders.log" 2>&1 || die "building the token providers (see $OUT/senders.log)"
 command cp -f "$ROOT/senders/build/dist/saravus-openlineage.jar" "$OUT/jars/"
 command cp -f "$ROOT/senders/build/dist/saravus_openlineage.py" "$OUT/python/"
+(cd "$ROOT" && CGO_ENABLED=0 go build -trimpath -o "$OUT/bin/" ./cmd/saravus ./hack/characterize/tokens/issuer) ||
+  die "building the binaries"
+"$OUT/bin/issuer" keys -dir "$OUT/keys" || die "making the issuer's keys"
 dc up -d capture > "$OUT/up-capture.log" 2>&1 || die "starting the capture server (see $OUT/up-capture.log)"
 
 for engine in "${engines[@]}"; do
   log "engine $engine"
   # shellcheck source=/dev/null
   . "$TOKENS/$engine.sh"
+  if [[ -f "$TOKENS/$engine-intake.sh" ]]; then
+    log "engine $engine, sending to intake"
+    start_intake
+    # shellcheck source=/dev/null
+    . "$TOKENS/$engine-intake.sh"
+  fi
 done
 log "done: what arrived is in $EVENTS"

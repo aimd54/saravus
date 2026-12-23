@@ -9,7 +9,7 @@ from pathlib import Path
 
 from pyspark.sql import SparkSession
 
-spark = SparkSession.builder.appName("token-actions").getOrCreate()
+spark = SparkSession.builder.getOrCreate()
 for step in sys.argv[1:]:
     go = Path(f"/control/spark-{step}")
     while not go.exists():

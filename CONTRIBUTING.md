@@ -51,10 +51,12 @@
   `internal/fixtures/identity/`. It needs Docker and mise. Run it after
   changing a pin in `hack/characterize/identity/pins.env`.
 - `make characterize-tokens` checks, in containers, that Spark, Flink
-  and Airflow load the token providers in `senders/` by class
-  name and send a token again after its file has changed. It
-  writes nothing into the repository. Run it after changing the pin of
-  an engine or of OpenLineage in `hack/characterize/pins.env`.
+  and Airflow load the token providers in `senders/` by class name and
+  read the file again after it has changed. Each engine then sends to
+  `saravus intake` with signed tokens that expire and are renewed. It
+  writes nothing into the repository; `ENGINES=spark` runs one engine. Run
+  it after changing a provider, or the pin of an engine or of OpenLineage
+  in `hack/characterize/pins.env`.
 - `make build` builds the interface, then the binary into `bin/`.
 - `make e2e-web` runs the Playwright suite in its pinned container
   image, which is also what CI runs, so screenshots match.

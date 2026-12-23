@@ -92,8 +92,8 @@ characterize-identity: ## Record how Keycloak answers logins, exchanges and refr
 	hack/characterize/identity/run.sh
 
 .PHONY: characterize-tokens
-characterize-tokens: ## Check that each engine loads a token provider and reads its file again (Docker; several minutes)
-	hack/characterize/tokens/run.sh
+characterize-tokens: ## Check that each engine sends to intake with a token that is renewed (Docker; several minutes; ENGINES="spark flink" for some)
+	POSTGRES_IMAGE='$(POSTGRES_IMAGE)' hack/characterize/tokens/run.sh $(ENGINES)
 
 .PHONY: check
 check: fmt-check vet lint tidy-check notice-check test test-postgres senders-check web-check web lint-docs ## Every local gate; CI runs the same
