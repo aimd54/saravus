@@ -124,8 +124,9 @@ packages.
 
 An event is recorded once. Its deduplication key is the run, the
 transition and the event time, or for a job or dataset event the job or
-dataset and the time; a repeat is answered as a success, unless another
-team owns its job. Event time decides, not arrival: every "last seen"
+dataset and the time; a repeat is answered as a success, unless its
+sender may not write to its job, and changes nothing, even when it names
+a team for an unowned job. Event time decides, not arrival: every "last seen"
 time only grows, so an older event arriving later changes nothing newer,
 and replaying events changes nothing already recorded.
 
@@ -135,10 +136,11 @@ and either over a COMPLETE; a dataset's team counts over `unowned`; any
 value counts over an absent one; and otherwise the greatest value does,
 text in byte order. A dataset's team and topic, a job's kind and
 integration, and a run's outcome, error and rows are each taken together
-from one event. Three things do depend on arrival: a job's team and a
-run's job are fixed by the first event recorded, which refuses later
-events that disagree, and of two events with one deduplication key only
-the first is recorded ([ADR-0018](adr/0018-tied-events.md)).
+from one event. Three things do depend on arrival: a job's team, with the
+listed sender that recorded it, and a run's job are fixed by the first event
+recorded, which refuses later events that disagree, and of two events with
+one deduplication key only the first is recorded
+([ADR-0018](adr/0018-tied-events.md)).
 
 A run's outcome is its latest FAIL or ABORT, or without one its latest
 COMPLETE, since Spark follows a failed write's FAIL with a COMPLETE
@@ -206,6 +208,15 @@ logins use too.
 A job's team is fixed by its first event. An event for that job from
 another team is refused with 403 and changes nothing, so every edge is a
 claim made by the job's own team.
+
+A job can be recorded as `unowned`, which is nobody's team
+([ADR-0019](adr/0019-senders-for-many-teams.md)). `jobs` keeps the sender,
+issuer and subject, whose event first recorded each job, when it is a
+listed one, and only that sender, while still listed, may write to a job
+while it is unowned. The first of its events to name a team gives the job
+that team for good; its later events may name that team or none. A job
+recorded by any other sender, or before senders were kept, has none, and no
+sender matches it.
 
 ## Configuration
 

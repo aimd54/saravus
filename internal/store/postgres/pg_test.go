@@ -134,3 +134,27 @@ func TestJITIsOffUnlessAsked(t *testing.T) {
 		}
 	}
 }
+
+// jobs names a listed sender, and nobody else: a person's subject is not
+// kept with their jobs.
+func TestJobsKeepListedSendersOnly(t *testing.T) {
+	url := newDB(t)
+	s := open(t, url)
+	defer s.Close()
+	at := storetest.At(1, 0, 0, 0)
+	for _, r := range []store.Record{
+		{Key: "p", Sender: "https://sso.internal alice", Team: "team-sales", Job: &store.JobClaim{Ref: lineage.Ref{Namespace: "ns", Name: "person"}}},
+		{Key: "l", Sender: "https://k8s.internal relay", Listed: true, Team: "team-sales", Job: &store.JobClaim{Ref: lineage.Ref{Namespace: "ns", Name: "listed"}}},
+	} {
+		r.ReceivedAt, r.Time, r.Raw = at, at, []byte("{}")
+		if _, err := s.Record(context.Background(), r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, want := range map[string]string{"person": "", "listed": "https://k8s.internal relay"} {
+		var got string
+		if err := s.pool.QueryRow(context.Background(), "SELECT sender FROM jobs WHERE name = $1", name).Scan(&got); err != nil || got != want {
+			t.Errorf("%s: sender %q, %v; want %q", name, got, err, want)
+		}
+	}
+}

@@ -174,19 +174,19 @@ func (s *Store) Record(ctx context.Context, r store.Record) (bool, error) {
 	return ok, classify(err)
 }
 
-// claimed reports ErrClaimed when r's job belongs to another team.
+// claimed reports ErrClaimed when r may not write to its job.
 func (s *Store) claimed(ctx context.Context, tx pgx.Tx, r store.Record) error {
 	if r.Job == nil {
 		return nil
 	}
-	var team string
-	err := tx.QueryRow(ctx, `SELECT team FROM jobs WHERE namespace = $1 AND name = $2`, r.Job.Namespace, r.Job.Name).Scan(&team)
+	var team, sender string
+	err := tx.QueryRow(ctx, `SELECT team, sender FROM jobs WHERE namespace = $1 AND name = $2`, r.Job.Namespace, r.Job.Name).Scan(&team, &sender)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return nil
 	case err != nil:
 		return err
-	case team != r.Team:
+	case !r.MayWrite(team, sender):
 		return store.ErrClaimed
 	}
 	return nil
@@ -223,15 +223,19 @@ ON CONFLICT (namespace, name) DO UPDATE SET
 		}
 	}
 	if r.Job != nil {
-		var team string
+		// An unowned job takes the team its own sender names. The conflict
+		// locks the row, so of two events naming a team the second sees the
+		// first's.
+		var team, sender string
 		// An event that gives no job type has no kind_at; greatest ignores a NULL.
 		var kindAt *time.Time
 		if r.Job.Kind != "" {
 			kindAt = &r.Time
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO jobs (namespace, name, team, kind, integration, kind_at, first_seen, last_seen)
-VALUES ($1, $2, $3, $4, $5, $7, $6, $6)
+		if err := tx.QueryRow(ctx, `INSERT INTO jobs (namespace, name, team, kind, integration, kind_at, first_seen, last_seen, sender)
+VALUES ($1, $2, $3, $4, $5, $7, $6, $6, $8)
 ON CONFLICT (namespace, name) DO UPDATE SET
+  team = CASE WHEN jobs.team = $9 AND jobs.sender <> '' AND jobs.sender = excluded.sender THEN excluded.team ELSE jobs.team END,
   kind = CASE WHEN (excluded.kind_at, excluded.kind COLLATE "C", excluded.integration COLLATE "C") >
     (coalesce(jobs.kind_at, '-infinity'), jobs.kind, jobs.integration) THEN excluded.kind ELSE jobs.kind END,
   integration = CASE WHEN (excluded.kind_at, excluded.kind COLLATE "C", excluded.integration COLLATE "C") >
@@ -239,10 +243,10 @@ ON CONFLICT (namespace, name) DO UPDATE SET
   kind_at = greatest(jobs.kind_at, excluded.kind_at),
   first_seen = least(jobs.first_seen, excluded.first_seen),
   last_seen = greatest(jobs.last_seen, excluded.last_seen)
-RETURNING team`, r.Job.Namespace, r.Job.Name, r.Team, string(cmp.Or(r.Job.Kind, store.Batch)), r.Job.Integration, r.Time, kindAt).Scan(&team); err != nil {
+RETURNING team, sender`, r.Job.Namespace, r.Job.Name, r.Team, string(cmp.Or(r.Job.Kind, store.Batch)), r.Job.Integration, r.Time, kindAt, r.JobSender(), owner.Unowned).Scan(&team, &sender); err != nil {
 			return false, err
 		}
-		if team != r.Team {
+		if !r.MayWrite(team, sender) {
 			return false, store.ErrClaimed
 		}
 		for _, e := range r.Edges {

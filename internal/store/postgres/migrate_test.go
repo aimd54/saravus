@@ -7,6 +7,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -15,6 +16,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/aimd54/saravus/internal/lineage"
+	"github.com/aimd54/saravus/internal/store"
 )
 
 func conn(t *testing.T, url string) *pgx.Conn {
@@ -37,7 +41,7 @@ func exists(t *testing.T, c *pgx.Conn, table string) bool {
 }
 
 // applied is every migration, as schema_migrations lists them.
-var applied = []string{"1 init", "2 job_kind_at", "3 run_engine_id"}
+var applied = []string{"1 init", "2 job_kind_at", "3 run_engine_id", "4 job_sender"}
 
 func versions(t *testing.T, c *pgx.Conn) []string {
 	t.Helper()
@@ -182,6 +186,47 @@ func TestAFailedMigrationLeavesNothing(t *testing.T) {
 	}
 	if exists(t, c, "half") {
 		t.Fatal("the failed migration's first statement stayed")
+	}
+}
+
+// A job recorded before senders were kept has none, so no sender's event
+// gives it a team.
+func TestAJobRecordedBeforeSendersWereKeptHasNone(t *testing.T) {
+	ctx, url := context.Background(), newDB(t)
+	s, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	before := fstest.MapFS{}
+	for _, name := range []string{"0001_init.sql", "0002_job_kind_at.sql", "0003_run_engine_id.sql"} {
+		b, err := migrations.ReadFile("migrations/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before["m/"+name] = &fstest.MapFile{Data: b}
+	}
+	if err := migrate(ctx, s.pool, before, "m"); err != nil {
+		t.Fatal(err)
+	}
+	c := conn(t, url)
+	if _, err := c.Exec(ctx, `INSERT INTO jobs (namespace, name, team, kind, integration, first_seen, last_seen)
+VALUES ('trino', 'q', 'unowned', 'batch', '', now(), now())`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var sender string
+	if err := c.QueryRow(ctx, "SELECT sender FROM jobs").Scan(&sender); err != nil || sender != "" {
+		t.Fatalf("sender %q, %v; want none", sender, err)
+	}
+	for _, from := range []string{"", "https://issuer.internal system:serviceaccount:trino:relay"} {
+		_, err := s.Record(ctx, store.Record{Key: "k", ReceivedAt: time.Now(), Time: time.Now(), Sender: from, Listed: true, Team: "team-sales",
+			Raw: []byte("{}"), Job: &store.JobClaim{Ref: lineage.Ref{Namespace: "trino", Name: "q"}}})
+		if !errors.Is(err, store.ErrClaimed) {
+			t.Errorf("sender %q: %v, want ErrClaimed", from, err)
+		}
 	}
 }
 

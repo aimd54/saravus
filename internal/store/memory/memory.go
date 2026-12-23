@@ -18,10 +18,12 @@ import (
 	"github.com/aimd54/saravus/internal/store"
 )
 
-// recordedJob is a recorded job with the time of the event its kind and
+// recordedJob is a recorded job with the listed sender that first recorded
+// it, empty for any other, and the time of the event its kind and
 // integration come from, zero when no event gave them.
 type recordedJob struct {
 	store.Job
+	sender string
 	kindAt time.Time
 }
 
@@ -71,7 +73,12 @@ func (s *Store) Record(_ context.Context, r store.Record) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if r.Job != nil {
-		if j, ok := s.jobs[r.Job.Ref]; ok && j.Team != r.Team {
+		// A new job is its first event's own.
+		team, sender := r.Team, r.JobSender()
+		if j, ok := s.jobs[r.Job.Ref]; ok {
+			team, sender = j.Team, j.sender
+		}
+		if !r.MayWrite(team, sender) {
 			return false, store.ErrClaimed
 		}
 	}
@@ -99,8 +106,11 @@ func (s *Store) Record(_ context.Context, r store.Record) (bool, error) {
 	if r.Job != nil {
 		j, ok := s.jobs[r.Job.Ref]
 		if !ok {
-			j = &recordedJob{Job: store.Job{Ref: r.Job.Ref, Team: r.Team, Kind: store.Batch, FirstSeen: t, LastSeen: t}}
+			j = &recordedJob{Job: store.Job{Ref: r.Job.Ref, Team: r.Team, Kind: store.Batch, FirstSeen: t, LastSeen: t}, sender: r.JobSender()}
 			s.jobs[r.Job.Ref] = j
+		}
+		if j.Team == owner.Unowned {
+			j.Team = r.Team
 		}
 		if r.Job.Kind != "" && cmp.Or(t.Compare(j.kindAt),
 			cmp.Compare(r.Job.Kind, j.Kind), cmp.Compare(r.Job.Integration, j.Integration)) > 0 {

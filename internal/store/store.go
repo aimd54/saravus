@@ -19,8 +19,10 @@
 // event: a dataset's team and topic, a job's kind and integration, a run's
 // outcome, error and rows.
 //
-// Two facts are fixed by the event recorded first, whatever its time: a
-// job's team, and the job a run belongs to.
+// Three facts are fixed by the event recorded first, whatever its time: a
+// job's team, the sender that recorded it when that one is listed, and the
+// job a run belongs to. Only a job whose team is unowned gains one, once,
+// from the first event of its own sender, still listed, that names one.
 package store
 
 import (
@@ -29,11 +31,13 @@ import (
 	"time"
 
 	"github.com/aimd54/saravus/internal/lineage"
+	"github.com/aimd54/saravus/internal/owner"
 )
 
 var (
-	// ErrClaimed reports an event for a job another team owns.
-	ErrClaimed = errors.New("the job belongs to another team")
+	// ErrClaimed reports an event for a job another team owns, or for an
+	// unowned job another sender recorded.
+	ErrClaimed = errors.New("the job belongs to another team or sender")
 	// ErrRunMoved reports a run already recorded under another job.
 	ErrRunMoved = errors.New("the run is recorded under another job")
 	// ErrUnavailable reports a store that cannot be reached.
@@ -84,7 +88,10 @@ type Record struct {
 	Time time.Time
 	// Sender names the token's issuer and subject.
 	Sender string
-	// Team is the sender's team, which owns Job.
+	// Listed reports a sender the configuration lets act for many teams.
+	Listed bool
+	// Team is the team the event is sent for, which owns Job;
+	// owner.Unowned when the sender names none.
 	Team string
 	Raw  []byte
 	// Job is nil for a dataset event.
@@ -96,6 +103,26 @@ type Record struct {
 	Edges []EdgeClaim
 	// Run is set for a run event.
 	Run *RunUpdate
+}
+
+// JobSender is the sender a job first recorded by r keeps: r's when it is
+// listed, and none otherwise.
+func (r Record) JobSender() string {
+	if r.Listed {
+		return r.Sender
+	}
+	return ""
+}
+
+// MayWrite reports whether r may write to a job of team that keeps sender:
+// r is for that team, or r comes from that sender, still listed, and one of
+// the two teams is unowned. An unowned job is nobody's, so naming no team
+// is not enough, and an empty sender matches none.
+func (r Record) MayWrite(team, sender string) bool {
+	if team == r.Team && team != owner.Unowned {
+		return true
+	}
+	return sender != "" && sender == r.JobSender() && (team == owner.Unowned || r.Team == owner.Unowned)
 }
 
 // JobClaim is the job an event names, as described by that event. Kind
@@ -134,7 +161,8 @@ type Dataset struct {
 	FirstSeen, LastSeen time.Time
 }
 
-// Job is a recorded job. Team is fixed by the first event.
+// Job is a recorded job. Team is fixed by the first event, or when that one
+// named none, by the first from its sender that did.
 type Job struct {
 	lineage.Ref
 	Team                string
@@ -210,7 +238,7 @@ type Pruned struct {
 type Store interface {
 	// Record applies one accepted event. It reports false, changing
 	// nothing, for an event whose Key is already recorded, and
-	// ErrClaimed first for an event whose job another team owns.
+	// ErrClaimed first for an event that may not write to its job.
 	Record(ctx context.Context, r Record) (bool, error)
 	// Graph returns every dataset, job and edge, each list ordered by
 	// FirstSeen, then namespace, then name.
