@@ -7,6 +7,10 @@ export const browser = { go: (url: string) => location.assign(url), reload: () =
 
 let wanted = false;
 
+/** Where a person logs in and comes back to this page, its unfolded cards
+ *  included. */
+export const loginHref = () => `/auth/login?${new URLSearchParams({ return: location.pathname + location.search })}`;
+
 /** Leaves to log in and come back to this page. During a logout it waits:
  *  it would replace the way to the provider's logout. */
 export function logIn() {
@@ -14,7 +18,7 @@ export function logIn() {
     wanted = true;
     return;
   }
-  browser.go(`/auth/login?${new URLSearchParams({ return: location.pathname + location.search })}`);
+  browser.go(loginHref());
 }
 
 /** Ends the session, then leaves for the page that ends the provider's. It

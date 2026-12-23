@@ -17,15 +17,20 @@ export type Fetched<T> =
 const failed = (cause: FailureCause, e: unknown) =>
   ({ status: 'failed', cause, message: e instanceof Error ? e.message : String(e) }) as const;
 
-/** Asks for url and decodes the answer. On a 401 the browser leaves to log
- *  in, and the promise never settles: the page stays as it is until then. */
-export async function fetchJSON<T>(url: string, decode: (v: unknown) => T, f: typeof fetch = fetch): Promise<Fetched<T>> {
+const left = () => new Promise<never>(() => {});
+
+/** Asks for url and decodes the answer; expired means there is no session.
+ *  In a browser that logged out, the page leaves instead and the promise
+ *  never settles: nothing of that person's may stay on screen. */
+export async function ask<T>(url: string, decode: (v: unknown) => T, f: typeof fetch = fetch): Promise<Fetched<T> | { status: 'expired' }> {
   let text: string;
   try {
     const res = await f(url, { headers: { Accept: 'application/json' } });
     if (res.status === 401) {
+      const said = (await res.json().catch(() => null)) as { loggedOut?: unknown } | null;
+      if (said?.loggedOut !== true) return { status: 'expired' };
       logIn();
-      return await new Promise<never>(() => {});
+      return await left();
     }
     if (res.status === 404) return { status: 'missing' };
     if (res.status === 503) {
@@ -50,4 +55,13 @@ export async function fetchJSON<T>(url: string, decode: (v: unknown) => T, f: ty
   } catch (e) {
     return failed('decode', e);
   }
+}
+
+/** Asks as ask does. Without a session the browser leaves to log in, and
+ *  the promise never settles: the page stays as it is until then. */
+export async function fetchJSON<T>(url: string, decode: (v: unknown) => T, f: typeof fetch = fetch): Promise<Fetched<T>> {
+  const r = await ask(url, decode, f);
+  if (r.status !== 'expired') return r;
+  logIn();
+  return left();
 }

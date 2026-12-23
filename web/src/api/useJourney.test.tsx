@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { browser } from './session';
 import { useJourney, type Transport } from './useJourney';
 
 const body = readFileSync(join(__dirname, '../../../internal/demo/testdata/journey.json'), 'utf8');
@@ -438,5 +439,78 @@ describe('useJourney, when the store cannot be reached', () => {
     expect(result.current.status).toBe('reconnecting');
     act(() => FakeSource.last!.emit('journey', body));
     expect(result.current.status).toBe('live');
+  });
+});
+
+describe('useJourney, when the session ends', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    browser.leaving = false;
+  });
+  // The first request is answered with the journey, the later ones with a 401.
+  const ending = (refusal: string): Transport => {
+    let n = 0;
+    return {
+      fetch: (async () => (n++ === 0 ? new Response(body) : new Response(refusal, { status: 401 }))) as typeof fetch,
+      EventSource: FakeSource as unknown as typeof EventSource,
+    };
+  };
+  const ranOut = '{"error":"log in first"}';
+  const open = async (t: Transport) => {
+    const go = vi.spyOn(browser, 'go').mockImplementation(() => {});
+    const seen: string[] = [];
+    const { result } = renderHook(() => {
+      const live = useJourney('daily-revenue-dashboard', 'upstream', 5, t);
+      seen.push(live.status);
+      return live;
+    });
+    await waitFor(() => expect(result.current.status).toBe('live'));
+    return { go, seen, result };
+  };
+
+  it('keeps the journey as expired, and never reads as a lost connection', async () => {
+    const { go, seen, result } = await open(ending(ranOut));
+    act(() => FakeSource.last!.emit('failed', '{"error":"log in first","status":401}'));
+    await waitFor(() => expect(result.current.status).toBe('expired'));
+    expect(result.current.journey?.hops).toHaveLength(9);
+    expect(seen).not.toContain('reconnecting');
+    expect(go).not.toHaveBeenCalled();
+    expect(FakeSource.all).toHaveLength(1);
+    expect(FakeSource.last!.closed).toBe(true);
+  });
+
+  it('reads expired when the server is back without the session', async () => {
+    const { go, result } = await open(ending(ranOut));
+    const es = FakeSource.last!;
+    act(() => es.onerror?.());
+    expect(result.current.status).toBe('reconnecting');
+    es.readyState = 2;
+    act(() => es.onerror?.());
+    await waitFor(() => expect(result.current.status).toBe('expired'));
+    expect(go).not.toHaveBeenCalled();
+  });
+
+  it('leaves to log in when no journey is on screen', async () => {
+    const go = vi.spyOn(browser, 'go').mockImplementation(() => {});
+    const { result } = renderHook(() => useJourney('daily-revenue-dashboard', 'upstream', 5, transport(401).t));
+    await waitFor(() => expect(go).toHaveBeenCalledOnce());
+    expect(result.current.status).toBe('loading');
+  });
+
+  it('leaves after a logout in another tab', async () => {
+    const { go, seen } = await open(ending('{"error":"log in first","loggedOut":true}'));
+    act(() => FakeSource.last!.emit('failed', '{"error":"log in first","status":401}'));
+    await waitFor(() => expect(go).toHaveBeenCalledOnce());
+    expect(go.mock.calls[0]![0]).toMatch(/^\/auth\/login\?return=/);
+    expect(seen).not.toContain('expired');
+  });
+
+  it('does not say expired while this tab logs out', async () => {
+    const { go, seen } = await open(ending(ranOut));
+    browser.leaving = true;
+    act(() => FakeSource.last!.emit('failed', '{"error":"log in first","status":401}'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    expect(seen).not.toContain('expired');
+    expect(go).not.toHaveBeenCalled();
   });
 });

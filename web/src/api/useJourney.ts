@@ -3,10 +3,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { decodeAlive, decodeJourney } from './decode';
-import { fetchJSON } from './fetchJSON';
+import { ask } from './fetchJSON';
+import { browser as page, logIn } from './session';
 import type { Direction, Journey } from './types';
 
-export type LiveStatus = 'loading' | 'live' | 'reconnecting' | 'unavailable' | 'missing' | 'failed';
+export type LiveStatus = 'loading' | 'live' | 'reconnecting' | 'unavailable' | 'missing' | 'failed' | 'expired';
 
 export interface Live {
   status: LiveStatus;
@@ -55,6 +56,8 @@ const DEFAULT_ALIVE_S = 10;
  *  so a server that answers neither, such as one behind a proxy while it
  *  restarts, keeps its journey on screen and is asked again later. A store
  *  that cannot be reached keeps the journey on screen as "unavailable".
+ *  When the session ends, the journey stays on screen as "expired" and
+ *  nothing more is asked; with no journey yet, the page leaves to log in.
  *  State is keyed by the request, so a new request reads "loading"
  *  without a reset inside the effect. */
 export function useJourney(id: string, direction: Direction, depth: number, transport: Transport = browser): Live {
@@ -65,6 +68,8 @@ export function useJourney(id: string, direction: Direction, depth: number, tran
     let closed = false;
     let es: EventSource | undefined;
     let refused = 0;
+    // Whether this request's journey is on screen.
+    let shown = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let quiet: ReturnType<typeof setTimeout> | undefined;
     let aliveS = DEFAULT_ALIVE_S;
@@ -72,8 +77,15 @@ export function useJourney(id: string, direction: Direction, depth: number, tran
     const path = `/api/v1/journeys/${encodeURIComponent(id)}`;
     const q = `?${new URLSearchParams({ direction, depth: String(depth) })}`;
     const load = () => {
-      void fetchJSON(path + q, decodeJourney, t.current.fetch).then((r) => {
+      void ask(path + q, decodeJourney, t.current.fetch).then((r) => {
         if (closed) return;
+        // Nothing more is asked without a session. A journey stays on
+        // screen, for the person to log in when they choose.
+        if (r.status === 'expired') {
+          if (shown && !page.leaving) set((l) => ({ ...l, status: 'expired', message: undefined }));
+          else logIn();
+          return;
+        }
         if (r.status === 'unavailable') {
           set((l) => ({ ...l, status: 'unavailable', message: r.message }));
           later();
@@ -88,9 +100,11 @@ export function useJourney(id: string, direction: Direction, depth: number, tran
           return;
         }
         if (r.status !== 'ok') {
+          shown = false;
           set((l) => ({ status: r.status, refreshes: l.refreshes, message: r.status === 'failed' ? r.message : undefined }));
           return;
         }
+        shown = true;
         set((l) => ({ status: refused > 0 ? 'reconnecting' : 'live', journey: r.value, refreshes: l.refreshes, receivedAt: new Date() }));
         follow();
       });
@@ -139,6 +153,7 @@ export function useJourney(id: string, direction: Direction, depth: number, tran
         try {
           const next = decodeJourney(JSON.parse((ev as MessageEvent<string>).data));
           refused = 0;
+          shown = true;
           heard();
           set((l) => ({ status: 'live', journey: next, refreshes: l.refreshes + 1, receivedAt: new Date() }));
         } catch (e) {
