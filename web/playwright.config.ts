@@ -25,6 +25,10 @@ export default defineConfig({
     locale: 'en-GB',
     timezoneId: 'UTC',
     trace: 'retain-on-failure',
+    // Chromium redraws only the damaged part of a tile, and an edge cut by
+    // that part's bounds rounds differently, so a page's pixels depend on how
+    // its updates fell into frames. Whole tiles draw the same every time.
+    launchOptions: { args: ['--disable-partial-raster'] },
   },
   // threshold 0: Playwright's default lets each pixel drift by 0.2 in YIQ,
   // which hides a state's tint and the grid.

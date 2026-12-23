@@ -60,10 +60,7 @@ for (const theme of ['dark', 'light'] as const) {
     expect(fit.linksTop).toBeGreaterThanOrEqual(fit.top);
     expect(fit.linksBottom).toBeLessThanOrEqual(fit.bottom);
     expect(fit).toMatchObject({ wheel: false, tab: null });
-    // Panned into place, the browser settles on one of two rasterisations of the
-    // small icons, up to 31 pixels apart by at most 9 levels in 255. This allows
-    // that and no more; a state's tint, outline or glyph changes far more.
-    await expect(page).toHaveScreenshot(`incident-unfolded-${theme}.png`, { mask, maxDiffPixels: 40 });
+    await expect(page).toHaveScreenshot(`incident-unfolded-${theme}.png`, { mask });
   });
 }
 

@@ -981,9 +981,11 @@ the last journey viewed in the tab.
   with only the live indicator masked.
 
 Screenshots depend on the browser and its fonts, so they run in a pinned
-image, `mcr.microsoft.com/playwright:v1.64.1-noble`. `make e2e-web` builds
-on the host and runs the suite in that image. `make check` runs every other
-gate and does not run this suite.
+image, `mcr.microsoft.com/playwright:v1.64.1-noble`, with Chromium set to
+redraw whole tiles: a tile redrawn in part rounds its edges differently
+from one page load to the next. `make e2e-web` builds on the host and runs
+the suite in that image. `make check` runs every other gate and does not
+run this suite.
 
 ### CI
 
