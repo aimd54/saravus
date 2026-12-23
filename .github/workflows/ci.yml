@@ -188,6 +188,23 @@ jobs:
           SARAVUS_TEST_POSTGRES: postgres://postgres:saravus@127.0.0.1:5432/postgres?sslmode=disable
         run: go test -race -count=1 -timeout 10m -tags postgres ./internal/store/postgres/... ./internal/cli/... ./internal/replay/...
 
+  senders:
+    name: Token providers
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The compiler, Python and the tests run in containers pinned by
+      # digest in senders/pins.env.
+      - name: Build and test the token providers
+        run: make senders-check
+
   web:
     name: Interface
     needs: changes
@@ -301,7 +318,7 @@ jobs:
   # until someone adds another and forgets to add it to the branch rule.
   gate:
     name: CI gate
-    needs: [changes, lint, test, postgres, web, e2e-web, govulncheck]
+    needs: [changes, lint, test, postgres, senders, web, e2e-web, govulncheck]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

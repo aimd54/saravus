@@ -52,7 +52,7 @@ services:
         openlineage.transport.type: http
         openlineage.transport.url: http://localhost:5000
         openlineage.transport.endpoint: /flink/api/v1/lineage
-        openlineage.transport.auth.type: ${FLINK_PROVIDER_CLASS:-saravus.openlineage.FileTokenProvider}
+        openlineage.transport.auth.type: ${FLINK_PROVIDER_CLASS:-io.github.aimd54.saravus.openlineage.FileTokenProvider}
         openlineage.transport.auth.tokenFile: /secret/token
     volumes:
       - ./flink:/harness/flink:ro
@@ -88,6 +88,6 @@ services:
         "auth": {"type": "saravus_openlineage.FileTokenProvider", "tokenFile": "/secret/token"}}
     volumes:
       - ./airflow/dags:/harness/airflow/dags:ro
-      - ./python:/harness/python:ro
+      - ../.run/tokens/python:/harness/python:ro
       - ../.run/tokens/secret:/secret:ro
       - ../.run/tokens/control:/control:ro

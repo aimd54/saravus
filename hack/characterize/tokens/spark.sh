@@ -9,7 +9,7 @@ submit=(
   --conf spark.openlineage.namespace=team-sales
   --conf spark.openlineage.transport.type=http
   --conf spark.openlineage.transport.url=http://localhost:5000
-  --conf spark.openlineage.transport.auth.type=saravus.openlineage.FileTokenProvider
+  --conf spark.openlineage.transport.auth.type=io.github.aimd54.saravus.openlineage.FileTokenProvider
   --conf spark.openlineage.transport.auth.tokenFile=/secret/token
 )
 OL_JAR=/harness/jars/openlineage-spark_2.13-1.55.0.jar
@@ -61,5 +61,5 @@ sent spark-together spark-token-3 COMPLETE '*execute_insert*' || die "it sent no
 : > "$OUT/control/spark-apart"
 spark_app spark-apart spark-apart --driver-class-path "$OL_JAR" --jars "$PROVIDER_JAR" /harness/spark/actions.py apart
 wait_for "the application with the jars apart ends" 120 app_ended spark-apart
-app_logged spark-apart "No class matches saravus.openlineage.FileTokenProvider" || die "the provider's class was found"
+app_logged spark-apart "No class matches io.github.aimd54.saravus.openlineage.FileTokenProvider" || die "the provider's class was found"
 log "with the jars apart: exit status $(app_exit spark-apart), $(count spark-apart) events, action done: $(test -e "$OUT/control/spark-apart.done" && echo yes || echo no)"

@@ -2,12 +2,12 @@
 # Copyright The saravus Authors
 # SPDX-License-Identifier: Apache-2.0
 #
-# Checks that OpenLineage's Java and Python clients load a token provider
-# by class name in the pinned engines, and read its file again for every
-# event. For each engine it replaces the file while one process keeps
-# running, then removes it, empties it and restores it. The tokens are
-# dummy strings. What arrived stays in .run/tokens; nothing is written
-# into the repository.
+# Checks that OpenLineage's Java and Python clients load the token
+# providers of senders/ by class name in the pinned engines, and read the
+# file again for every event. For each engine it replaces the file while
+# one process keeps running, then removes it, empties it and restores
+# it. The tokens are dummy strings. What arrived stays in .run/tokens;
+# nothing is written into the repository.
 #
 #   hack/characterize/tokens/run.sh [spark|flink|airflow]...
 #
@@ -16,6 +16,7 @@ set -euo pipefail
 
 TOKENS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HERE="$(cd "$TOKENS/.." && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
 RUN="$HERE/.run"
 # shellcheck source=../lib.sh
 . "$HERE/lib.sh"
@@ -41,7 +42,7 @@ cleanup() { dc down -v --remove-orphans >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
 command rm -rf "$OUT"
-mkdir -p "$OUT"/{capture,control,secret,jars,classes}
+mkdir -p "$OUT"/{capture,control,secret,jars,python}
 # Spark's own user writes its marks here.
 chmod 777 "$OUT/control"
 : > "$EVENTS"
@@ -91,11 +92,10 @@ PY
 log "the jars"
 fetch spark "$OPENLINEAGE_SPARK_JAR" "$OPENLINEAGE_SPARK_SHA256"
 fetch flink "$OPENLINEAGE_FLINK_JAR" "$OPENLINEAGE_FLINK_SHA256"
-# One jar serves both engines, though it is compiled against Flink's.
-docker run --rm --network none -u "$HOST_UID:$HOST_GID" -v "$TOKENS/java:/src:ro" -v "$RUN/jars/flink:/lib/ol:ro" -v "$OUT:/out" \
-  "$POLARIS_BUILDER" sh -c 'javac --release 11 -cp "/lib/ol/*" -d /out/classes /src/saravus/openlineage/*.java &&
-    jar cf /out/jars/saravus-openlineage.jar -C /out/classes .' > "$OUT/javac.log" 2>&1 ||
-  die "compiling the Java provider (see $OUT/javac.log)"
+log "the token providers"
+"$ROOT/senders/check.sh" > "$OUT/senders.log" 2>&1 || die "building the token providers (see $OUT/senders.log)"
+command cp -f "$ROOT/senders/build/dist/saravus-openlineage.jar" "$OUT/jars/"
+command cp -f "$ROOT/senders/build/dist/saravus_openlineage.py" "$OUT/python/"
 dc up -d capture > "$OUT/up-capture.log" 2>&1 || die "starting the capture server (see $OUT/up-capture.log)"
 
 for engine in "${engines[@]}"; do

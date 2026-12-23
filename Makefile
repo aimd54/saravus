@@ -75,6 +75,10 @@ POSTGRES_IMAGE := postgres:18.6-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd
 test-postgres: ## Run the store's tests against Postgres in a container
 	POSTGRES_IMAGE='$(POSTGRES_IMAGE)' hack/test-postgres.sh
 
+.PHONY: senders-check
+senders-check: ## Build the token providers into senders/build/dist and test them, in containers
+	senders/check.sh
+
 .PHONY: characterize
 characterize: ## Record what each engine sends (Docker; a few minutes)
 	hack/characterize/run.sh
@@ -92,7 +96,7 @@ characterize-tokens: ## Check that each engine loads a token provider and reads 
 	hack/characterize/tokens/run.sh
 
 .PHONY: check
-check: fmt-check vet lint tidy-check notice-check test test-postgres web-check web lint-docs ## Every local gate; CI runs the same
+check: fmt-check vet lint tidy-check notice-check test test-postgres senders-check web-check web lint-docs ## Every local gate; CI runs the same
 
 PLAYWRIGHT_IMAGE := mcr.microsoft.com/playwright:v1.64.1-noble
 

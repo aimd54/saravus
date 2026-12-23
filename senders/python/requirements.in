@@ -1,0 +1,5 @@
+# The client that Airflow's OpenLineage provider brings. requirements.txt
+# is this file resolved, with hashes:
+#   uv pip compile --universal --python-version 3.13 --generate-hashes \
+#     --no-header --output-file requirements.txt requirements.in
+openlineage-python==1.55.0

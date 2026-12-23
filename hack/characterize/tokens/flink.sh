@@ -39,13 +39,13 @@ only_tokens flink flink-token-1 flink-token-2 flink-token-3
 dc rm -sf jobmanager taskmanager >/dev/null 2>&1 || die "stopping Flink"
 
 before="$(count flink)"
-export FLINK_PROVIDER_CLASS=saravus.openlineage.Absent
+export FLINK_PROVIDER_CLASS=io.github.aimd54.saravus.openlineage.Absent
 dc up -d jobmanager taskmanager > "$OUT/up-flink-absent.log" 2>&1 || die "starting Flink (see $OUT/up-flink-absent.log)"
 wait_for "Flink answers without the class" 180 flink list
 dc exec -T jobmanager ./bin/sql-client.sh -f /harness/flink/tokens.sql > "$OUT/flink-absent-sql.log" 2>&1 ||
   die "running the SQL client (see $OUT/flink-absent-sql.log)"
 dc exec -T jobmanager bash -c 'cat log/*sql-client*.log' > "$OUT/flink-absent-client.log" || die "reading the SQL client's log"
-grep -qF "No class matches saravus.openlineage.Absent" "$OUT/flink-absent-client.log" || die "the SQL client's log does not name the class"
+grep -qF "No class matches io.github.aimd54.saravus.openlineage.Absent" "$OUT/flink-absent-client.log" || die "the SQL client's log does not name the class"
 grep -qF "Could not execute SQL statement" "$OUT/flink-absent-sql.log" || die "the job was submitted without the class"
 flink list -a > "$OUT/flink-absent-jobs.log" 2>&1 || die "listing the jobs"
 grep -qF "No running jobs" "$OUT/flink-absent-jobs.log" || die "a job runs without the class"
