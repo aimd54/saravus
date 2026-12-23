@@ -11,6 +11,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -143,6 +144,49 @@ func TestLargeJourneySize(t *testing.T) {
 	}
 	if len(j.Hops) < 15 {
 		t.Fatalf("lg-dash-0's journey has only %d hops", len(j.Hops))
+	}
+}
+
+// The release takes four hops out and puts eight in, in the middle of the
+// journey; its rollback leaves the journey as it was.
+func TestReleaseChangesTheHops(t *testing.T) {
+	walk := func(step int) ([]string, []string) {
+		j, err := newDemo(t, Options{Step: step}).Journey(ctx, view.Everything(), "rl-dash", journey.Upstream, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var hops, edges []string
+		for _, h := range j.Hops {
+			if h.Beyond != nil {
+				t.Fatalf("step %d: %s has more beyond depth 10: %+v", step, h.ID, *h.Beyond)
+			}
+			hops = append(hops, h.ID)
+		}
+		for _, e := range j.Edges {
+			edges = append(edges, e.ID)
+		}
+		return hops, edges
+	}
+	without := func(a, b []string) []string {
+		out := slices.DeleteFunc(slices.Clone(a), func(id string) bool { return slices.Contains(b, id) })
+		slices.Sort(out)
+		return out
+	}
+	before, edgesBefore := walk(0)
+	during, _ := walk(1)
+	after, edgesAfter := walk(2)
+	if len(before) != 46 || len(during) != 50 {
+		t.Fatalf("%d hops before the release and %d during it, want 46 and 50", len(before), len(during))
+	}
+	if got, want := without(before, during), []string{"rl-legacy-codes", "rl-legacy-export", "rl-legacy-import", "rl-legacy-stock"}; !slices.Equal(got, want) {
+		t.Fatalf("the release removes %v, want %v", got, want)
+	}
+	if got, want := without(during, before), []string{"rl-build-calais", "rl-daily-calais", "rl-raw-calais", "rl-raw-returns",
+		"rl-stream-calais", "rl-stream-returns", "rl-topic-calais", "rl-topic-returns"}; !slices.Equal(got, want) {
+		t.Fatalf("the release adds %v, want %v", got, want)
+	}
+	if !slices.Equal(before, after) || !slices.Equal(edgesBefore, edgesAfter) {
+		t.Fatal("the rollback does not leave the journey as it was before the release")
 	}
 }
 

@@ -66,6 +66,22 @@
       }
     },
     {
+      "id": "rl-dash",
+      "role": "dashboard",
+      "kind": "dashboard",
+      "kindLabel": "DASHBOARD",
+      "name": "Stock and replenishment",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "viewed",
+        "since": "2026-10-16T02:38:00Z"
+      },
+      "atRisk": {
+        "cause": "rl-build-esbjerg"
+      }
+    },
+    {
       "id": "finance-margin-adjustments",
       "role": "dataset",
       "kind": "table",

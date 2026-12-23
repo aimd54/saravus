@@ -96,10 +96,13 @@ runs ended, not what they read and wrote.
 | `--refresh` | `15s` | how often open views are refreshed |
 | `--alive-every` | `10s` | how often a live stream says it is still there |
 
-The demo holds five scenarios: an incident that fails and recovers on the
-timeline, a large journey with long names, a degraded journey with
-missing evidence and a dated known failure, a journey that crosses a part
-of another team's and one no team owns, and a table with no lineage.
+The demo holds six scenarios: an incident that fails and recovers on the
+timeline, a large journey with long names, a journey of 46 to 50 hops
+whose hops change on the timeline, a degraded journey with missing
+evidence and a dated known failure, a journey that crosses a part of
+another team's and one no team owns, and a table with no lineage. In the
+one that changes, step 1 is a release that removes four hops and adds
+eight, and step 2 rolls it back.
 
 The licences of the packages bundled into the interface's scripts, and of
 the embedded fonts, are served at `/licenses.md`, a file written during the
