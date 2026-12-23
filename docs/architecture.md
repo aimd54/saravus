@@ -851,6 +851,7 @@ when the journey's hops or edges change or a card unfolds or folds, never
 for a state change, so a live update leaves every card in place.
 
 When the layout does change, one card stays where it is: the card just
+toggled, else the cause an at-risk tab last led to, until a card is
 toggled, else the first open card on screen, else the root. Its left
 middle point holds still and everything else moves around it, so an update
 that adds a hop leaves the first open card where it is. A card that an

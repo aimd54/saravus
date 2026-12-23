@@ -56,6 +56,17 @@ describe('useLayout', () => {
     expect(leftMiddle(result.current.frame.a!)).toEqual(before);
   });
 
+  it('keeps the selected card still when a live update adds a hop, before the first open one', async () => {
+    const at = (ids: string[], selected?: string) => ({ j: journey(ids), open: ['a'], selected });
+    const { result, rerender } = renderHook((p: { j: Journey; open: string[]; selected?: string }) =>
+      useLayout(p.j, p.open, undefined, true, engine, p.selected), { initialProps: at(['r', 'a', 'b']) });
+    await waitFor(() => expect(result.current.phase).toBe('idle'));
+    const before = leftMiddle(result.current.frame.b!);
+    rerender(at(['r', 'a', 'n', 'b'], 'b'));
+    await waitFor(() => expect(result.current.frame.n).toBeDefined());
+    expect(leftMiddle(result.current.frame.b!)).toEqual(before);
+  });
+
   it.each([
     ['the other open card', ['a', 'b'], 'b'],
     ['the root', ['a'], 'r'],

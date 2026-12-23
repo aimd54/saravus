@@ -227,3 +227,46 @@ describe('Canvas, when a live update meets a toggle', { timeout: 30_000 }, () =>
     expect({ x: after.x, y: after.y }).toEqual({ x: before.x, y: before.y });
   });
 });
+
+describe('Canvas, when a live update meets a selected cause', { timeout: 30_000 }, () => {
+  // A second table the failed job writes, above the first, with the
+  // dashboard reading only the first: the job moves against the dashboard.
+  const withNewOutput = (j: Journey): Journey => {
+    const extra: Hop = { ...j.hops.find((h) => h.id === 'gold-revenue')!, id: 'refunds', name: 'gold.refunds' };
+    const at = j.hops.findIndex((h) => h.id === 'gold-revenue');
+    return { ...j, hops: [...j.hops.slice(0, at), extra, ...j.hops.slice(at)],
+      edges: [...j.edges, { id: 'daily-revenue>refunds', from: 'daily-revenue', to: 'refunds', flow: 'idle' }] };
+  };
+  const cause = 'daily-revenue';
+  const root = 'daily-revenue-dashboard';
+  const selectCause = (container: HTMLElement) => {
+    fireEvent.click(container.querySelector(`[data-hop="${root}"] .sv-risk-tab`)!);
+    expect(container.querySelector(`.react-flow__node[data-id="${cause}"]`)).toHaveClass('selected');
+  };
+
+  it('keeps the cause still, not the root', async () => {
+    const { container, rerender } = draw();
+    await settled(cause, root);
+    selectCause(container);
+    const before = { cause: leftMiddle(container, cause), root: leftMiddle(container, root) };
+    rerender(canvas({ j: withNewOutput(journey) }));
+    await settled(cause, root, 'refunds');
+    expect(leftMiddle(container, cause)).toEqual(before.cause);
+    expect(leftMiddle(container, root)).not.toEqual(before.root);
+  });
+
+  it('keeps the open card still once another card has been toggled since', async () => {
+    const { container, rerender } = draw();
+    await settled(cause, root);
+    selectCause(container);
+    fireEvent.click(container.querySelector(`[data-hop="${root}"] .sv-name`)!);
+    rerender(canvas({ open: [root], toggled: root }));
+    await waitFor(() => expect(leftMiddle(container, root).height).toBe(UNFOLDED.height), SLOW);
+    await settled(cause, root);
+    const before = { cause: leftMiddle(container, cause), root: leftMiddle(container, root) };
+    rerender(canvas({ j: withNewOutput(journey), open: [root], toggled: root }));
+    await settled(cause, root, 'refunds');
+    expect(leftMiddle(container, root)).toEqual(before.root);
+    expect(leftMiddle(container, cause)).not.toEqual(before.cause);
+  });
+});

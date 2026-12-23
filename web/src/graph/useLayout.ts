@@ -16,7 +16,7 @@ export type Phase = 'pending' | 'tweening' | 'idle';
 /** Lays out the journey and tweens between layouts. The layout runs again
  *  only when the journey's hops or edges change or a card unfolds or folds,
  *  never for a state change, so live updates leave every card in place. */
-export function useLayout(journey: Journey | undefined, open: readonly string[], toggled: string | undefined, paused: boolean, engine: LayoutEngine) {
+export function useLayout(journey: Journey | undefined, open: readonly string[], toggled: string | undefined, paused: boolean, engine: LayoutEngine, selected?: string) {
   const [frame, setFrame] = useState<Frame>({});
   const [phase, setPhase] = useState<Phase>('pending');
   const [failure, setFailure] = useState<string>();
@@ -40,7 +40,7 @@ export function useLayout(journey: Journey | undefined, open: readonly string[],
       setFailure(undefined);
       const prev = shown.current;
       shownOpen.current = openKey;
-      const a = chooseAnchor(toggledNow, open, journey.root, prev, placed);
+      const a = chooseAnchor(toggledNow, selected, open, journey.root, prev, placed);
       const target = a ? anchor(prev, placed, a) : placed;
       const opening = toggledNow !== undefined && isOpen.has(toggledNow);
       const ms = paused || Object.keys(prev).length === 0 ? 0 : opening ? UNFOLD_MS : FOLD_MS;
@@ -72,7 +72,8 @@ export function useLayout(journey: Journey | undefined, open: readonly string[],
       cancelAnimationFrame(raf);
     };
     // The layout follows the journey's structure and the open cards only;
-    // journey, toggled, paused and engine are read as they are at that time.
+    // journey, toggled, paused, engine and selected are read as they are at
+    // that time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [structure, openKey]);
 

@@ -56,8 +56,9 @@ export function interpolate(from: Frame, to: Frame, p: number): Frame {
 }
 
 /** Which card stays put when the layout changes: the one just toggled, else
- *  the first open card on screen (an update never moves the card being
- *  read), else the root. A card the new layout no longer has holds nothing. */
-export function chooseAnchor(toggled: string | undefined, open: readonly string[], root: string, prev: Frame, next: Frame): string | undefined {
-  return [toggled, ...open, root].find((id) => id !== undefined && prev[id] && next[id]);
+ *  the selected one, else the first open card on screen (an update never
+ *  moves the card being read), else the root. A card the new layout no
+ *  longer has holds nothing. */
+export function chooseAnchor(toggled: string | undefined, selected: string | undefined, open: readonly string[], root: string, prev: Frame, next: Frame): string | undefined {
+  return [toggled, selected, ...open, root].find((id) => id !== undefined && prev[id] && next[id]);
 }

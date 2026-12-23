@@ -75,14 +75,21 @@ describe('chooseAnchor', () => {
     ['the root when nothing is open', undefined, [], 'r'],
     ['the first open card on screen', 'zz', ['zz', 'b'], 'b'],
   ] as const)('%s', (_, toggled, open, want) => {
-    expect(chooseAnchor(toggled, open, 'r', prev, prev)).toBe(want);
+    expect(chooseAnchor(toggled, undefined, open, 'r', prev, prev)).toBe(want);
   });
-  it('nothing on the first layout', () => expect(chooseAnchor(undefined, [], 'r', {}, prev)).toBeUndefined());
+  it('nothing on the first layout', () => expect(chooseAnchor(undefined, undefined, [], 'r', {}, prev)).toBeUndefined());
   it.each([
     ['the next open card when the first has gone', undefined, ['a', 'b'], 'b'],
     ['the first open card left when the one toggled has gone', 'a', ['a', 'b'], 'b'],
     ['the root when the only open card has gone', undefined, ['a'], 'r'],
   ] as const)('%s', (_, toggled, open, want) => {
-    expect(chooseAnchor(toggled, open, 'r', prev, { b: prev.b!, r: prev.r! })).toBe(want);
+    expect(chooseAnchor(toggled, undefined, open, 'r', prev, { b: prev.b!, r: prev.r! })).toBe(want);
+  });
+  it.each([
+    ['the card just toggled before the selected one', 'a', 'b', ['a'], prev, 'a'],
+    ['the selected card before the first open one', undefined, 'b', ['a'], prev, 'b'],
+    ['the first open card when the selected one has gone', undefined, 'b', ['a'], { a: prev.a!, r: prev.r! }, 'a'],
+  ] as const)('%s', (_, toggled, selected, open, next, want) => {
+    expect(chooseAnchor(toggled, selected, open, 'r', prev, next)).toBe(want);
   });
 });

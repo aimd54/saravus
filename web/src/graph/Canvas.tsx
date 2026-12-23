@@ -47,9 +47,12 @@ export function Canvas(p: CanvasProps) {
   const { paused } = useMotion();
   // The URL can name anything; only a hop with a face to show can unfold.
   const opened = useMemo(() => p.open.filter((id) => journey.hops.find((h) => h.id === id)?.role !== 'collapsed'), [p.open, journey.hops]);
-  const { frame, phase, failure } = useLayout(journey, opened, p.toggled, paused, p.engine);
-  const ripples = useArrivals(journey);
   const [selected, setSelected] = useState<string>();
+  // The selected card while it is the last one acted on: a live update keeps
+  // it still until another card is toggled.
+  const [held, setHeld] = useState<string>();
+  const { frame, phase, failure } = useLayout(journey, opened, p.toggled, paused, p.engine, held);
+  const ripples = useArrivals(journey);
   const flow = useReactFlow();
   // Read in the initializer, which strict mode runs twice, and dropped in an
   // effect: a view comes back once, on the return it was kept for.
@@ -71,6 +74,7 @@ export function Canvas(p: CanvasProps) {
     }
     const b = frame[id];
     setSelected(id);
+    setHeld(id);
     if (b) void flow.setCenter(b.x + b.width / 2, b.y + b.height / 2, { zoom: flow.getZoom(), duration: paused ? 0 : 300 });
     // setCenter moves the view; the browser's own scroll to the focus would
     // only fight it for a moment.
@@ -108,6 +112,7 @@ export function Canvas(p: CanvasProps) {
     const hop = journey.hops.find((h) => h.id === id);
     if (!hop || hop.role === 'collapsed') return;
     opening(open.has(hop.id) ? undefined : hop.id);
+    setHeld(undefined);
     p.onToggle(hop.id);
   };
   const toggleFrom = (target: EventTarget) => {
