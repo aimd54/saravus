@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	_ "time/tzdata" // health.timeZone, where the system has no zone data
 
 	"github.com/aimd54/saravus/internal/cli"
 )

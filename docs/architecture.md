@@ -737,8 +737,9 @@ median delay; without one it is the last end plus the median interval.
 Past it by more than three median absolute deviations, and at least 10
 minutes, is late. Intervals of whole days are counted in
 `health.timeZone`, so a nightly job keeps its hour when the clocks
-change. One missed night does not break a cadence; a weekday schedule's
-weekends do, and the job is then `unknown`.
+change; the binary embeds the time zone data, so any zone works in an
+image that has none. One missed night does not break a cadence; a
+weekday schedule's weekends do, and the job is then `unknown`.
 
 A table the catalog knows is judged by its last write: the write's time
 and rows replace those of the runs, and its writer is the job whose run
