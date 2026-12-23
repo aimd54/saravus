@@ -276,3 +276,36 @@ func TestAStreamFollowsItsViewersTeams(t *testing.T) {
 		t.Fatalf("asked as %+v", v)
 	}
 }
+
+// A page left open tells a logout, after which it must show nothing, from a
+// session that ran out.
+func TestA401SaysWhenTheBrowserLoggedOut(t *testing.T) {
+	g := serveLogin(t, liveFake(oneHop()), 0)
+	want := func(when, body string) {
+		t.Helper()
+		if res, got := g.get(t, "/api/v1/journeys/dash"); res.StatusCode != http.StatusUnauthorized || strings.TrimSpace(got) != body {
+			t.Errorf("%s: %d %s, want 401 %s", when, res.StatusCode, got, body)
+		}
+	}
+	g.get(t, "/")
+	g.Set(func(b *oidctest.Behaviour) { b.Ended = true })
+	g.advance(5 * time.Minute)
+	want("a session that ran out", `{"error":"log in first"}`)
+
+	g.Set(func(b *oidctest.Behaviour) { b.Ended = false })
+	g.get(t, "/")
+	r, err := http.NewRequest(http.MethodPost, g.url+"/auth/logout", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Origin", g.url)
+	res, err := g.browser.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("logging out: %d", res.StatusCode)
+	}
+	want("after a logout", `{"error":"log in first","loggedOut":true}`)
+}

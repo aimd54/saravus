@@ -80,7 +80,9 @@ func (m *Manager) loginCookie(state string) string {
 // have open would otherwise log them in again at once.
 func (m *Manager) outCookie() string { return m.cookie() + "-out" }
 
-func (m *Manager) loggedOut(r *http.Request) bool {
+// LoggedOut reports whether r's browser logged out and has not asked to log
+// in since.
+func (m *Manager) LoggedOut(r *http.Request) bool {
 	_, err := r.Cookie(m.outCookie())
 	return err == nil
 }
@@ -108,7 +110,7 @@ func (m *Manager) trim(w http.ResponseWriter, r *http.Request, size int) {
 // begin sends the browser to the provider. What the callback needs travels
 // in a sealed cookie; nothing is kept here for someone not logged in.
 func (m *Manager) begin(w http.ResponseWriter, r *http.Request) {
-	back, out := safeReturn(r.URL.Query().Get("return")), m.loggedOut(r)
+	back, out := safeReturn(r.URL.Query().Get("return")), m.LoggedOut(r)
 	if out && !r.URL.Query().Has(asked) {
 		page(w, http.StatusOK, "You are logged out", "Your session here has ended.", "Log in again", back)
 		return
@@ -170,7 +172,7 @@ func (m *Manager) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m.set(w, name, "", -1)
-	if m.loggedOut(r) {
+	if m.LoggedOut(r) {
 		page(w, http.StatusOK, "You are logged out", "Your session here has ended.", "Log in again", "/")
 		return
 	}

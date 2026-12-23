@@ -131,6 +131,10 @@ func (s *server) known(h func(http.ResponseWriter, *http.Request, view.Viewer)) 
 		v, err := s.viewer(r.Context())
 		if err != nil {
 			status, msg := refusal(err)
+			if status == http.StatusUnauthorized && s.login.LoggedOut(r) {
+				writeJSON(w, status, map[string]any{"error": msg, "loggedOut": true})
+				return
+			}
 			writeError(w, status, msg)
 			return
 		}
