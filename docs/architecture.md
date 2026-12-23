@@ -1087,8 +1087,30 @@ one machine:
 | First after loading the page, in a new worker | 128, 131, 137 |
 | After unfolding one card, in the same worker | 28, 28, 29 |
 
+The same times for the stock journey at its release step, 50 hops and 52
+edges, against a target of under 200 milliseconds in the worker. Measured
+on 2026-12-24 on Linux x86_64 with the build command above, Go 1.27.4 and
+Node 26.12.1, in headless Chromium 156 in the end-to-end suite's image, 40
+samples a row:
+
+| Layout | Median, milliseconds | Worst, milliseconds |
+|---|---:|---:|
+| 50 hops, first after loading the page, in a new worker | 179 | 204 |
+| Of which starting the worker | 69 | 78 |
+| Of which the layout, once the worker has started | 111 | 132 |
+| 50 hops, after unfolding one card, in the same worker | 38 | 71 |
+| 50 hops, after folding it | 38 | 78 |
+| 26 hops, first after loading the page, in a new worker | 178 | 246 |
+
+Every layout is within the target; with the worker's start added, the first
+one after loading the page can pass it. Each row's median and worst are its
+own, so the parts do not add up to the whole. The machine was shared with
+other work, lightly loaded for this run. In four runs under a heavier load
+the first layout for 50 hops, the worker's start included, had medians of
+394 to 458 milliseconds.
+
 These times come from a single machine, so they give a sense of scale rather
-than a limit. The largest journey timed so far has 26 hops.
+than a limit.
 
 Drawing a journey reads the runs of every recorded job in one query, so
 its time grows with the jobs in the store rather than the hops on the
