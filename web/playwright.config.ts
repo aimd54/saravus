@@ -3,8 +3,9 @@
 
 import { defineConfig, devices } from '@playwright/test';
 
-// Two demos: one held at the failed step (screenshots, keyboard, history),
-// one moving every two seconds (live updates). Both run the built binary.
+// Three demos: one held at the failed step (screenshots, keyboard, history),
+// one held at the step before it (an update a test releases), one moving
+// every two seconds (live updates). All run the built binary.
 const demo = (port: number, flags: string) => ({
   command: `../bin/saravus demo --addr 127.0.0.1:${port} ${flags}`,
   url: `http://127.0.0.1:${port}/healthz`,
@@ -36,6 +37,7 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } }],
   webServer: [
     demo(8099, '--step 1 --advance=false --refresh 1h'),
+    demo(8095, '--step 0 --advance=false --refresh 1h'),
     demo(8098, '--step 0 --refresh 1s --advance-every 2'),
   ],
 });

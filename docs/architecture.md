@@ -971,19 +971,20 @@ the last journey viewed in the tab.
   against the Go side's golden files, the tokens' values, the silhouettes'
   geometry, the cards and their cues, the layout and anchoring, the live
   hook's fallbacks and backoff, and the shell.
-- **End to end.** Playwright runs the built binary as a real demo: one
-  held at the failed step and one moving on the timeline. It covers
-  unfolding and folding by mouse and keyboard, the chips and the at-risk
-  tab, the keyboard's reach and its focus mark, selecting text in a card,
-  the return from full history, the degraded states, a stopped and a refused
-  server, a layout worker that does not load, the large journey, ripples and
+- **End to end.** Playwright runs the built binary as a real demo: one held
+  at the failed step, one at the step before it and one moving on the
+  timeline. It covers unfolding and folding by mouse and keyboard, the chips
+  and the at-risk tab, the keyboard's reach and its focus mark, selecting
+  text in a card, the return from full history, the degraded states, a
+  stopped and a refused server, a layout worker that does not load, the
+  large journey, an update that adds and removes hops around unfolded,
+  selected and focused cards, an edge behind an unfolded card, ripples and
   the live dot, the motion button with data still updating, a stream that
   falls silent and recovers, a store that cannot be reached, an ended
   session with the way back to its journey, and a logout that clears the
-  other tabs. Screenshots
-  of the incident, folded and unfolded in both
-  themes with reduced motion, must match the approved images exactly,
-  with only the live indicator masked.
+  other tabs. Screenshots of the incident, folded and unfolded in both
+  themes with reduced motion, must match the approved images exactly, with
+  only the live indicator masked.
 
 Screenshots depend on the browser and its fonts, so they run in a pinned
 image, `mcr.microsoft.com/playwright:v1.64.1-noble`, with Chromium set to
