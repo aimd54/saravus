@@ -214,13 +214,9 @@ func (r *Reader) Table(ctx context.Context, as view.Credential, d lineage.Ref) h
 		return health.Snapshots{Asked: true, Err: t.err}
 	}
 	tb := t.table
-	s := health.Snapshots{Asked: true, Found: tb.Found, Log: make([]time.Time, len(tb.Writes)), Rewrites: len(tb.Log) - len(tb.Writes)}
-	for i, at := range tb.Writes {
-		s.Log[i] = at.UTC()
-	}
+	s := health.Snapshots{Asked: true, Found: tb.Found, Log: tb.Writes, Rewrites: len(tb.Log) - len(tb.Writes)}
 	if w := tb.LastWrite; w != nil {
-		at := w.At.UTC()
-		s.Last, s.Added, s.EngineID, s.Engine = &at, w.AddedRecords, w.FlinkJobID, w.Engine
+		s.Last, s.Added, s.EngineID, s.Engine = &w.At, w.AddedRecords, w.FlinkJobID, w.Engine
 	}
 	return s
 }

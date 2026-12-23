@@ -71,7 +71,7 @@ func New(base, warehouse string, opts Options) (*Client, error) {
 	return &Client{base: strings.TrimSuffix(base, "/"), warehouse: warehouse, opts: opts, http: &http.Client{}}, nil
 }
 
-// Table is what the catalog holds for one table.
+// Table is what the catalog holds for one table, its times in UTC.
 type Table struct {
 	Found   bool
 	Current *Snapshot
@@ -166,7 +166,7 @@ func (c *Client) TableAs(ctx context.Context, tok token.Source, namespace []stri
 	byID := make(map[int64]Snapshot, len(m.Snapshots))
 	for _, s := range m.Snapshots {
 		byID[s.ID] = Snapshot{
-			At:           time.UnixMilli(s.TimestampMs),
+			At:           time.UnixMilli(s.TimestampMs).UTC(),
 			Operation:    s.Summary.Operation,
 			Engine:       s.Summary.Engine,
 			FlinkJobID:   s.Summary.FlinkJobID,
@@ -176,7 +176,7 @@ func (c *Client) TableAs(ctx context.Context, tok token.Source, namespace []stri
 	}
 	t := Table{Found: true, Log: make([]time.Time, 0, len(m.SnapshotLog)), Writes: make([]time.Time, 0, len(m.SnapshotLog))}
 	for _, e := range m.SnapshotLog {
-		at := time.UnixMilli(e.TimestampMs)
+		at := time.UnixMilli(e.TimestampMs).UTC()
 		t.Log = append(t.Log, at)
 		s, known := byID[e.ID]
 		if known && rewrite(s.Operation) {

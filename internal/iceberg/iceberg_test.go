@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -19,6 +20,12 @@ import (
 	"github.com/aimd54/saravus/internal/iceberg"
 	"github.com/aimd54/saravus/internal/iceberg/icebergtest"
 )
+
+// TestMain runs the tests as on a machine whose time zone is not UTC.
+func TestMain(m *testing.M) {
+	time.Local = time.FixedZone("UTC+05:45", 5*3600+45*60)
+	os.Exit(m.Run())
+}
 
 // catalog serves the recorded configuration at /v1/config and table at
 // every other path, and keeps each request's URI and token.
@@ -107,6 +114,37 @@ func TestEveryWriteInTheLogIsKeptInOrder(t *testing.T) {
 	if len(got.Log) != 25 || !got.Log[0].Equal(time.UnixMilli(1797522991691)) ||
 		!got.Log[24].Equal(time.UnixMilli(1797523111296)) {
 		t.Fatalf("Log has %d times, from %v to %v", len(got.Log), first(got.Log), last(got.Log))
+	}
+}
+
+func TestEveryTimeIsInUTC(t *testing.T) {
+	c, cat := serve(t, "catalog/table-refs", iceberg.Options{})
+	recorded, err := c.Table(context.Background(), []string{"ingest"}, "orders")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat.table = body(http.StatusOK, `{"metadata":{"current-snapshot-id":7,"snapshots":[
+		{"snapshot-id":7,"timestamp-ms":1000,"summary":{"operation":"append"}}]}}`)
+	noLog, err := c.Table(context.Background(), []string{"ingest"}, "orders")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, got := range map[string]iceberg.Table{"recorded": recorded, "without a log": noLog} {
+		if got.Current == nil || got.LastWrite == nil {
+			t.Fatalf("%s: Table() = %+v; want a current snapshot and a last write", name, got)
+		}
+		times := map[string][]time.Time{"Current": {got.Current.At}, "LastWrite": {got.LastWrite.At}, "Log": got.Log, "Writes": got.Writes}
+		for field, ts := range times {
+			for _, at := range ts {
+				if at.Location() != time.UTC {
+					t.Errorf("%s: %s holds %v; want it in UTC", name, field, at)
+					break
+				}
+			}
+		}
+	}
+	if len(recorded.Log) != 25 || len(recorded.Writes) != 25 {
+		t.Fatalf("%d log entries and %d writes; want 25 of each", len(recorded.Log), len(recorded.Writes))
 	}
 }
 
