@@ -479,6 +479,22 @@ describe('useJourney, when the session ends', () => {
     expect(FakeSource.last!.closed).toBe(true);
   });
 
+  it('asks nothing more once expired', async () => {
+    const t = ending(ranOut);
+    const f = vi.spyOn(t, 'fetch');
+    const { result } = await open(t);
+    vi.useFakeTimers();
+    try {
+      act(() => FakeSource.last!.emit('failed', '{"error":"log in first","status":401}'));
+      await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+      expect(result.current.status).toBe('expired');
+      expect(f).toHaveBeenCalledTimes(2);
+      expect(FakeSource.all).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reads expired when the server is back without the session', async () => {
     const { go, result } = await open(ending(ranOut));
     const es = FakeSource.last!;

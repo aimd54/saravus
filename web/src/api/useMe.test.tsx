@@ -29,3 +29,14 @@ it('leaves it as it is without a login', async () => {
   shown(true);
   expect(reload).not.toHaveBeenCalled();
 });
+
+it('leaves when another tab of this browser logs out, whatever the page shows', async () => {
+  const go = vi.spyOn(browser, 'go').mockImplementation(() => {});
+  const { unmount } = renderHook(() => useMe((async () => new Response('', { status: 503 })) as typeof fetch));
+  const other = new BroadcastChannel('saravus.logout');
+  other.postMessage(null);
+  await vi.waitFor(() => expect(go).toHaveBeenCalledWith('/auth/login?return=%2F'));
+  unmount();
+  other.close();
+  go.mockRestore();
+});

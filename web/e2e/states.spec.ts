@@ -208,6 +208,32 @@ test('an ended session keeps the journey, and logging in comes back to it', asyn
   await expect(page).toHaveURL(/\/journey\/daily-revenue-dashboard\?direction=upstream&depth=5&open=daily-revenue%2Cgold-revenue$/);
 });
 
+test('a logout in one tab clears the others, an ended session included', async ({ page, context }) => {
+  let plain = 0;
+  await context.route('**/api/v1/me', (r) => r.fulfill({ contentType: 'application/json', body: '{"name":"alice","teams":["team-sales"],"admin":false}' }));
+  await context.route('**/auth/logout', (r) => r.fulfill({ contentType: 'application/json', body: '{"next":"/auth/logged-out"}' }));
+  await context.route(/\/auth\/(login\?|logged-out)/, (r) => r.fulfill({ contentType: 'text/html', body: 'You are logged out' }));
+  await page.route(/\/api\/v1\/journeys\/[^?]+\?/, (r) => {
+    if (r.request().url().includes('/live?')) return r.fulfill({ contentType: 'text/event-stream', body: 'event: failed\ndata: {"error":"log in first","status":401}\n\n' });
+    return plain++ === 0 ? r.continue() : r.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"log in first"}' });
+  });
+  await page.goto('/journey/daily-revenue-dashboard?depth=5');
+  await expect(page.getByText(/Your session has ended/)).toBeVisible();
+  await expect(page.locator('[data-hop]')).toHaveCount(9);
+  const list = await context.newPage();
+  await list.goto('/');
+  await expect(list.getByRole('listitem').first()).toBeVisible();
+  const third = await context.newPage();
+  await third.goto('/');
+  await third.getByRole('button', { name: /^Log out/ }).click();
+  await expect(third).toHaveURL(/\/auth\/logged-out$/);
+  for (const p of [page, list]) {
+    await expect(p.getByText('You are logged out')).toBeVisible();
+    await expect(p).toHaveURL(/\/auth\/login\?return=/);
+    await expect(p.locator('[data-hop], li')).toHaveCount(0);
+  }
+});
+
 // Journeys the Go tests record from the health rules, so the words drawn
 // here are the ones the rules write.
 for (const file of ['replay/testdata/journey-recorded.json', 'storesrc/testdata/journey-dashboard.json', 'storesrc/testdata/journey-live.json']) {

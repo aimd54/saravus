@@ -3,7 +3,7 @@
 
 import { afterEach, expect, it, vi } from 'vitest';
 import { fetchJSON } from './fetchJSON';
-import { browser, logOut } from './session';
+import { browser, logOut, onLogOut } from './session';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -61,4 +61,16 @@ it('goes to log in after a logout that failed, when a request asked for it meanw
     return new Response('', { status: 502 });
   }) as typeof fetch);
   expect(go.mock.calls).toEqual([['/auth/login?return=%2F']]);
+});
+
+it('tells the other tabs of a logout that succeeded, and of no other', async () => {
+  vi.spyOn(browser, 'go').mockImplementation(() => {});
+  const told = vi.fn();
+  const stop = onLogOut(told);
+  await logOut((async () => new Response('', { status: 403 })) as typeof fetch);
+  await new Promise((r) => setTimeout(r, 20));
+  expect(told).not.toHaveBeenCalled();
+  await logOut((async () => new Response('{"next":"/auth/logged-out"}')) as typeof fetch);
+  await vi.waitFor(() => expect(told).toHaveBeenCalledOnce());
+  stop();
 });

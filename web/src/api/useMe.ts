@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import { decodeMe } from './decode';
 import { fetchJSON } from './fetchJSON';
-import { browser } from './session';
+import { browser, logIn, onLogOut } from './session';
 import type { Me } from './types';
 
 /** Who is logged in; undefined on a server without a login, and until it
@@ -14,6 +14,8 @@ export function useMe(fetcher: typeof fetch = fetch): Me | undefined {
   useEffect(() => {
     void fetchJSON('/api/v1/me', decodeMe, fetcher).then((r) => { if (r.status === 'ok') setMe(r.value); });
   }, [fetcher]);
+  // A logout in another tab clears this one, whatever it shows.
+  useEffect(() => onLogOut(logIn), []);
   // A page the browser kept for its Back button may be another person's.
   useEffect(() => {
     if (!me) return;

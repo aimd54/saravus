@@ -252,9 +252,10 @@ that fails shows a page with the reason and a link, and never redirects.
 Without a session a page redirects to `/auth/login` and every route under
 `/api/` answers 401. A page with a journey on screen keeps it and offers
 to log in again; any other goes to log in at once. Both come back to the
-same URL, which names the unfolded cards. In a browser that logged out,
-the 401 carries `"loggedOut": true` and every page leaves, to be told
-that it is logged out. `/healthz`, `/readyz` and the interface's files
+same URL, which names the unfolded cards. A tab that logs out tells the
+browser's other tabs over a `BroadcastChannel`, and each leaves, to be told
+that it is logged out. A 401 in such a browser carries `"loggedOut": true`,
+on which a page leaves too, its journey included. `/healthz`, `/readyz` and the interface's files
 stay open; they hold nothing recorded.
 
 The session's cookie, `__Host-saravus`, holds 32 random bytes and is
@@ -732,8 +733,9 @@ the last journey viewed in the tab.
   the return from full history, the degraded states, a stopped and a refused
   server, a layout worker that does not load, the large journey, ripples and
   the live dot, the motion button with data still updating, a stream that
-  falls silent and recovers, a store that cannot be reached, and an ended
-  session with the way back to its journey. Screenshots
+  falls silent and recovers, a store that cannot be reached, an ended
+  session with the way back to its journey, and a logout that clears the
+  other tabs. Screenshots
   of the incident, folded and unfolded in both
   themes with reduced motion, must match the approved images exactly,
   with only the live indicator masked.
