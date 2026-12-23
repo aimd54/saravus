@@ -161,3 +161,23 @@ it('says when it is the identity provider that cannot be reached', async () => {
   view(t);
   expect(await screen.findByText('The identity provider cannot be reached; trying again.')).toBeInTheDocument();
 });
+
+it('offers to log in again when the session ends, to come back to the cards as they are', async () => {
+  at('direction=upstream&depth=5&open=daily-revenue');
+  let n = 0;
+  const { container } = view({
+    fetch: (async () => (n++ === 0 ? new Response(body) : new Response('{"error":"log in first"}', { status: 401 }))) as typeof fetch,
+    EventSource: FakeSource as unknown as typeof EventSource,
+  });
+  await waitFor(() => expect(container.querySelectorAll('[data-hop]')).toHaveLength(9), SLOW);
+  act(() => FakeSource.last.emit('failed', '{"error":"log in first","status":401}'));
+  const link = await screen.findByRole('link', { name: 'Log in again' });
+  expect(link.closest('.sv-banner')).toHaveTextContent(/^Your session has ended\. Showing the journey as observed at .+\. Log in again$/);
+  expect(screen.queryByText(/Connection lost/)).toBeNull();
+  expect(container.querySelectorAll('[data-hop]')).toHaveLength(9);
+  const back = () => new URL(link.getAttribute('href')!, location.origin).searchParams.get('return');
+  expect(back()).toBe('/journey/daily-revenue-dashboard?direction=upstream&depth=5&open=daily-revenue');
+  // Folded after the end: the way back follows the page.
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(back()).toBe('/journey/daily-revenue-dashboard?direction=upstream&depth=5');
+});

@@ -56,7 +56,7 @@ body {
   color: var(--sv-muted); background: transparent; border: 1px solid var(--sv-border); border-radius: 6px; padding: 2px 8px; cursor: pointer; }
 .sv-live { display: inline-flex; align-items: center; gap: 6px; }
 .sv-pulse { position: relative; width: 7px; height: 7px; border-radius: 50%; background: var(--sv-accent); display: inline-block; }
-.sv-live-reconnecting .sv-pulse, .sv-live-unavailable .sv-pulse, .sv-live-failed .sv-pulse { background: var(--sv-unknown); }
+.sv-live-reconnecting .sv-pulse, .sv-live-unavailable .sv-pulse, .sv-live-failed .sv-pulse, .sv-live-expired .sv-pulse { background: var(--sv-unknown); }
 .sv-beat { position: absolute; inset: -1px; border-radius: 50%; border: 1.5px solid var(--sv-accent); opacity: 0;
   animation: sv-beat 500ms var(--sv-ease-out); }
 @keyframes sv-beat { from { opacity: 0.7; transform: scale(1); } to { opacity: 0; transform: scale(2.8); } }
@@ -66,6 +66,8 @@ body {
 .sv-banners { position: absolute; top: 0; left: 0; right: 0; z-index: 5; pointer-events: none; }
 .sv-banner { margin: 0; padding: 6px 12px; font-size: 12px; background: var(--sv-unknown-tint); color: var(--sv-text);
   border-bottom: 1px solid var(--sv-border); }
+/* The banners let the pointer through to the canvas, except on a link. */
+.sv-banner a { color: inherit; pointer-events: auto; }
 .sv-app { display: flex; height: 100%; }
 .sv-rail { width: 52px; flex: none; background: var(--sv-rail); border-right: 1px solid var(--sv-border); display: flex;
   flex-direction: column; align-items: center; gap: 14px; padding: 12px 0; }

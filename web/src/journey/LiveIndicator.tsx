@@ -7,8 +7,8 @@ import { ago, clock } from '../time';
 
 /** The live dot beats once per refresh. Its words say how fresh the view
  *  is: by the browser's clock while live, by the observation time while
- *  reconnecting or while the store or the identity
- *  provider cannot be reached. */
+ *  reconnecting, while the store or the identity provider cannot be
+ *  reached, or once the session has ended. */
 export function LiveIndicator({ live }: { live: Live }) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -19,7 +19,8 @@ export function LiveIndicator({ live }: { live: Live }) {
     live.status === 'live' && live.receivedAt ? `live · ${ago(live.receivedAt, now)}`
       : live.status === 'reconnecting' && live.journey ? `reconnecting · observed ${clock(live.journey.observedAt)}`
         : live.status === 'unavailable' && live.journey ? `unavailable · observed ${clock(live.journey.observedAt)}`
-          : live.status;
+          : live.status === 'expired' && live.journey ? `session ended · observed ${clock(live.journey.observedAt)}`
+            : live.status;
   return (
     <span className={`sv-live sv-live-${live.status}`} role="status" aria-live="polite">
       <i className="sv-pulse"><i key={live.refreshes} className="sv-beat" /></i>

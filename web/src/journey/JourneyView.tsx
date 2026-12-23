@@ -3,6 +3,7 @@
 
 import { ReactFlowProvider } from '@xyflow/react';
 import { useEffect, useState } from 'react';
+import { loginHref } from '../api/session';
 import { useJourney, type Transport } from '../api/useJourney';
 import { Canvas } from '../graph/Canvas';
 import type { LayoutEngine } from '../graph/layout';
@@ -61,6 +62,9 @@ export function JourneyView({ id, search, engine, transport }: { id: string; sea
               )}
               {live.status === 'unavailable' && (
                 <p className="sv-banner" role="status">{sentence(live.message)}. Showing the journey as observed at {clock(j.observedAt)}; trying again.</p>
+              )}
+              {live.status === 'expired' && (
+                <p className="sv-banner" role="status">Your session has ended. Showing the journey as observed at {clock(j.observedAt)}. <a href={loginHref()}>Log in again</a></p>
               )}
               {j.hops.length === 1 && j.edges.length === 0 && (
                 <p className="sv-banner" role="status">No lineage has been reported for this hop yet.</p>

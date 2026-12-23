@@ -176,6 +176,38 @@ test('a store that cannot be reached keeps the journey and says so', async ({ pa
   await expect(banner).toBeHidden();
 });
 
+test('an ended session keeps the journey, and logging in comes back to it', async ({ page }) => {
+  // One journey is answered, then the session is over until the login page
+  // has been visited.
+  let plain = 0;
+  let loggedIn = false;
+  await page.route(/\/api\/v1\/journeys\/[^?]+\?/, async (r) => {
+    const live = r.request().url().includes('/live?');
+    if (loggedIn || (!live && plain++ === 0)) return r.continue();
+    if (live) return r.fulfill({ contentType: 'text/event-stream', body: 'event: failed\ndata: {"error":"log in first","status":401}\n\n' });
+    return r.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"log in first"}' });
+  });
+  await page.route(/\/auth\/login\?/, (r) => {
+    loggedIn = true;
+    const back = new URL(r.request().url()).searchParams.get('return')!;
+    return r.fulfill({ contentType: 'text/html', body: `<meta http-equiv="refresh" content="0;url=${back.replaceAll('&', '&amp;')}">` });
+  });
+  await page.goto('/journey/daily-revenue-dashboard?direction=upstream&depth=5&open=daily-revenue');
+  const banner = page.getByText(/Your session has ended\. Showing the journey as observed at 02:40:00\./);
+  await expect(banner).toBeVisible();
+  await expect(page.locator('.sv-live')).toContainText('session ended · observed 02:40:00');
+  await expect(page.getByText(/Connection lost/)).toHaveCount(0);
+  await expect(page.locator('[data-hop]')).toHaveCount(9);
+  // Unfolded after the end, so only the page's own URL knows of it.
+  await page.locator('[data-hop="gold-revenue"] .sv-name').first().click();
+  await expect(page).toHaveURL(/open=daily-revenue%2Cgold-revenue/);
+  await page.getByRole('link', { name: 'Log in again' }).click();
+  await expect(page.locator('.sv-live')).toContainText('live', { timeout: 15_000 });
+  await expect(banner).toBeHidden();
+  await expect(page.locator('[data-unfolded="true"]')).toHaveCount(2);
+  await expect(page).toHaveURL(/\/journey\/daily-revenue-dashboard\?direction=upstream&depth=5&open=daily-revenue%2Cgold-revenue$/);
+});
+
 // Journeys the Go tests record from the health rules, so the words drawn
 // here are the ones the rules write.
 for (const file of ['replay/testdata/journey-recorded.json', 'storesrc/testdata/journey-dashboard.json', 'storesrc/testdata/journey-live.json']) {

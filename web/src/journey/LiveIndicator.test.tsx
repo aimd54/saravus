@@ -37,3 +37,9 @@ it('says reconnecting, with the observation time, and nothing of live', () => {
   expect(el?.textContent).not.toMatch(/live/);
   expect(container.querySelector('.sv-live-reconnecting')).not.toBeNull();
 });
+
+it('says that the session ended, with the observation time', () => {
+  const j = decodeJourney(JSON.parse(readFileSync(join(__dirname, '../../../internal/demo/testdata/journey.json'), 'utf8')));
+  const { container } = render(<LiveIndicator live={{ status: 'expired', refreshes: 0, journey: j }} />);
+  expect(container.querySelector('.sv-live-expired')).toHaveTextContent(`session ended · observed ${clock(j.observedAt)}`);
+});
