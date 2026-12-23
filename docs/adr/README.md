@@ -10,12 +10,12 @@ changes only through a new record superseding it.
 | [0002](0002-interface-stack.md) | The interface stack | accepted |
 | [0003](0003-journey-api.md) | The journey API, JSON with Server-Sent Events | accepted, extended by 0008 |
 | [0004](0004-openlineage-intake.md) | OpenLineage intake | accepted |
-| [0005](0005-the-store.md) | The store, in Postgres and in memory | accepted, superseded in part by 0010 |
+| [0005](0005-the-store.md) | The store, in Postgres and in memory | accepted, superseded in part by 0010, extended by 0018 |
 | [0006](0006-senders-and-ownership.md) | Senders' tokens and ownership | accepted |
 | [0007](0007-configuration.md) | Configuration in one file, the database URL apart | accepted |
 | [0008](0008-a-quiet-stream-and-an-absent-store.md) | A quiet stream, and a store that cannot be reached | accepted |
 | [0009](0009-recorded-fixtures.md) | Recorded events from a harness, tied to their pins | accepted |
-| [0010](0010-a-failed-run-stays-failed.md) | A failed run stays failed | accepted |
+| [0010](0010-a-failed-run-stays-failed.md) | A failed run stays failed | accepted, extended by 0018 |
 | [0011](0011-dataset-aliases.md) | Configured aliases give a table one name | accepted |
 | [0012](0012-health-judged-on-read.md) | Health is judged on read, from a job's outermost runs | accepted, extended by 0013 |
 | [0013](0013-live-state-read-on-view.md) | Live state is read while a journey is viewed | accepted, superseded in part by 0016 and 0017 |
@@ -23,3 +23,4 @@ changes only through a new record superseding it.
 | [0015](0015-what-a-viewer-sees.md) | What a viewer sees of other teams | accepted |
 | [0016](0016-live-state-read-as-the-viewer.md) | Live state is read as the person viewing | accepted |
 | [0017](0017-maintenance-snapshots.md) | A table's writes are told from its rewrites by the snapshot's operation | accepted |
+| [0018](0018-tied-events.md) | Events with one time are settled by what they say | accepted |

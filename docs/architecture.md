@@ -138,7 +138,7 @@ integration, and a run's outcome, error and rows are each taken together
 from one event. Three things do depend on arrival: a job's team and a
 run's job are fixed by the first event recorded, which refuses later
 events that disagree, and of two events with one deduplication key only
-the first is recorded.
+the first is recorded ([ADR-0018](adr/0018-tied-events.md)).
 
 A run's outcome is its latest FAIL or ABORT, or without one its latest
 COMPLETE, since Spark follows a failed write's FAIL with a COMPLETE
