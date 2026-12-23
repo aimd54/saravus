@@ -101,13 +101,14 @@ timeline, a large journey with long names, a degraded journey with
 missing evidence and a dated known failure, a journey that crosses a part
 of another team's and one no team owns, and a table with no lineage.
 
-The licences of the packages bundled into the interface's scripts are served
-at `/licenses.md`, a file Vite writes during the build. `NOTICE` reproduces
-the NOTICE files of the Go modules linked into the binary, and names the
-embedded fonts and elkjs's source; `hack/gennotice` generates it, and `make
-notice-check` fails when it no longer matches the module graph. The fonts'
-licence text is not in the binary yet, and joins it with the release
-packaging.
+The licences of the packages bundled into the interface's scripts, and of
+the embedded fonts, are served at `/licenses.md`, a file written during the
+interface's build. The build fails when a font's package has no licence
+file, and `make embed-check` fails when a font embedded in the binary lacks
+its text. `NOTICE` reproduces the NOTICE files of the Go modules linked into
+the binary, and names the embedded fonts and elkjs's source;
+`hack/gennotice` generates it, and `make notice-check` fails when it no
+longer matches the module graph.
 
 ## Intake
 

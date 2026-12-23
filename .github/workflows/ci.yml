@@ -277,6 +277,8 @@ jobs:
         run: npm ci
       - name: Build the binary with the interface
         run: make build
+      - name: Check the licences of the fonts it embeds
+        run: go test -count=1 -tags embedded ./web
       - name: Run the Playwright suite
         working-directory: web
         run: npx playwright test

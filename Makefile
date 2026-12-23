@@ -41,6 +41,10 @@ web-check: web/node_modules/.package-lock.json ## Lint, type-check and test the 
 build: web ## Build the binary into bin/
 	CGO_ENABLED=0 go build -trimpath -ldflags '$(LDFLAGS)' -o bin/$(BINARY) ./cmd/saravus
 
+.PHONY: embed-check
+embed-check: web ## Fail if an embedded font lacks its licence text
+	go test -count=1 -tags embedded ./web
+
 .PHONY: fmt-check
 fmt-check: ## Fail if any Go file needs gofmt
 	@out=$$(gofmt -l $$(git ls-files '*.go')); if [ -n "$$out" ]; then echo "gofmt needed on:"; echo "$$out"; exit 1; fi
@@ -112,7 +116,7 @@ characterize-relay: ## Check saravus relay beside a real Trino (Docker; a few mi
 	hack/characterize/listener/relay.sh
 
 .PHONY: check
-check: fmt-check vet lint tidy-check notice-check test test-postgres senders-check web-check web lint-docs ## Every local gate; CI runs the same
+check: fmt-check vet lint tidy-check notice-check test test-postgres senders-check web-check embed-check lint-docs ## Every local gate; CI runs the same
 
 PLAYWRIGHT_IMAGE := mcr.microsoft.com/playwright:v1.64.1-noble
 

@@ -26,7 +26,7 @@
 
 - `make check` runs every gate: formatting, vet, lint, tidiness, the
   attribution file, Go tests, the interface's lint, type check, tests
-  and build, and the Markdown lint.
+  and build, the embedded fonts' licences, and the Markdown lint.
 - `make check` also runs `make test-postgres`, which starts Postgres in
   a container pinned by digest, runs the tests tagged `postgres`, and
   removes it. Docker is needed.
