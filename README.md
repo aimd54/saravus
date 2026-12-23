@@ -42,6 +42,9 @@ With a `login` section in that file, `web` logs people in through an
 OpenID Connect provider and shows each person what their teams may see.
 Without one it shows everything, so it listens on loopback by default.
 
+[docs/senders.md](docs/senders.md) sets up Spark, Flink and Airflow to send
+their events with a token that is renewed.
+
 See [docs/architecture.md](docs/architecture.md) for how it fits
 together.
 

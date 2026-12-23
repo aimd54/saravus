@@ -182,6 +182,9 @@ already known never waits for a fetch. When an issuer's keys cannot be
 fetched, intake answers 503 rather than 401, so the sender retries
 instead of dropping the event.
 
+Engines load the token providers in `senders/`, which read the token from
+its file for every event; [senders.md](senders.md) sets them up.
+
 A sender is a workload or a person, by its issuer's `kind`, and
 `internal/owner` gives each event a team:
 
