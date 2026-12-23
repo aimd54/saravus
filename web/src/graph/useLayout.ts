@@ -40,7 +40,7 @@ export function useLayout(journey: Journey | undefined, open: readonly string[],
       setFailure(undefined);
       const prev = shown.current;
       shownOpen.current = openKey;
-      const a = chooseAnchor(toggledNow, open, journey.root, prev);
+      const a = chooseAnchor(toggledNow, open, journey.root, prev, placed);
       const target = a ? anchor(prev, placed, a) : placed;
       const opening = toggledNow !== undefined && isOpen.has(toggledNow);
       const ms = paused || Object.keys(prev).length === 0 ? 0 : opening ? UNFOLD_MS : FOLD_MS;

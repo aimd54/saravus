@@ -57,6 +57,18 @@ describe('useLayout', () => {
   });
 
   it.each([
+    ['the other open card', ['a', 'b'], 'b'],
+    ['the root', ['a'], 'r'],
+  ] as const)('keeps %s still when a live update removes the first open card', async (_, open, still) => {
+    const { result, rerender } = layout({ j: journey(['a', 'b', 'c', 'r']), open: [...open] });
+    await waitFor(() => expect(result.current.phase).toBe('idle'));
+    const before = leftMiddle(result.current.frame[still]!);
+    rerender({ j: journey(['b', 'c', 'r']), open: [...open] });
+    await waitFor(() => expect(result.current.frame.a).toBeUndefined());
+    expect(leftMiddle(result.current.frame[still]!)).toEqual(before);
+  });
+
+  it.each([
     ['unfolding', [], ['a'], UNFOLD_MS, easeOut],
     ['folding', ['a'], [], FOLD_MS, easeIn],
   ] as const)('tweens %s from the frame on screen, in its duration and easing', async (_, from, to, ms, ease) => {
