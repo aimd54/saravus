@@ -11,6 +11,16 @@
 // LastSeen is the latest event time seen. An older event arriving later
 // changes nothing it would undo, and recording the same events again, in
 // any order, gives the same rows.
+//
+// Events with the same time that disagree are settled by what they say. A
+// FAIL counts over an ABORT, and either over a COMPLETE; a dataset's team
+// over none; any value over an absent one; and otherwise the greatest
+// value, text in byte order. Values that belong together come from one
+// event: a dataset's team and topic, a job's kind and integration, a run's
+// outcome, error and rows.
+//
+// Two facts are fixed by the event recorded first, whatever its time: a
+// job's team, and the job a run belongs to.
 package store
 
 import (
@@ -143,7 +153,8 @@ type Edge struct {
 // Run is a recorded run. Outcome, End, Error and Rows come from the same
 // terminal event: the latest FAIL or ABORT, or without one the latest
 // COMPLETE. Parent, NominalStart and EngineID each come from the latest
-// event giving one.
+// event giving one. The package comment says how events with the same time
+// are settled.
 type Run struct {
 	ID           string
 	Job          lineage.Ref

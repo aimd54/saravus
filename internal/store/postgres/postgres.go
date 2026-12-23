@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/aimd54/saravus/internal/lineage"
+	"github.com/aimd54/saravus/internal/owner"
 	"github.com/aimd54/saravus/internal/store"
 )
 
@@ -205,15 +206,19 @@ VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (key) DO NOTHING`, r.Key, r.Received
 	if tag.RowsAffected() == 0 {
 		return false, s.claimed(ctx, tx, r)
 	}
+	// Row comparisons order events by time, then by what they say, in byte
+	// order. A dataset's team counts over none.
 	for _, d := range r.Datasets {
 		if _, err := tx.Exec(ctx, `INSERT INTO datasets (namespace, name, team, topic, first_seen, last_seen)
 VALUES ($1, $2, $3, $4, $5, $5)
 ON CONFLICT (namespace, name) DO UPDATE SET
-  team = CASE WHEN excluded.last_seen >= datasets.last_seen THEN excluded.team ELSE datasets.team END,
-  topic = CASE WHEN excluded.last_seen >= datasets.last_seen THEN excluded.topic ELSE datasets.topic END,
+  team = CASE WHEN (excluded.last_seen, excluded.team <> $6, excluded.team COLLATE "C", excluded.topic) >
+    (datasets.last_seen, datasets.team <> $6, datasets.team, datasets.topic) THEN excluded.team ELSE datasets.team END,
+  topic = CASE WHEN (excluded.last_seen, excluded.team <> $6, excluded.team COLLATE "C", excluded.topic) >
+    (datasets.last_seen, datasets.team <> $6, datasets.team, datasets.topic) THEN excluded.topic ELSE datasets.topic END,
   first_seen = least(datasets.first_seen, excluded.first_seen),
   last_seen = greatest(datasets.last_seen, excluded.last_seen)`,
-			d.Namespace, d.Name, d.Team, d.Topic, r.Time); err != nil {
+			d.Namespace, d.Name, d.Team, d.Topic, r.Time, owner.Unowned); err != nil {
 			return false, err
 		}
 	}
@@ -227,8 +232,10 @@ ON CONFLICT (namespace, name) DO UPDATE SET
 		if err := tx.QueryRow(ctx, `INSERT INTO jobs (namespace, name, team, kind, integration, kind_at, first_seen, last_seen)
 VALUES ($1, $2, $3, $4, $5, $7, $6, $6)
 ON CONFLICT (namespace, name) DO UPDATE SET
-  kind = CASE WHEN excluded.kind_at >= coalesce(jobs.kind_at, '-infinity') THEN excluded.kind ELSE jobs.kind END,
-  integration = CASE WHEN excluded.kind_at >= coalesce(jobs.kind_at, '-infinity') THEN excluded.integration ELSE jobs.integration END,
+  kind = CASE WHEN (excluded.kind_at, excluded.kind COLLATE "C", excluded.integration COLLATE "C") >
+    (coalesce(jobs.kind_at, '-infinity'), jobs.kind, jobs.integration) THEN excluded.kind ELSE jobs.kind END,
+  integration = CASE WHEN (excluded.kind_at, excluded.kind COLLATE "C", excluded.integration COLLATE "C") >
+    (coalesce(jobs.kind_at, '-infinity'), jobs.kind, jobs.integration) THEN excluded.integration ELSE jobs.integration END,
   kind_at = greatest(jobs.kind_at, excluded.kind_at),
   first_seen = least(jobs.first_seen, excluded.first_seen),
   last_seen = greatest(jobs.last_seen, excluded.last_seen)
@@ -274,13 +281,14 @@ func applyRun(ctx context.Context, tx pgx.Tx, job lineage.Ref, u store.RunUpdate
 	if (lineage.Ref{Namespace: ns, Name: name}) != job {
 		return store.ErrRunMoved
 	}
-	// Each takes the latest event carrying it; greatest ignores a NULL.
+	// Each takes the latest event carrying it, and the greatest value of
+	// events with one time; greatest ignores a NULL.
 	if _, err := tx.Exec(ctx, `UPDATE runs SET
-  parent = CASE WHEN $2 <> '' AND (parent_at IS NULL OR $4 >= parent_at) THEN $2 ELSE parent END,
+  parent = CASE WHEN $2 <> '' AND (parent_at IS NULL OR ($4, $2 COLLATE "C") > (parent_at, parent)) THEN $2 ELSE parent END,
   parent_at = CASE WHEN $2 <> '' THEN greatest(parent_at, $4) ELSE parent_at END,
-  nominal_start = CASE WHEN $3::timestamptz IS NOT NULL AND (nominal_at IS NULL OR $4 >= nominal_at) THEN $3 ELSE nominal_start END,
+  nominal_start = CASE WHEN $3::timestamptz IS NOT NULL AND (nominal_at IS NULL OR ($4, $3) > (nominal_at, nominal_start)) THEN $3 ELSE nominal_start END,
   nominal_at = CASE WHEN $3::timestamptz IS NOT NULL THEN greatest(nominal_at, $4) ELSE nominal_at END,
-  engine_id = CASE WHEN $5 <> '' AND (engine_at IS NULL OR $4 >= engine_at) THEN $5 ELSE engine_id END,
+  engine_id = CASE WHEN $5 <> '' AND (engine_at IS NULL OR ($4, $5 COLLATE "C") > (engine_at, engine_id)) THEN $5 ELSE engine_id END,
   engine_at = CASE WHEN $5 <> '' THEN greatest(engine_at, $4) ELSE engine_at END
 WHERE id = $1`, u.ID, u.Parent, u.NominalStart, t, u.EngineID); err != nil {
 		return err
@@ -290,11 +298,12 @@ WHERE id = $1`, u.ID, u.Parent, u.NominalStart, t, u.EngineID); err != nil {
 		_, err := tx.Exec(ctx, `UPDATE runs SET started_at = least(started_at, $2) WHERE id = $1`, u.ID, t)
 		return err
 	case lineage.Complete, lineage.Fail, lineage.Abort:
-		// A failed or aborted run is never completed afterwards; otherwise
-		// the later event counts.
+		// A FAIL or an ABORT counts over a COMPLETE, then the later event,
+		// then the greatest outcome, error and rows, any count over none.
 		_, err := tx.Exec(ctx, `UPDATE runs SET ended_at = $2, outcome = $3, error = $4, output_rows = $5
 WHERE id = $1 AND (ended_at IS NULL OR
-  CASE WHEN (outcome = 'complete') <> ($3 = 'complete') THEN outcome = 'complete' ELSE ended_at < $2 END)`, u.ID, t, string(outcomes[u.Type]), u.Error, u.Rows)
+  ($3 <> 'complete', $2, $3 COLLATE "C", $4 COLLATE "C", $5::bigint IS NOT NULL, coalesce($5, 0)) >
+  (outcome <> 'complete', ended_at, outcome, error, output_rows IS NOT NULL, coalesce(output_rows, 0)))`, u.ID, t, string(outcomes[u.Type]), u.Error, u.Rows)
 		return err
 	}
 	return nil

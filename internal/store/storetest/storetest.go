@@ -31,6 +31,7 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"ConcurrentRepeatsAreRecordedOnce", concurrentRepeatsAreRecordedOnce},
 		{"OrderDoesNotMatter", orderDoesNotMatter},
 		{"AnOlderEventArrivingLaterOverwritesNothing", anOlderEventArrivingLaterOverwritesNothing},
+		{"TiedEventsGiveTheSameRowsInAnyOrder", tiedEventsGiveTheSameRowsInAnyOrder},
 		{"AFailedRunStaysFailed", aFailedRunStaysFailed},
 		{"AnEventWithoutAJobTypeKeepsTheKind", anEventWithoutAJobTypeKeepsTheKind},
 		{"AClaimedJobRefusesAnotherTeam", aClaimedJobRefusesAnotherTeam},

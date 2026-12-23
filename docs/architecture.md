@@ -129,6 +129,17 @@ team owns its job. Event time decides, not arrival: every "last seen"
 time only grows, so an older event arriving later changes nothing newer,
 and replaying events changes nothing already recorded.
 
+Events with the same time that disagree are settled by what they say, so
+the order they arrive in does not matter: a FAIL counts over an ABORT,
+and either over a COMPLETE; a dataset's team counts over `unowned`; any
+value counts over an absent one; and otherwise the greatest value does,
+text in byte order. A dataset's team and topic, a job's kind and
+integration, and a run's outcome, error and rows are each taken together
+from one event. Three things do depend on arrival: a job's team and a
+run's job are fixed by the first event recorded, which refuses later
+events that disagree, and of two events with one deduplication key only
+the first is recorded.
+
 A run's outcome is its latest FAIL or ABORT, or without one its latest
 COMPLETE, since Spark follows a failed write's FAIL with a COMPLETE
 ([ADR-0010](adr/0010-a-failed-run-stays-failed.md)). An event without a

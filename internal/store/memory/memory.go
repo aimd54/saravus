@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/aimd54/saravus/internal/lineage"
+	"github.com/aimd54/saravus/internal/owner"
 	"github.com/aimd54/saravus/internal/store"
 )
 
@@ -87,10 +88,10 @@ func (s *Store) Record(_ context.Context, r store.Record) (bool, error) {
 	for _, d := range r.Datasets {
 		cur, ok := s.datasets[d.Ref]
 		if !ok {
-			cur = &store.Dataset{Ref: d.Ref, FirstSeen: t, LastSeen: t}
+			cur = &store.Dataset{Ref: d.Ref, Team: d.Team, Topic: d.Topic, FirstSeen: t, LastSeen: t}
 			s.datasets[d.Ref] = cur
 		}
-		if !t.Before(cur.LastSeen) {
+		if cmp.Or(t.Compare(cur.LastSeen), byOwner(d, *cur)) > 0 {
 			cur.Team, cur.Topic = d.Team, d.Topic
 		}
 		cur.FirstSeen, cur.LastSeen = minT(cur.FirstSeen, t), maxT(cur.LastSeen, t)
@@ -101,7 +102,8 @@ func (s *Store) Record(_ context.Context, r store.Record) (bool, error) {
 			j = &recordedJob{Job: store.Job{Ref: r.Job.Ref, Team: r.Team, Kind: store.Batch, FirstSeen: t, LastSeen: t}}
 			s.jobs[r.Job.Ref] = j
 		}
-		if r.Job.Kind != "" && !t.Before(j.kindAt) {
+		if r.Job.Kind != "" && cmp.Or(t.Compare(j.kindAt),
+			cmp.Compare(r.Job.Kind, j.Kind), cmp.Compare(r.Job.Integration, j.Integration)) > 0 {
 			j.Kind, j.Integration, j.kindAt = r.Job.Kind, r.Job.Integration, t
 		}
 		j.FirstSeen, j.LastSeen = minT(j.FirstSeen, t), maxT(j.LastSeen, t)
@@ -134,13 +136,13 @@ func (s *Store) applyRun(job lineage.Ref, u store.RunUpdate, t time.Time) {
 		run = &recordedRun{Run: store.Run{ID: u.ID, Job: job}}
 		s.runs[u.ID] = run
 	}
-	if u.Parent != "" && (run.Parent == "" || !t.Before(run.parentAt)) {
+	if u.Parent != "" && (run.Parent == "" || cmp.Or(t.Compare(run.parentAt), cmp.Compare(u.Parent, run.Parent)) > 0) {
 		run.Parent, run.parentAt = u.Parent, t
 	}
-	if u.NominalStart != nil && (run.NominalStart == nil || !t.Before(run.nominalAt)) {
-		run.NominalStart, run.nominalAt = usp(u.NominalStart), t
+	if n := usp(u.NominalStart); n != nil && (run.NominalStart == nil || cmp.Or(t.Compare(run.nominalAt), n.Compare(*run.NominalStart)) > 0) {
+		run.NominalStart, run.nominalAt = n, t
 	}
-	if u.EngineID != "" && (run.EngineID == "" || !t.Before(run.engineAt)) {
+	if u.EngineID != "" && (run.EngineID == "" || cmp.Or(t.Compare(run.engineAt), cmp.Compare(u.EngineID, run.EngineID)) > 0) {
 		run.EngineID, run.engineAt = u.EngineID, t
 	}
 	switch u.Type {
@@ -150,23 +152,44 @@ func (s *Store) applyRun(job lineage.Ref, u store.RunUpdate, t time.Time) {
 		}
 	case lineage.Complete, lineage.Fail, lineage.Abort:
 		outcome := map[lineage.Type]store.Outcome{lineage.Complete: store.Completed, lineage.Fail: store.Failed, lineage.Abort: store.Aborted}[u.Type]
-		if ends(outcome, t, run.Run) {
-			run.End, run.Outcome, run.Error, run.Rows = &t, outcome, u.Error, u.Rows
+		end := store.Run{End: &t, Outcome: outcome, Error: u.Error, Rows: u.Rows}
+		if run.End == nil || byEnd(end, run.Run) > 0 {
+			run.End, run.Outcome, run.Error, run.Rows = end.End, end.Outcome, end.Error, end.Rows
 		}
 	}
 }
 
-// ends reports whether an outcome at t replaces run's: a failed or
-// aborted run is never completed afterwards, and otherwise the later
-// event counts.
-func ends(outcome store.Outcome, t time.Time, run store.Run) bool {
-	if run.End == nil {
-		return true
+// byOwner orders what two events of one time say of a dataset: a team
+// over none, then by value.
+func byOwner(a, b store.Dataset) int {
+	return cmp.Or(compareBool(a.Team != owner.Unowned, b.Team != owner.Unowned),
+		cmp.Compare(a.Team, b.Team), compareBool(a.Topic, b.Topic))
+}
+
+// byEnd orders two ends of a run, the one to keep last: a FAIL or an ABORT
+// over a COMPLETE, then the later one, then by value.
+func byEnd(a, b store.Run) int {
+	return cmp.Or(compareBool(a.Outcome != store.Completed, b.Outcome != store.Completed),
+		a.End.Compare(*b.End), cmp.Compare(a.Outcome, b.Outcome), cmp.Compare(a.Error, b.Error), byRows(a.Rows, b.Rows))
+}
+
+// byRows orders any count over none.
+func byRows(a, b *int64) int {
+	if a == nil || b == nil {
+		return compareBool(a != nil, b != nil)
 	}
-	if was, is := run.Outcome == store.Completed, outcome == store.Completed; was != is {
-		return was
+	return cmp.Compare(*a, *b)
+}
+
+// compareBool orders false before true, as Postgres does.
+func compareBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
 	}
-	return t.After(*run.End)
+	return -1
 }
 
 func minT(a, b time.Time) time.Time {
