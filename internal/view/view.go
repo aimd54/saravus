@@ -40,9 +40,9 @@ type Credential interface {
 // Everything is the viewer of a server without a login.
 func Everything() Viewer { return Viewer{Admin: true} }
 
-// owns reports whether team is one of the viewer's. Nobody is in the team
+// Owns reports whether team is one of the viewer's. Nobody is in the team
 // unowned, whatever their groups say.
-func (v Viewer) owns(team string) bool {
+func (v Viewer) Owns(team string) bool {
 	return team != owner.Unowned && slices.Contains(v.Teams, team)
 }
 
@@ -76,7 +76,7 @@ func Classify(nodes []Node, links []Link, v Viewer) map[string]Class {
 	for _, n := range nodes {
 		dataset[n.ID] = n.Dataset
 		class := Hidden
-		if v.Admin || v.owns(n.Team) {
+		if v.Admin || v.Owns(n.Team) {
 			class = Full
 		}
 		// Should two hops share an ID, the lower class holds for both.
@@ -110,6 +110,12 @@ func Box(id, team string) journey.Hop {
 	return journey.Hop{ID: id, Role: journey.RoleCollapsed, Kind: journey.KindTeam, KindLabel: label, Name: team, Team: team}
 }
 
+// TeamBox stands for a team's hidden hops on one side of root. Its ID is a
+// pseudonym of the three.
+func TeamBox(key []byte, root string, side journey.Direction, team string) journey.Hop {
+	return Box(Pseudonym(key, "b", root+"\x00"+string(side)+"\x00"+team), team)
+}
+
 // Hide replaces each hidden hop of g by a box naming only its team, which
 // keeps its place and its ID. A walk of g returns none of these: it draws one
 // box for a team on each side of its root, whose ID is a pseudonym of the
@@ -123,6 +129,6 @@ func Hide(g journey.Graph, classes map[string]Class, key []byte) journey.Graph {
 		hops[i] = h
 	}
 	return journey.Graph{Hops: hops, Edges: g.Edges, Box: func(root string, side journey.Direction, team string) journey.Hop {
-		return Box(Pseudonym(key, "b", root+"\x00"+string(side)+"\x00"+team), team)
+		return TeamBox(key, root, side, team)
 	}}
 }

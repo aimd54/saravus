@@ -11,11 +11,11 @@ import (
 )
 
 const (
-	// mostOpened is how many hops an opened box shows.
-	mostOpened = 20
-	// mostSearched is how many hidden hops are searched behind a box before
+	// MostOpened is how many hops an opened box shows.
+	MostOpened = 20
+	// MostSearched is how many hidden hops are searched behind a box before
 	// it is said to continue.
-	mostSearched = 20_000
+	MostSearched = 20_000
 )
 
 // Walk returns the journey from root within depth steps in direction dir.
@@ -68,7 +68,7 @@ func (g Graph) Walk(root string, dir Direction, depth int, observedAt time.Time,
 	opened := map[string]bool{}
 	for _, b := range boxes {
 		if asked[Through{b.half.dir, b.team}] {
-			b.behind, _ = b.search(reached, mostOpened)
+			b.behind, _ = b.search(reached, MostOpened)
 			for _, id := range b.behind {
 				opened[id] = true
 			}
@@ -212,7 +212,7 @@ func (h *half) left(id string, keep func(string) bool) int {
 
 // search returns up to most visible hops that are not drawn and that the
 // box's direction leads to through its team's hidden hops alone, nearest
-// first and then by name. stopped says that it gave up at mostSearched.
+// first and then by name. stopped says that it gave up at MostSearched.
 func (b *box) search(drawn func(string) bool, most int) (found []string, stopped bool) {
 	h, seen, searched := b.half, map[string]bool{}, 0
 	for _, id := range b.hidden {
@@ -221,7 +221,7 @@ func (b *box) search(drawn func(string) bool, most int) (found []string, stopped
 	for level := b.hidden; len(level) > 0 && len(found) < most && !stopped; {
 		var near, following []string
 		for _, id := range level {
-			if searched == mostSearched {
+			if searched == MostSearched {
 				stopped = true
 				break
 			}
