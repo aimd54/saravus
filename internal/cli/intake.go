@@ -60,7 +60,7 @@ func newIntakeCmd() *cobra.Command {
 			defer st.Close()
 			log := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), nil))
 			go prune(ctx, st, log)
-			return serve(ctx, cmd, "intake", addr, intake.New(intake.Options{
+			return serve(ctx, context.WithoutCancel(ctx), cmd, "intake", addr, intake.New(intake.Options{
 				Verifier: v, Owners: rules, Listed: owner.List(cfg.Senders), Aliases: aliases, Store: st, Log: log, MaxBytes: cfg.Intake.MaxEventBytes,
 				Rate: rate.Limit(cfg.Intake.Rate.PerSecond), Burst: cfg.Intake.Rate.Burst,
 			}))

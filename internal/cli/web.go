@@ -77,7 +77,7 @@ func newWebCmd() *cobra.Command {
 			if login == nil {
 				o.Viewer = func(context.Context) view.Viewer { return view.Everything() }
 			}
-			return serve(ctx, cmd, "web", addr, server.New(src, ui, log, o))
+			return serve(ctx, ctx, cmd, "web", addr, server.New(src, ui, log, o))
 		},
 	}
 	f := cmd.Flags()

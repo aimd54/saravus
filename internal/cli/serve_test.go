@@ -25,7 +25,7 @@ func TestServeStopsWithAnUnusedConnection(t *testing.T) {
 	accepted := make(chan struct{})
 	h := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { close(accepted) })
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, cmd, "test", "127.0.0.1:0", h) }()
+	go func() { done <- serve(ctx, ctx, cmd, "test", "127.0.0.1:0", h) }()
 	var url string
 	for deadline := time.Now().Add(5 * time.Second); url == ""; time.Sleep(10 * time.Millisecond) {
 		if _, after, ok := strings.Cut(errb.String(), "saravus test: "); ok && strings.HasSuffix(after, "\n") {

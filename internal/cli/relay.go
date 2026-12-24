@@ -42,7 +42,7 @@ func newRelayCmd() *cobra.Command {
 				return err
 			}
 			defer r.Start()()
-			return serve(cmd.Context(), cmd, "relay", addr, r.Handler())
+			return serve(cmd.Context(), cmd.Context(), cmd, "relay", addr, r.Handler())
 		},
 	}
 	f := cmd.Flags()

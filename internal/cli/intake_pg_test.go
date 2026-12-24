@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/aimd54/saravus/internal/fixtures/recorded"
 	"github.com/aimd54/saravus/internal/sender/sendertest"
 	"github.com/aimd54/saravus/internal/store/postgres"
@@ -220,5 +222,102 @@ ownership:
 	}
 	if len(g.Jobs) != 1 || g.Jobs[0].Team != "team-ingest" || g.Jobs[0].Namespace != "team-sales" {
 		t.Fatalf("jobs in Postgres: %+v", g.Jobs)
+	}
+}
+
+// An event being saved when the command is asked to stop is saved and
+// answered.
+func TestIntakeFinishesTheEventItIsSaving(t *testing.T) {
+	ctx, db := context.Background(), pgtest.NewDB(t)
+	t.Setenv("SARAVUS_DATABASE_URL", db)
+	iss := sendertest.NewIssuer(t)
+	cfg := filepath.Join(t.TempDir(), "saravus.yaml")
+	if err := os.WriteFile(cfg, fmt.Appendf(nil, `senders:
+  - {issuer: %q, audience: saravus, kind: workload}
+ownership:
+  workloads:
+    - {match: '^team-(.+)$', team: 'team-$1'}
+`, iss.URL), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run, stop := context.WithCancel(ctx)
+	defer stop()
+	var errb syncBuf
+	exited := make(chan int, 1)
+	go func() {
+		exited <- Execute(run, []string{"intake", "--config", cfg, "--addr", "127.0.0.1:0"}, &bytes.Buffer{}, &errb)
+	}()
+	re := regexp.MustCompile(`saravus intake: (http://\S+)`)
+	var url string
+	for deadline := time.Now().Add(20 * time.Second); url == ""; time.Sleep(20 * time.Millisecond) {
+		if m := re.FindStringSubmatch(errb.String()); m != nil {
+			url = m[1]
+		} else if time.Now().After(deadline) {
+			t.Fatalf("intake did not start: %s", errb.String())
+		}
+	}
+	c, err := pgx.Connect(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close(ctx) }()
+	lock, err := c.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lock.Rollback(ctx) }()
+	if _, err := lock.Exec(ctx, "LOCK TABLE jobs IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	ev, err := recorded.Body(os.DirFS("../fixtures/recorded"), "0007-spark")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequest(http.MethodPost, url+"/api/v1/lineage", bytes.NewReader(ev))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+iss.Workload(t, "team-sales", "saravus"))
+	answered := make(chan string, 1)
+	go func() {
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			answered <- err.Error()
+			return
+		}
+		_ = res.Body.Close()
+		answered <- res.Status
+	}()
+	for deadline := time.Now().Add(4 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var waiting int
+		if err := lock.QueryRow(ctx, "SELECT count(*) FROM pg_locks WHERE NOT granted AND relation = 'jobs'::regclass").Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no event waits for the table")
+		}
+	}
+	stop()
+	select {
+	case got := <-answered:
+		t.Fatalf("answered %q before the event could be saved", got)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := lock.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-answered; got != "200 OK" {
+		t.Fatalf("answered %q, want 200 OK", got)
+	}
+	if code := <-exited; code != 0 {
+		t.Fatalf("exited %d: %s", code, errb.String())
+	}
+	var events int
+	if err := c.QueryRow(ctx, "SELECT count(*) FROM events").Scan(&events); err != nil {
+		t.Fatal(err)
+	}
+	if events != 1 {
+		t.Fatalf("%d events saved, want 1", events)
 	}
 }

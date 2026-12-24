@@ -15,9 +15,10 @@ import (
 )
 
 // serve listens on addr and serves h until the command's context ends.
-// Requests end with the command, so live streams close on shutdown
-// instead of holding it open.
-func serve(ctx context.Context, cmd *cobra.Command, name, addr string, h http.Handler) error {
+// Requests run under the context requests: the command's own closes live
+// streams on shutdown, and one that is never canceled lets every request
+// finish.
+func serve(ctx, requests context.Context, cmd *cobra.Command, name, addr string, h http.Handler) error {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
@@ -25,7 +26,7 @@ func serve(ctx context.Context, cmd *cobra.Command, name, addr string, h http.Ha
 	srv := &http.Server{
 		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
-		BaseContext:       func(net.Listener) context.Context { return ctx },
+		BaseContext:       func(net.Listener) context.Context { return requests },
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()

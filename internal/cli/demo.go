@@ -38,7 +38,7 @@ func newDemoCmd() *cobra.Command {
 			ctx := cmd.Context()
 			log := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), nil))
 			go d.Run(ctx)
-			return serve(ctx, cmd, "demo", addr, server.New(d, ui, log, server.Options{Alive: alive}))
+			return serve(ctx, ctx, cmd, "demo", addr, server.New(d, ui, log, server.Options{Alive: alive}))
 		},
 	}
 	f := cmd.Flags()
