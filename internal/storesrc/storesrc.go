@@ -30,7 +30,6 @@ import (
 )
 
 const (
-	recentRuns = 14
 	// judgedRuns leaves room for failed runs and runs by hand beside the
 	// ones a cadence is learned from.
 	judgedRuns  = 3 * health.Window
@@ -118,7 +117,7 @@ type built struct {
 	// read marks datasets some job reads.
 	read map[string]bool
 	now  time.Time
-	// What the live answers are judged with, by hop ID: each job's runs,
+	// What the live answers are judged with, by hop ID: each job,
 	// the jobs writing each table, the streams reading each topic, and
 	// where each hop is in the graph.
 	judged    map[string]health.Job
@@ -162,7 +161,7 @@ func runState(o store.Outcome) journey.State {
 	return journey.StateUnknown
 }
 
-func runEvidence(r store.JobRun) []journey.Evidence {
+func runEvidence(r health.RunFacts) []journey.Evidence {
 	at := r.End
 	if at == nil {
 		at = r.Start
@@ -172,16 +171,9 @@ func runEvidence(r store.JobRun) []journey.Evidence {
 	}
 	what := map[store.Outcome]string{store.Running: "started", store.Completed: "completed", store.Aborted: "aborted", store.Failed: "failed"}[r.Outcome]
 	if r.Outcome == store.Failed && r.Reason != "" {
-		what += ": " + health.Excerpt(r.Reason)
+		what += ": " + strings.TrimSpace(r.Reason)
 	}
 	return []journey.Evidence{{Source: source, ObservedAt: *at, Summary: "run " + r.ID + " " + what}}
-}
-
-func duration(r store.JobRun) int {
-	if r.Start == nil || r.End == nil {
-		return 0
-	}
-	return int(r.End.Sub(*r.Start).Seconds())
 }
 
 // job is how much of a job the viewer sees. A job that is not in the graph
@@ -210,6 +202,21 @@ func (b *built) withhold(r store.JobRun) store.JobRun {
 		r.Reason = ""
 	}
 	return r
+}
+
+// withholdFacts is withhold for what is known of the runs of job. f is
+// shared, so it is copied before anything is removed.
+func (b *built) withholdFacts(job lineage.Ref, f *health.Facts) *health.Facts {
+	known := *f
+	for _, r := range []*health.RunFacts{&known.Newest, &known.Ended} {
+		if b.job(job) != view.Full {
+			r.ID, r.Reason, r.ReasonJob = "", "", lineage.Ref{}
+		}
+		if b.job(r.ReasonJob) != view.Full {
+			r.Reason, r.ReasonJob = "", lineage.Ref{}
+		}
+	}
+	return &known
 }
 
 // find gives a visible hop. A box is not one: it cannot be opened.
@@ -279,11 +286,7 @@ func (s *Source) build(ctx context.Context, v view.Viewer, now time.Time) (built
 				job.Name = "a job no team owns"
 			}
 		}
-		known := make([]store.JobRun, len(job.Runs))
-		for i, r := range job.Runs {
-			known[i] = b.withhold(r)
-		}
-		job.Runs = known
+		job.Facts = b.withholdFacts(j.Ref, job.Facts)
 		jobs[j.Ref] = job
 	}
 	inputs, outputs := map[string][]string{}, map[string][]string{}
@@ -379,13 +382,13 @@ func (s *Source) build(ctx context.Context, v view.Viewer, now time.Time) (built
 		if j.Kind == store.Batch {
 			d.Cadence = job.Cadence.Text()
 		}
-		for _, r := range slices.Backward(job.Runs[:min(len(job.Runs), recentRuns)]) {
-			d.Runs = append(d.Runs, journey.Run{State: runState(r.Outcome), DurationSeconds: duration(r)})
+		for _, r := range slices.Backward(job.Facts.Recent) {
+			d.Runs = append(d.Runs, journey.Run{State: runState(r.Outcome), DurationSeconds: r.Seconds})
 		}
 		h := journey.Hop{ID: hid, Role: role, Kind: kind, KindLabel: label, Name: j.Name, Team: j.Team, Detail: d}
 		judge(&h, s.rules.Job(job, now))
-		if len(job.Runs) > 0 {
-			last := job.Runs[0]
+		if job.Facts.Runs > 0 {
+			last := job.Facts.Newest
 			h.Evidence = runEvidence(last)
 			d.Numbers = append(d.Numbers, journey.Number{Label: "last run", Value: last.ID, Machine: true})
 			if last.Rows != nil {

@@ -79,8 +79,8 @@ func (r Rules) Neighbour(s Snapshots, own []Job, now time.Time) Verdict {
 func writer(s Snapshots, jobs []Job) string {
 	if s.EngineID != "" {
 		for _, j := range jobs {
-			for _, run := range j.Runs {
-				if strings.EqualFold(run.EngineID, s.EngineID) {
+			for _, id := range j.facts().Engines {
+				if strings.EqualFold(id, s.EngineID) {
 					return j.Name
 				}
 			}

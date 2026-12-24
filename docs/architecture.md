@@ -773,7 +773,10 @@ jobs touch it, and which teams.
 `internal/health` judges hops from the recorded runs each time a journey
 is drawn ([ADR-0012](adr/0012-health-judged-on-read.md)). It reads
 nothing itself. A hop is `ok` only on evidence, and every other state
-says why in words.
+says why in words. The runs of a job are first summed up as facts: its
+newest run, the newest that ended, when the next should end, and the like.
+From them come the instant after which the job is late and the one after
+which each of its edges fades, and a state compares those with the time.
 
 A job is judged by its outermost runs: a run below another run of the
 same job is a part of it. The store climbs at most 10 runs above each one
@@ -1005,6 +1008,8 @@ the last journey viewed in the tab.
   weekly, hourly, weekdays only, a missed night, retries, and a night
   when the clocks change. One test goes through every kind of job, number
   of runs and outcome, and checks that a hop is `ok` only on evidence.
+  Another compares random jobs with a plain judgement written on their
+  runs, at the instants where a state changes and a nanosecond around them.
   `internal/storesrc` plays an incident from the failure to the recovery.
   For several viewers, another searches every answer for the names, run
   IDs and reasons they must not be served, and a third varies the hidden

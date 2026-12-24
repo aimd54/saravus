@@ -24,21 +24,35 @@ type Verdict struct {
 	Status, Reason string
 }
 
-// Job is a job with its outermost runs, newest first, and its cadence.
+// Job is a job with its cadence and what is known of its outermost runs.
 type Job struct {
 	Name    string
 	Kind    store.JobKind
-	Runs    []store.JobRun
 	Cadence Cadence
+	// Facts may be shared between jobs, and is never changed once made. It
+	// is nil for a job nothing is known of.
+	Facts *Facts
 }
 
-// NewJob learns the cadence of a job's runs. Only a batch job has one.
+// NewJob learns the cadence of a job from its runs, newest first, and sums
+// them up. Only a batch job has a cadence.
 func (r Rules) NewJob(name string, kind store.JobKind, runs []store.JobRun) Job {
-	j := Job{Name: name, Kind: kind, Runs: runs}
+	j := Job{Name: name, Kind: kind}
 	if kind == store.Batch {
 		j.Cadence = r.Learn(runs)
 	}
+	j.Facts = r.facts(j.Cadence, runs)
 	return j
+}
+
+var noFacts Facts
+
+// facts is never nil.
+func (j Job) facts() *Facts {
+	if j.Facts == nil {
+		return &noFacts
+	}
+	return j.Facts
 }
 
 func unknown(figure, status, reason string) Verdict {
@@ -50,43 +64,59 @@ func Topic() Verdict {
 	return unknown("no metrics", "Unknown", "a topic is judged by its consumers' lag, and no metrics are read")
 }
 
-// ended is the newest run that has ended.
-func (j Job) ended() (store.JobRun, bool) {
-	for _, run := range j.Runs {
-		if run.End != nil {
-			return run, true
-		}
-	}
-	return store.JobRun{}, false
-}
-
 // streaming reports whether the job is a stream whose newest run has not
 // ended.
 func (j Job) streaming() bool {
-	return j.Kind == store.Stream && len(j.Runs) > 0 && j.Runs[0].End == nil
+	f := j.facts()
+	return j.Kind == store.Stream && f.Runs > 0 && f.Newest.End == nil
 }
 
-// failed reports whether the newest run that ended did not complete. A
+// Failed reports whether the newest run that ended did not complete. A
 // stream started again has left its failure behind.
-func (j Job) failed() bool {
-	run, ok := j.ended()
-	return ok && run.Outcome != store.Completed && !j.streaming()
+func (j Job) Failed() bool {
+	last := j.facts().Ended
+	return last.End != nil && last.Outcome != store.Completed && !j.streaming()
+}
+
+// overruns is when the newest run has lasted longer than it may.
+func (j Job) overruns() (at time.Time, ok bool) {
+	newest := j.facts().Newest
+	if newest.End != nil || newest.Start == nil || j.Cadence.Longest <= 0 {
+		return time.Time{}, false
+	}
+	return newest.Start.Add(j.Cadence.Longest), true
+}
+
+// LateAfter is when the job turns late; ok is false when it never does. A
+// job that has failed stays failed.
+func (r Rules) LateAfter(j Job) (at time.Time, ok bool) {
+	if j.Kind == store.Stream || j.Kind == store.Dashboard || j.Failed() {
+		return time.Time{}, false
+	}
+	at, ok = j.overruns()
+	if f := j.facts(); f.HasDue {
+		if due := f.Due.Add(j.Cadence.Tolerance); !ok || due.Before(at) {
+			at, ok = due, true
+		}
+	}
+	return at, ok
 }
 
 // Job judges a job by its runs. A failure stands until a run completes,
 // so a retry under way does not hide it.
 func (r Rules) Job(j Job, now time.Time) Verdict {
-	if len(j.Runs) == 0 {
+	f := j.facts()
+	if f.Runs == 0 {
 		return unknown("no run", "Unknown", "no run has been recorded")
 	}
-	last, ended := j.ended()
-	if j.failed() {
+	last := f.Ended
+	if j.Failed() {
 		word := "Failed"
 		if last.Outcome == store.Aborted {
 			word = "Aborted"
 		}
 		return Verdict{State: journey.StateFailed, Figure: journey.Figure{Text: r.clock(*last.End, now)},
-			Status: word + " at " + r.stamp(*last.End), Reason: cmp.Or(Excerpt(last.Reason), "its run gave no error message")}
+			Status: word + " at " + r.stamp(*last.End), Reason: cmp.Or(last.excerpt(), "its run gave no error message")}
 	}
 	switch j.Kind {
 	case store.Stream:
@@ -95,13 +125,13 @@ func (r Rules) Job(j Job, now time.Time) Verdict {
 		}
 		return unknown("ended", "Ended at "+r.stamp(*last.End), "the stream completed and nothing has run since")
 	case store.Dashboard:
-		return r.dashboard(last, ended, now)
+		return r.dashboard(last, now)
 	}
-	return r.batch(j, last, ended, now)
+	return r.batch(j, now)
 }
 
-func (r Rules) dashboard(last store.JobRun, ended bool, now time.Time) Verdict {
-	if !ended {
+func (r Rules) dashboard(last RunFacts, now time.Time) Verdict {
+	if last.End == nil {
 		return unknown("not viewed", "Unknown", "no view has been recorded")
 	}
 	v := Verdict{State: journey.StateOK, Figure: journey.Figure{Text: "viewed", Since: last.End},
@@ -112,26 +142,31 @@ func (r Rules) dashboard(last store.JobRun, ended bool, now time.Time) Verdict {
 	return v
 }
 
-func (r Rules) batch(j Job, last store.JobRun, ended bool, now time.Time) Verdict {
-	if newest := j.Runs[0]; newest.End == nil && newest.Start != nil && j.Cadence.Longest > 0 {
-		if lasted := now.Sub(*newest.Start); lasted > j.Cadence.Longest {
-			return Verdict{State: journey.StateLate, Figure: journey.Figure{Text: "running"},
-				Status: "Late: running for " + span(lasted), Reason: "it usually lasts " + span(j.Cadence.Length)}
-		}
+func (r Rules) batch(j Job, now time.Time) Verdict {
+	if at, ok := r.LateAfter(j); ok && now.After(at) {
+		return r.late(j, now)
 	}
-	if !ended {
+	last := j.facts().Ended
+	if last.End == nil {
 		return unknown("running", "Started, with no end recorded", "no run has ended yet")
 	}
 	status := "Completed at " + r.stamp(*last.End)
-	due, ok := r.Expected(j.Cadence, j.Runs)
-	switch {
-	case !ok:
+	if !j.facts().HasDue {
 		return unknown("", status, cmp.Or(j.Cadence.Missing, "no schedule to count from"))
-	case now.After(due.Add(j.Cadence.Tolerance)):
-		return Verdict{State: journey.StateLate, Figure: journey.Figure{Text: "due " + r.clock(due, now)},
-			Status: "Late: expected by " + r.stamp(due), Reason: "the last run completed at " + r.stamp(*last.End)}
 	}
 	return Verdict{State: journey.StateOK, Figure: journey.Figure{Text: "ended", Since: last.End}, Status: status}
+}
+
+// late says why a batch job is late: its newest run lasts too long, or no
+// run has ended in time.
+func (r Rules) late(j Job, now time.Time) Verdict {
+	f := j.facts()
+	if at, ok := j.overruns(); ok && now.After(at) {
+		return Verdict{State: journey.StateLate, Figure: journey.Figure{Text: "running"},
+			Status: "Late: running for " + span(now.Sub(*f.Newest.Start)), Reason: "it usually lasts " + span(j.Cadence.Length)}
+	}
+	return Verdict{State: journey.StateLate, Figure: journey.Figure{Text: "due " + r.clock(f.Due, now)},
+		Status: "Late: expected by " + r.stamp(f.Due), Reason: "the last run completed at " + r.stamp(*f.Ended.End)}
 }
 
 // writers are the jobs whose runs tell when a table was written: those
@@ -140,11 +175,8 @@ func (r Rules) batch(j Job, last store.JobRun, ended bool, now time.Time) Verdic
 func writers(jobs []Job) []Job {
 	var counted []Job
 	for _, j := range jobs {
-		for _, run := range j.Runs {
-			if run.Rows != nil {
-				counted = append(counted, j)
-				break
-			}
+		if j.facts().Rows {
+			counted = append(counted, j)
 		}
 	}
 	if counted != nil {
@@ -162,10 +194,8 @@ func (r Rules) Table(jobs []Job, now time.Time) Verdict {
 	}
 	var w write
 	for _, j := range writers(jobs) {
-		for _, run := range j.Runs {
-			if run.Outcome == store.Completed && run.End != nil && (w.at == nil || run.End.After(*w.at)) {
-				w.at, w.by = run.End, j.Name
-			}
+		if at := j.facts().Completed; at != nil && (w.at == nil || at.After(*w.at)) {
+			w.at, w.by = at, j.Name
 		}
 	}
 	if w.at == nil {
@@ -215,8 +245,8 @@ func (r Rules) table(jobs []Job, w write, log []time.Time, now time.Time) Verdic
 	}
 	for _, j := range writers(jobs) {
 		if j.Kind == store.Batch {
-			due, ok := r.Expected(j.Cadence, j.Runs)
-			expect(j.Name, due, ok, j.Cadence.Tolerance)
+			f := j.facts()
+			expect(j.Name, f.Due, f.HasDue, j.Cadence.Tolerance)
 		}
 	}
 	missing := "no job writing it has a cadence, so nothing says when the next write is due"
@@ -248,37 +278,39 @@ func (r Rules) table(jobs []Job, w write, log []time.Time, now time.Time) Verdic
 	return v
 }
 
-// Faded reports whether an edge last seen at seen is no longer drawn. A
+// FadesAfter is when an edge of j last seen at seen stops being drawn. A
 // stream names its datasets when it starts, so its edges stay while it
 // runs. A dashboard names them when viewed, so its edges fade only once it
-// has been viewed for that long without them.
-func (r Rules) Faded(j Job, seen, now time.Time) bool {
+// has been viewed for that long without them: whatever the time, such an
+// edge has faded, which the zero time says, or never does.
+func (r Rules) FadesAfter(j Job, seen time.Time) (at time.Time, ok bool) {
 	if j.streaming() {
-		return false
+		return time.Time{}, false
 	}
-	if last, ok := j.ended(); ok && j.Kind == store.Dashboard {
-		now = *last.End
+	f := j.facts()
+	// Without a cadence, the longest time between two runs.
+	every := cmp.Or(j.Cadence.Every, f.Gap)
+	at = seen.Add(max(2*every, r.FadeAfter))
+	if j.Kind == store.Dashboard && f.Ended.End != nil {
+		return time.Time{}, f.Ended.End.After(at)
 	}
-	every := j.Cadence.Every
-	if every == 0 {
-		// Without a cadence, the longest time between two runs.
-		for i := 1; i < len(j.Runs); i++ {
-			if a, b := j.Runs[i].End, j.Runs[i-1].End; a != nil && b != nil {
-				every = max(every, b.Sub(*a))
-			}
-		}
-	}
-	return now.Sub(seen) > max(2*every, r.FadeAfter)
+	return at, true
+}
+
+// Faded reports whether an edge last seen at seen is no longer drawn.
+func (r Rules) Faded(j Job, seen, now time.Time) bool {
+	at, ok := r.FadesAfter(j, seen)
+	return ok && now.After(at)
 }
 
 // Flow is what an edge of j shows: a missing write after a failure, and
 // data flowing when a run completed within the last refresh.
 func (j Job) Flow(a store.Access, now time.Time, refresh time.Duration) journey.Flow {
-	last, ended := j.ended()
-	if !ended {
+	last := j.facts().Ended
+	if last.End == nil {
 		return journey.FlowIdle
 	}
-	if j.failed() && a == store.Writes {
+	if j.Failed() && a == store.Writes {
 		return journey.FlowMissing
 	}
 	if last.Outcome == store.Completed && now.Sub(*last.End) <= refresh {
