@@ -193,13 +193,15 @@ type Health struct {
 
 // Sender is one trusted issuer of senders' tokens.
 type Sender struct {
-	Issuer      string `yaml:"issuer"`
-	Audience    string `yaml:"audience"`
-	Kind        string `yaml:"kind"`
-	JWKSURL     string `yaml:"jwksURL"`
-	JWKSFile    string `yaml:"jwksFile"`
-	CAFile      string `yaml:"caFile"`
-	GroupsClaim string `yaml:"groupsClaim"`
+	Issuer   string `yaml:"issuer"`
+	Audience string `yaml:"audience"`
+	Kind     string `yaml:"kind"`
+	JWKSURL  string `yaml:"jwksURL"`
+	JWKSFile string `yaml:"jwksFile"`
+	// JWKSTokenFile holds a bearer token sent to JWKSURL, and nowhere else.
+	JWKSTokenFile string `yaml:"jwksTokenFile"`
+	CAFile        string `yaml:"caFile"`
+	GroupsClaim   string `yaml:"groupsClaim"`
 	// ActsFor lists the workloads that may state a job's team.
 	ActsFor []ActsFor `yaml:"actsFor"`
 }
@@ -401,6 +403,9 @@ func (c Config) validate() error {
 		}
 		if s.JWKSURL != "" && s.JWKSFile != "" {
 			add("%s: give jwksURL or jwksFile, not both", at)
+		}
+		if s.JWKSTokenFile != "" && s.JWKSURL == "" {
+			add("%s: jwksTokenFile requires jwksURL, the only address the token is sent to", at)
 		}
 	}
 	errs = append(errs, c.validateActsFor()...)

@@ -7,7 +7,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/aimd54/saravus/internal/token"
 )
@@ -42,6 +45,58 @@ func TestAMissingOrEmptyFileIsAnError(t *testing.T) {
 	for _, path := range []string{filepath.Join(dir, "missing"), empty} {
 		if tok, err := token.File(path)(context.Background()); err == nil {
 			t.Errorf("File(%s) = %q, nil; want an error", filepath.Base(path), tok)
+		}
+	}
+}
+
+// A projected token is a link to a link.
+func TestALinkIsFollowed(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "v1"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "v1", "token"), []byte("tok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for link, to := range map[string]string{"..data": "v1", "token": "..data/token"} {
+		if err := os.Symlink(to, filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := token.File(filepath.Join(dir, "token"))(context.Background()); err != nil || got != "tok" {
+		t.Fatalf("File() = %q, %v; want tok", got, err)
+	}
+}
+
+func TestAPipeIsRefusedWithoutWaiting(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pipe")
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := token.File(path)(context.Background()); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), path+" is not a regular file") {
+			t.Fatalf("err %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("reading a pipe waits for a writer")
+	}
+}
+
+func TestTheFileHasASizeLimit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "token")
+	for size, ok := range map[int]bool{64 << 10: true, 64<<10 + 1: false} {
+		if err := os.WriteFile(path, []byte(strings.Repeat("a", size)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := token.File(path)(context.Background())
+		if (err == nil) != ok || ok && len(got) != size {
+			t.Errorf("%d bytes: %d read, err %v", size, len(got), err)
+		}
+		if !ok && (!strings.Contains(err.Error(), path+" is over 65536 bytes") || strings.Contains(err.Error(), "aaa")) {
+			t.Errorf("err %.200v", err)
 		}
 	}
 }

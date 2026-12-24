@@ -12,6 +12,9 @@ senders:
     audience: saravus
     kind: workload
     jwksURL: https://kubernetes.default.svc.cluster.local/openid/v1/jwks
+    # A file holding a bearer token to send to jwksURL, for an API server
+    # that refuses anonymous requests. It is read before each fetch.
+    jwksTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
     caFile: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
     # Workloads that send for many teams. Each may state a job's team, in
     # the Saravus-Team header, and is trusted with it; without the header a

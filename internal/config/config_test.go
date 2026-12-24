@@ -128,6 +128,8 @@ func TestRefused(t *testing.T) {
 		{"senders:\n  - {issuer: https://a.internal, audience: a, kind: robot}\n", `kind "robot"`},
 		{"senders:\n  - {issuer: https://a.internal, audience: a, kind: workload, groupsClaim: g}\n", "groupsClaim"},
 		{"senders:\n  - {issuer: https://a.internal, audience: a, kind: workload, jwksURL: https://a.internal/k, jwksFile: /k}\n", "both"},
+		{"senders:\n  - {issuer: https://a.internal, audience: a, kind: workload, jwksTokenFile: /t}\n", "senders[0]: jwksTokenFile requires jwksURL"},
+		{"senders:\n  - {issuer: https://a.internal, audience: a, kind: workload, jwksFile: /k, jwksTokenFile: /t}\n", "senders[0]: jwksTokenFile requires jwksURL"},
 		{"senders:\n  - {issuer: https://a.internal, audience: a, kind: person}\n  - {issuer: https://a.internal, audience: b, kind: person}\n", "twice"},
 		{"ownership:\n  datasets:\n    - {match: '(', team: x}\n", "datasets[0]"},
 		{"ownership:\n  workloads:\n    - {match: '^x$'}\n", "team"},

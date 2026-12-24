@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -33,6 +34,8 @@ type Issuer struct {
 
 	jwksURI  string // named by discovery in place of URL/keys
 	redirect string // where URL/keys redirects
+	needs    string // the token URL/keys asks for
+	auth     []string
 }
 
 type hang struct{ asked, release chan struct{} }
@@ -59,9 +62,15 @@ func NewIssuer(t *testing.T) *Issuer {
 		if i.isDown(w) {
 			return
 		}
+		auth := r.Header.Get("Authorization")
 		i.mu.Lock()
-		to := i.redirect
+		to, needs := i.redirect, i.needs
+		i.auth = append(i.auth, auth)
 		i.mu.Unlock()
+		if needs != "" && auth != "Bearer "+needs {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
 		if to != "" {
 			http.Redirect(w, r, to, http.StatusFound)
 			return
@@ -116,6 +125,17 @@ func (i *Issuer) DiscoverKeysAt(uri string) { i.mu.Lock(); i.jwksURI = uri; i.mu
 
 // RedirectKeys makes the key set's address redirect to to.
 func (i *Issuer) RedirectKeys(to string) { i.mu.Lock(); i.redirect = to; i.mu.Unlock() }
+
+// RequireToken makes the key set's address answer 401 to any other bearer
+// token, as a cluster that refuses anonymous requests does.
+func (i *Issuer) RequireToken(token string) { i.mu.Lock(); i.needs = token; i.mu.Unlock() }
+
+// KeyRequests lists the Authorization header of each request for the keys.
+func (i *Issuer) KeyRequests() []string {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return slices.Clone(i.auth)
+}
 
 // Rotate replaces the signing key with a new one under a new key ID.
 func (i *Issuer) Rotate() {

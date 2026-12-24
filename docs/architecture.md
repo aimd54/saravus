@@ -211,6 +211,25 @@ fetched, intake answers 503 rather than 401, which OpenLineage's clients
 send again after `Retry-After`. They give up within seconds and drop the
 event ([senders.md](senders.md) says when).
 
+An issuer that refuses anonymous requests, as a Kubernetes API server does
+by default, is sent the token in the sender's `jwksTokenFile`. The setting
+requires `jwksURL`, and the token goes to that address alone: discovery is
+not used, and a redirect is not followed but counts as a failed fetch. The
+file is read before each fetch, so a renewed token is used at once.
+
+| The token file is missing, empty, unreadable, over 64 KiB or not a regular file (a link to one will do) | What happens |
+|---|---|
+| when intake starts | it exits 1, naming the file |
+| later | the fetch fails before any request: a sender whose key is known is still accepted, one whose key is not gets 503, and the log names the file. The next fetch reads it again |
+
+Intake puts the token in no log line, error or answer. A server could
+repeat it in an answer that cannot be parsed, so an error from a request
+that carried it quotes nothing the server sent: it gives the address and
+either the status code or one of a few fixed causes, such as `no answer in
+time` or `the answer could not be read`. One case is left: Go's HTTP client
+logs what a server sends on a connection before it is asked anything, and a
+server that kept the token could send it there.
+
 Engines load the token providers in `senders/`, which read the token from
 its file for every event; [senders.md](senders.md) sets them up.
 
@@ -440,7 +459,8 @@ dataset's `namespace/name` matches wherever the pattern finds it, so a
 dataset pattern starts with `^`. The first pattern that matches names the
 team, with `$1` and so on taken from it. An issuer and its keys must use
 https, except on a loopback address: a `jwksURL`, the key set's address
-from discovery and every redirect while fetching the keys.
+from discovery and every redirect while fetching the keys. With a
+`jwksTokenFile` no redirect is followed.
 
 Engines name one table in different ways, so `datasets.aliases` gives
 each of those names the same one, at intake

@@ -20,6 +20,8 @@ import (
 
 	goidc "github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-jose/go-jose/v4"
+
+	"github.com/aimd54/saravus/internal/token"
 )
 
 var (
@@ -36,6 +38,9 @@ const timeout = 5 * time.Second
 type IssuerOptions struct {
 	Issuer, Audience          string
 	JWKSURL, JWKSFile, CAFile string
+	// JWKSTokenFile holds a bearer token to send to JWKSURL, which it
+	// requires: no other address is ever sent it.
+	JWKSTokenFile string
 }
 
 // Issuer verifies the tokens an issuer signs for one audience.
@@ -45,8 +50,8 @@ type Issuer struct {
 	verifier *goidc.IDTokenVerifier
 }
 
-// NewIssuer reads the key and CA files now and fetches nothing until the
-// first token.
+// NewIssuer reads the key, token and CA files now and fetches nothing until
+// the first token. The token file is read again before each fetch.
 func NewIssuer(o IssuerOptions) (*Issuer, error) {
 	client := &http.Client{Timeout: timeout, CheckRedirect: secureRedirects}
 	if o.CAFile != "" {
@@ -60,14 +65,14 @@ func NewIssuer(o IssuerOptions) (*Issuer, error) {
 		}
 		client.Transport = &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}
 	}
-	ks := &keySet{client: client, refetch: 30 * time.Second, jwksURL: func(ctx context.Context) (string, error) {
+	ks := &keySet{client: client, token: token.None, refetch: 30 * time.Second, jwksURL: func(ctx context.Context) (string, error) {
 		if o.JWKSURL != "" {
 			return o.JWKSURL, nil
 		}
 		var d struct {
 			JWKSURI string `json:"jwks_uri"`
 		}
-		if err := get(ctx, client, discoveryURL(o.Issuer), &d); err != nil {
+		if err := get(ctx, client, discoveryURL(o.Issuer), "", &d); err != nil {
 			return "", err
 		}
 		if d.JWKSURI == "" {
@@ -75,6 +80,15 @@ func NewIssuer(o IssuerOptions) (*Issuer, error) {
 		}
 		return d.JWKSURI, nil
 	}}
+	if o.JWKSTokenFile != "" {
+		if o.JWKSURL == "" {
+			return nil, fmt.Errorf("%s: a token for the keys requires their address", o.Issuer)
+		}
+		ks.token = token.File(o.JWKSTokenFile)
+		if _, err := ks.token(context.Background()); err != nil {
+			return nil, fmt.Errorf("%s: the keys' address: %w", o.Issuer, err)
+		}
+	}
 	if o.JWKSFile != "" {
 		b, err := os.ReadFile(o.JWKSFile)
 		if err != nil {

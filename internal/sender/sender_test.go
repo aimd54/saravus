@@ -8,6 +8,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -125,6 +127,21 @@ func TestAnUnreadableKeyFileIsRefusedAtStart(t *testing.T) {
 	cfg := config.Sender{Issuer: "https://a.internal", Audience: "saravus", Kind: "workload", JWKSFile: "/nonexistent/jwks.json"}
 	if _, err := sender.New([]config.Sender{cfg}); err == nil || !strings.Contains(err.Error(), "jwks.json") {
 		t.Fatalf("err %v", err)
+	}
+}
+
+func TestTheKeysAreAskedForWithTheConfiguredToken(t *testing.T) {
+	i := sendertest.NewIssuer(t)
+	i.RequireToken("reader")
+	file := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(file, []byte("reader\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := workload(i)
+	cfg.JWKSURL, cfg.JWKSTokenFile = i.URL+"/keys", file
+	s, err := verifier(t, cfg).Verify(ctx, i.Workload(t, "team-sales", "saravus"))
+	if err != nil || s.Namespace != "team-sales" {
+		t.Fatalf("sender %+v, err %v", s, err)
 	}
 }
 

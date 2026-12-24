@@ -5,17 +5,22 @@ package oidc
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
 
 	"github.com/aimd54/saravus/internal/config"
+	"github.com/aimd54/saravus/internal/token"
 )
 
 var algs = []jose.SignatureAlgorithm{jose.RS256, jose.ES256}
@@ -27,6 +32,7 @@ var algs = []jose.SignatureAlgorithm{jose.RS256, jose.ES256}
 type keySet struct {
 	client  *http.Client
 	jwksURL func(ctx context.Context) (string, error)
+	token   token.Source // sent to jwksURL
 	static  bool
 	refetch time.Duration
 
@@ -107,8 +113,12 @@ func (k *keySet) fetch(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	bearer, err := k.token(ctx)
+	if err != nil {
+		return err
+	}
 	var set jose.JSONWebKeySet
-	if err := get(ctx, k.client, u, &set); err != nil {
+	if err := get(ctx, k.client, u, bearer, &set); err != nil {
 		return err
 	}
 	k.mu.Lock()
@@ -128,8 +138,10 @@ func secureRedirects(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-// get reads the JSON document at url, which must be secure.
-func get(ctx context.Context, client *http.Client, url string, v any) error {
+// get reads the JSON document at url, which must be secure. A bearer token,
+// when there is one, goes to url alone: no redirect is followed with it.
+// The error then holds nothing the server sent, which may be the token.
+func get(ctx context.Context, client *http.Client, url, bearer string, v any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
@@ -137,13 +149,65 @@ func get(ctx context.Context, client *http.Client, url string, v any) error {
 	if !config.Secure(req.URL) {
 		return fmt.Errorf("%s must be fetched over https", url)
 	}
+	if bearer == "" {
+		return read(client, req, v)
+	}
+	if strings.ContainsFunc(bearer, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return errors.New("the token for the keys holds a character that cannot be sent")
+	}
+	req.Header.Set("Authorization", "Bearer "+bearer)
+	// net/http logs what a server sends on a connection kept for reuse.
+	req.Close = true
+	direct := *client
+	direct.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	err = read(&direct, req, v)
+	if err == nil {
+		return nil
+	}
+	if status := (*statusError)(nil); errors.As(err, &status) {
+		return status
+	}
+	return fmt.Errorf("%s: %w", req.URL.Redacted(), cause(err))
+}
+
+// statusError is an answer other than 200.
+type statusError struct {
+	url  string
+	code int
+}
+
+func (e *statusError) Error() string { return fmt.Sprintf("%s answered %d", e.url, e.code) }
+
+func read(client *http.Client, req *http.Request, v any) error {
 	res, err := client.Do(req)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s answered %d", url, res.StatusCode)
+		return &statusError{url: req.URL.Redacted(), code: res.StatusCode}
 	}
 	return json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(v)
+}
+
+// cause names why a request failed in fixed words. It neither quotes nor
+// wraps err, whose text can repeat what the server sent.
+func cause(err error) error {
+	var timeout net.Error
+	var name *net.DNSError
+	var cert *tls.CertificateVerificationError
+	var op *net.OpError
+	switch {
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
+		return errors.New("no answer in time")
+	case errors.As(err, &name):
+		return errors.New("the host name cannot be resolved")
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return errors.New("the connection was refused")
+	case errors.As(err, &cert):
+		return errors.New("the server's certificate is not trusted")
+	case errors.As(err, &op) && op.Op == "dial":
+		return errors.New("no connection could be made")
+	}
+	return errors.New("the answer could not be read")
 }

@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -364,5 +365,32 @@ func TestTheSizeLimitIsExact(t *testing.T) {
 	over := append(append([]byte{}, ev...), ' ')
 	if code, _, answer := r.post(t, r.token(t, "team-sales"), over); code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("one byte over: %d %s", code, answer)
+	}
+}
+
+func TestTheTokenForTheKeysIsNeitherLoggedNorAnswered(t *testing.T) {
+	iss := sendertest.NewIssuer(t)
+	iss.RequireToken("another")
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(tokenFile, []byte("canary-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	v, err := sender.New([]config.Sender{{Issuer: iss.URL, Audience: "saravus", Kind: "workload", JWKSURL: iss.URL + "/keys", JWKSTokenFile: tokenFile}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := newRig(t, func(o *intake.Options) { o.Verifier = v })
+	code, h, answer := r.post(t, iss.Workload(t, "team-sales", "saravus"), body(t, "0007-spark"))
+	if code != http.StatusServiceUnavailable || h.Get("Retry-After") != "5" {
+		t.Fatalf("%d, Retry-After %q", code, h.Get("Retry-After"))
+	}
+	if got := iss.KeyRequests(); len(got) != 1 || got[0] != "Bearer canary-token" {
+		t.Fatalf("the keys were asked for with %q", got)
+	}
+	if !strings.Contains(r.logs.String(), "answered 401") {
+		t.Fatalf("the log does not say why: %s", r.logs)
+	}
+	if strings.Contains(r.logs.String()+answer+fmt.Sprint(h), "canary-token") {
+		t.Fatalf("the token is in the log or the answer: %s %s %v", r.logs, answer, h)
 	}
 }

@@ -87,7 +87,7 @@ const (
 func NewClient(l config.Login, now func() time.Time) *Client {
 	c := &Client{cfg: l, http: &http.Client{Timeout: timeout, CheckRedirect: secureRedirects}}
 	c.credential = token.File(cmp.Or(l.AssertionFile, l.ClientSecretFile))
-	c.issuer = newIssuer(l.Issuer, l.ClientID, &keySet{client: c.http, refetch: 30 * time.Second, jwksURL: func(ctx context.Context) (string, error) {
+	c.issuer = newIssuer(l.Issuer, l.ClientID, &keySet{client: c.http, token: token.None, refetch: 30 * time.Second, jwksURL: func(ctx context.Context) (string, error) {
 		d, err := c.discover(ctx)
 		if err != nil {
 			return "", err
@@ -108,7 +108,7 @@ func (c *Client) discover(ctx context.Context) (*discovery, error) {
 		return nil, c.err
 	}
 	var d discovery
-	err := get(context.WithoutCancel(ctx), c.http, discoveryURL(c.cfg.Issuer), &d)
+	err := get(context.WithoutCancel(ctx), c.http, discoveryURL(c.cfg.Issuer), "", &d)
 	if err == nil {
 		err = d.check(c.cfg.Issuer)
 	}

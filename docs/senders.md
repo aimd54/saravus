@@ -74,6 +74,7 @@ senders:
     audience: saravus
     kind: workload
     jwksURL: https://kubernetes.default.svc.cluster.local/openid/v1/jwks
+    jwksTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
     caFile: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
 ownership:
   workloads:
@@ -83,11 +84,18 @@ ownership:
 
 - `issuer` is the token's `iss` claim, which depends on the cluster.
 - `audience` is the one the projected volume asks for.
-- The harness reads the keys from a file, with `jwksFile` in place of
-  `jwksURL` and `caFile`. Reading them from a cluster is **untested** here:
-  saravus asks without credentials, which the API server refuses unless the
-  ClusterRole `system:service-account-issuer-discovery` is bound to
-  `system:unauthenticated`.
+- `jwksTokenFile` is a token sent with the request for the keys, which the
+  API server refuses to anonymous callers by default. It is not the token
+  that senders present: it is for the API server, as the one Kubernetes
+  mounts in intake's own pod is. By default Kubernetes binds the ClusterRole
+  `system:service-account-issuer-discovery` to every ServiceAccount, which
+  is enough. Bind no other role to intake's ServiceAccount: whoever obtains
+  the token has its rights. The file is read before each fetch, and intake
+  does not start when it is missing, empty or unreadable.
+- Checked by hand on Kubernetes 1.36.1: intake's verifier, outside the
+  cluster, got 403 for the keys without the token and accepted a
+  ServiceAccount's token with it. The harness reads the keys from a file,
+  with `jwksFile` in place of `jwksURL`, `jwksTokenFile` and `caFile`.
 - The namespace the pod runs in decides the team, not the namespace in the
   engine's settings. The first event fixes a job's team, and an event for
   that job from another team is refused.

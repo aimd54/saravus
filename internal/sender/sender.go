@@ -57,12 +57,13 @@ type Verifier struct {
 	issuers map[string]*issuer
 }
 
-// New prepares a verifier. It reads key and CA files now and fetches
-// nothing until the first token.
+// New prepares a verifier. It reads key, token and CA files now and
+// fetches nothing until the first token.
 func New(cfgs []config.Sender) (*Verifier, error) {
 	v := &Verifier{issuers: map[string]*issuer{}}
 	for _, c := range cfgs {
-		i, err := oidc.NewIssuer(oidc.IssuerOptions{Issuer: c.Issuer, Audience: c.Audience, JWKSURL: c.JWKSURL, JWKSFile: c.JWKSFile, CAFile: c.CAFile})
+		i, err := oidc.NewIssuer(oidc.IssuerOptions{Issuer: c.Issuer, Audience: c.Audience,
+			JWKSURL: c.JWKSURL, JWKSFile: c.JWKSFile, JWKSTokenFile: c.JWKSTokenFile, CAFile: c.CAFile})
 		if err != nil {
 			return nil, err
 		}
