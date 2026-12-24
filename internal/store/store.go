@@ -28,7 +28,10 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/aimd54/saravus/internal/lineage"
 	"github.com/aimd54/saravus/internal/owner"
@@ -40,6 +43,8 @@ var (
 	ErrClaimed = errors.New("the job belongs to another team or sender")
 	// ErrRunMoved reports a run already recorded under another job.
 	ErrRunMoved = errors.New("the run is recorded under another job")
+	// ErrInvalid reports an event with a value no store can hold.
+	ErrInvalid = errors.New("the event cannot be recorded")
 	// ErrUnavailable reports a store that cannot be reached.
 	ErrUnavailable = errors.New("the store cannot be reached")
 )
@@ -103,6 +108,35 @@ type Record struct {
 	Edges []EdgeClaim
 	// Run is set for a run event.
 	Run *RunUpdate
+}
+
+// Check refuses, with ErrInvalid, what Postgres cannot hold: a job or
+// dataset whose name lineage.Ref.Check refuses, and text that has a NUL or
+// is not UTF-8.
+func (r Record) Check() error {
+	text := []string{r.Sender}
+	var refs []lineage.Ref
+	if r.Job != nil {
+		refs = append(refs, r.Job.Ref)
+		text = append(text, r.Job.Integration)
+	}
+	for _, d := range r.Datasets {
+		refs = append(refs, d.Ref)
+	}
+	if r.Run != nil {
+		text = append(text, r.Run.Parent, r.Run.Error, r.Run.EngineID)
+	}
+	for _, ref := range refs {
+		if err := ref.Check(); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalid, err)
+		}
+	}
+	for _, s := range text {
+		if strings.ContainsRune(s, 0) || !utf8.ValidString(s) {
+			return fmt.Errorf("%w: it holds a NUL character, or text that is not UTF-8", ErrInvalid)
+		}
+	}
+	return nil
 }
 
 // JobSender is the sender a job first recorded by r keeps: r's when it is
@@ -237,8 +271,9 @@ type Pruned struct {
 // Store is where lineage is recorded.
 type Store interface {
 	// Record applies one accepted event. It reports false, changing
-	// nothing, for an event whose Key is already recorded, and
-	// ErrClaimed first for an event that may not write to its job.
+	// nothing, for an event whose Key is already recorded, ErrInvalid
+	// for one Record.Check refuses, and ErrClaimed before anything else
+	// for an event that may not write to its job.
 	Record(ctx context.Context, r Record) (bool, error)
 	// Graph returns every dataset, job and edge, each list ordered by
 	// FirstSeen, then namespace, then name.

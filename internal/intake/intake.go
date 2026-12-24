@@ -183,6 +183,11 @@ func (h *handler) lineage(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusForbidden, err.Error())
 		return
 	}
+	if err := rec.Check(); err != nil {
+		log.Warn("event refused", "reason", err.Error())
+		refuse(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	log = log.With("team", rec.Team)
 	stored, err := h.o.Store.Record(r.Context(), rec)
 	switch {
@@ -193,6 +198,10 @@ func (h *handler) lineage(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrRunMoved):
 		log.Warn("event refused", "reason", err.Error(), "run", e.RunID)
 		refuse(w, http.StatusConflict, err.Error())
+		return
+	case errors.Is(err, store.ErrInvalid):
+		log.Warn("event refused", "reason", err.Error())
+		refuse(w, http.StatusBadRequest, store.ErrInvalid.Error())
 		return
 	case errors.Is(err, store.ErrUnavailable):
 		log.Error("event not stored", "err", err)

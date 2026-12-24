@@ -114,7 +114,11 @@ in order:
 5. the body arrives within 30 seconds and within the size limit;
 6. the body passes the specification's JSON schema, from spec 2-0-2,
    embedded and compiled at start with formats asserted;
-7. the sender may send for the event's job.
+7. the sender may send for the event's job;
+8. its names can be recorded: valid UTF-8 without a NUL character, and at
+   most 1300 bytes for the namespace and name of a job, or of a dataset
+   after its alias. An index entry holds one of each, and Postgres limits
+   its length.
 
 `internal/lineage` declares the event envelope itself, field for field
 from the schema, and decodes facets with the OpenLineage Go client's
@@ -156,7 +160,7 @@ The answers:
 | Status | When |
 |---|---|
 | 200 | stored, `{"status":"stored"}`, or already stored, `{"status":"duplicate"}` |
-| 400 | the schema refuses the body, or it cannot be read, or a listed sender's `Saravus-Team` does not name one team |
+| 400 | the schema refuses the body, or it cannot be read, or it holds a name or value that cannot be recorded, or a listed sender's `Saravus-Team` does not name one team |
 | 401 | the token is missing or invalid |
 | 403 | the sender may not send for the job or its job namespace, another team or sender owns the job, or a sender that is not listed sent `Saravus-Team` |
 | 408 | the body takes longer than 30 seconds to arrive |

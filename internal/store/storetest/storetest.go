@@ -52,6 +52,8 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"AParentThatNamesNoRunEndsTheClimb", aParentThatNamesNoRunEndsTheClimb},
 		{"EveryJobsRunsAreReadAtOnce", everyJobsRunsAreReadAtOnce},
 		{"ARunKeepsTheLatestEngineID", aRunKeepsTheLatestEngineID},
+		{"AnEventItCannotHoldIsRefused", anEventItCannotHoldIsRefused},
+		{"TheLongestNamesAreHeld", theLongestNamesAreHeld},
 		{"PingAnswers", func(t *testing.T, s store.Store) {
 			if err := s.Ping(context.Background()); err != nil {
 				t.Fatal(err)

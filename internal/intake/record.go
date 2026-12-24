@@ -134,7 +134,8 @@ func run(e lineage.Event, integration string) *store.RunUpdate {
 		u.Parent = strings.ToLower(f.ParentRunFacet.Run.RunID)
 	}
 	if f.ErrorMessageRunFacet != nil && e.Type == lineage.Fail {
-		u.Error = f.ErrorMessageRunFacet.Message
+		// Postgres holds no NUL.
+		u.Error = strings.ReplaceAll(f.ErrorMessageRunFacet.Message, "\x00", "\ufffd")
 	}
 	if f.NominalTimeRunFacet != nil && integration == "AIRFLOW" {
 		t := f.NominalTimeRunFacet.NominalStartTime

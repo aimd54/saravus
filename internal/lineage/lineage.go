@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/OpenLineage/openlineage/client/go/pkg/facets"
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -83,6 +84,33 @@ type Ref struct {
 // String joins the namespace and the name with a slash, the form
 // ownership patterns match.
 func (r Ref) String() string { return r.Namespace + "/" + r.Name }
+
+// MaxRef is the longest namespace and name together, in bytes. An edge's
+// index entry holds a job's and a dataset's, and Postgres refuses one over
+// a third of a page.
+const MaxRef = 1300
+
+// ErrName reports a job or dataset whose name cannot be recorded.
+var ErrName = errors.New("a job's or dataset's name cannot be recorded")
+
+// Check refuses a name no store can hold: one with a NUL, one that is not
+// UTF-8, or one over MaxRef. Decoding JSON puts U+FFFD where a body was not
+// UTF-8, so a name that holds it is refused too: several names may have
+// become that one.
+func (r Ref) Check() error {
+	for _, s := range []string{r.Namespace, r.Name} {
+		switch {
+		case strings.ContainsRune(s, 0):
+			return fmt.Errorf("%w: it holds a NUL character", ErrName)
+		case strings.ContainsRune(s, utf8.RuneError):
+			return fmt.Errorf("%w: it is not valid UTF-8", ErrName)
+		}
+	}
+	if len(r.Namespace)+len(r.Name) > MaxRef {
+		return fmt.Errorf("%w: its namespace and name hold over %d bytes", ErrName, MaxRef)
+	}
+	return nil
+}
 
 // Job is a job with its decoded facets.
 type Job struct {

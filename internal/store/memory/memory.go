@@ -70,6 +70,9 @@ func usp(t *time.Time) *time.Time {
 }
 
 func (s *Store) Record(_ context.Context, r store.Record) (bool, error) {
+	if err := r.Check(); err != nil {
+		return false, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if r.Job != nil {

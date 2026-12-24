@@ -131,13 +131,20 @@ func (s *Store) Ping(ctx context.Context) error {
 	return classify(s.pool.Ping(ctx))
 }
 
-// classify wraps errors that mean the database cannot be reached.
+// classify wraps errors that mean the database cannot be reached, or
+// cannot hold a value.
 func classify(err error) error {
 	if err == nil || errors.Is(err, store.ErrUnavailable) {
 		return err
 	}
 	if unreachable(err) {
 		return fmt.Errorf("%w: %w", store.ErrUnavailable, err)
+	}
+	// Class 22 is a data exception, and 54 a limit exceeded, such as an
+	// index entry's length.
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && (strings.HasPrefix(pg.Code, "22") || strings.HasPrefix(pg.Code, "54")) {
+		return fmt.Errorf("%w: %w", store.ErrInvalid, err)
 	}
 	return err
 }
@@ -168,6 +175,9 @@ func utcp(t *time.Time) *time.Time {
 }
 
 func (s *Store) Record(ctx context.Context, r store.Record) (bool, error) {
+	if err := r.Check(); err != nil {
+		return false, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	ok, err := s.record(ctx, r)
