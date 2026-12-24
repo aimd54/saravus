@@ -3,11 +3,16 @@
 
 package health
 
-import "github.com/aimd54/saravus/internal/journey"
+import (
+	"slices"
+
+	"github.com/aimd54/saravus/internal/journey"
+)
 
 // MarkRisk marks every hop downstream of a late or failed one, naming the
 // nearest origin: a late or failed hop that no other one feeds. Nothing
-// passes through a collapsed box, and a box is never marked.
+// passes through a collapsed box, and a box is never marked. Its cost grows
+// with the hops and edges, however many are late or failed.
 func MarkRisk(g *journey.Graph) {
 	at := make(map[string]int, len(g.Hops))
 	for i, h := range g.Hops {
@@ -21,58 +26,118 @@ func MarkRisk(g *journey.Graph) {
 			next[from] = append(next[from], to)
 		}
 	}
-	// spread visits what the sources feed, nearest first, and gives the
-	// source that reached each hop, or -1.
-	spread := func(sources []int) []int {
-		by := make([]int, len(g.Hops))
-		for i := range by {
-			by[i] = -1
-		}
-		queue := append([]int(nil), sources...)
-		for _, s := range sources {
-			by[s] = s
-		}
-		for len(queue) > 0 {
-			n := queue[0]
-			queue = queue[1:]
-			for _, to := range next[n] {
-				if by[to] < 0 {
-					by[to] = by[n]
-					queue = append(queue, to)
-				}
-			}
-		}
-		return by
+	// by is the origin that reached each hop, nearest first, or -1.
+	by := make([]int, len(g.Hops))
+	for i := range by {
+		by[i] = -1
 	}
-	var bad []int
-	for i, h := range g.Hops {
-		if h.State == journey.StateFailed || h.State == journey.StateLate {
-			bad = append(bad, i)
-		}
+	queue := origins(g.Hops, next)
+	for _, o := range queue {
+		by[o] = o
 	}
-	// On a cycle, two bad hops feed each other; the first in the graph's
-	// order is then the origin.
-	fed := map[int]bool{}
-	for _, b := range bad {
-		if fed[b] {
-			continue
-		}
-		by := spread([]int{b})
-		for _, other := range bad {
-			if other != b && by[other] >= 0 {
-				fed[other] = true
+	for i := 0; i < len(queue); i++ {
+		for _, to := range next[queue[i]] {
+			if by[to] < 0 {
+				by[to] = by[queue[i]]
+				queue = append(queue, to)
 			}
 		}
 	}
-	var origins []int
-	for _, b := range bad {
-		if !fed[b] {
-			origins = append(origins, b)
-		}
-	}
-	for i, origin := range spread(origins) {
+	for i, origin := range by {
 		if origin >= 0 && origin != i {
 			g.Hops[i].AtRisk = &journey.AtRisk{Cause: g.Hops[origin].ID}
 		}
 	}
+}
+
+// origins gives the late or failed hops that no other one feeds, in the
+// graph's order. Those on one cycle feed each other; the first in the
+// graph's order then stands for them.
+func origins(hops []journey.Hop, next [][]int) []int {
+	cycles, of := components(next)
+	fed := make([]bool, len(cycles))
+	var out []int
+	// What feeds a component comes after it in cycles.
+	for c, members := range slices.Backward(cycles) {
+		first := -1
+		for _, m := range members {
+			if s := hops[m].State; (s == journey.StateFailed || s == journey.StateLate) && (first < 0 || m < first) {
+				first = m
+			}
+		}
+		if first >= 0 && !fed[c] {
+			out = append(out, first)
+		}
+		if first < 0 && !fed[c] {
+			continue
+		}
+		for _, m := range members {
+			for _, to := range next[m] {
+				if of[to] != c {
+					fed[of[to]] = true
+				}
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// components groups the hops that reach each other, by Tarjan's algorithm
+// without recursion. A group comes before every group that feeds it. of
+// gives each hop's group.
+func components(next [][]int) (groups [][]int, of []int) {
+	type step struct{ hop, edge int }
+	order, low := make([]int, len(next)), make([]int, len(next)) // order 0 is not visited
+	of = make([]int, len(next))
+	for i := range of {
+		of[i] = -1
+	}
+	var open []int
+	var path []step
+	visited := 0
+	enter := func(n int) {
+		visited++
+		order[n], low[n] = visited, visited
+		open, path = append(open, n), append(path, step{hop: n})
+	}
+	for start := range next {
+		if order[start] != 0 {
+			continue
+		}
+		enter(start)
+		for len(path) > 0 {
+			s := &path[len(path)-1]
+			n := s.hop
+			if s.edge < len(next[n]) {
+				to := next[n][s.edge]
+				s.edge++
+				if order[to] == 0 {
+					enter(to)
+				} else if of[to] < 0 {
+					low[n] = min(low[n], order[to])
+				}
+				continue
+			}
+			path = path[:len(path)-1]
+			if len(path) > 0 {
+				up := path[len(path)-1].hop
+				low[up] = min(low[up], low[n])
+			}
+			if low[n] != order[n] {
+				continue
+			}
+			i := len(open) - 1
+			for open[i] != n {
+				i--
+			}
+			group := slices.Clone(open[i:])
+			open = open[:i]
+			for _, m := range group {
+				of[m] = len(groups)
+			}
+			groups = append(groups, group)
+		}
+	}
+	return groups, of
 }
