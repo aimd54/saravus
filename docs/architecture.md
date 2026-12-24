@@ -148,7 +148,7 @@ and the event is kept. A test pins the envelope to the schema, and
 another fails if the binary links the client's event or transport
 packages.
 
-An event is recorded once. Its deduplication key is the run, the
+An event is recorded once. Its deduplication key is the job, the run, the
 transition and the event time, or for a job or dataset event the job or
 dataset and the time; a repeat is answered as a success, unless its
 sender may not write to its job, and changes nothing, even when it names
@@ -161,12 +161,19 @@ the order they arrive in does not matter: a FAIL counts over an ABORT,
 and either over a COMPLETE; a dataset's team counts over `unowned`; any
 value counts over an absent one; and otherwise the greatest value does,
 text in byte order. A dataset's team and topic, a job's kind and
-integration, and a run's outcome, error and rows are each taken together
-from one event. Three things do depend on arrival: a job's team, with the
-listed sender that recorded it, and a run's job are fixed by the first event
-recorded, which refuses later events that disagree, and of two events with
-one deduplication key only the first is recorded
+integration, a run's outcome, error and rows, and its parent's ID and job
+are each taken together from one event. Two things do depend on arrival: a
+job's team, with the listed sender that recorded it, is fixed by the first
+event recorded, which refuses later events that disagree, and of two events
+with one deduplication key only the first is recorded
 ([ADR-0018](adr/0018-tied-events.md)).
+
+A run is its job and its ID
+([ADR-0023](adr/0023-a-run-is-its-job-and-its-id.md)). Engines do not
+always draw IDs at random, and two jobs whose events give one ID each have
+their own run. A run finds the run above it by the ID and the job its event
+names. A parent whose job is missing, has no name or could not be recorded
+keeps its ID and leads to no run, and the event is stored.
 
 A run's outcome is its latest FAIL or ABORT, or without one its latest
 COMPLETE, since Spark follows a failed write's FAIL with a COMPLETE
@@ -184,7 +191,6 @@ The answers:
 | 401 | the token is missing or invalid |
 | 403 | the sender may not send for the job or its job namespace, another team or sender owns the job, or a sender that is not listed sent `Saravus-Team` |
 | 408 | the body takes longer than 30 seconds to arrive |
-| 409 | the run is already recorded under another job |
 | 413 | the body exceeds `intake.maxEventBytes` |
 | 415 | the body is not declared as JSON |
 | 429 | the sender is above its rate, with `Retry-After` |
@@ -369,8 +375,7 @@ An input whose name intake refuses is left out, and the query is recorded
 without it: a log line gives the query and how many were left out.
 
 Each query gives a START at its creation and a COMPLETE or FAIL at its
-end, for one run with a random UUID: an ID worked out from the query's
-could be sent first by someone else. They carry the rows written, except
+end, for one run with a random UUID. They carry the rows written, except
 for a `DELETE`, and never the statement or its plan. A failure is
 described by Trino's error code and type, since its message can quote the
 query's values.
@@ -418,7 +423,7 @@ sent.
 | 502 or 504, or a connection that ends without an answer | tries this query again after the same waits, and sends other jobs' meanwhile |
 | another 5xx | the same, ten times in all, then drops the query |
 | any other refusal, a redirect included | logs it and drops the query |
-| 409, or `duplicate` for an event never sent before | the same, as a sign that another sender uses the run's ID |
+| `duplicate` for an event never sent before | the same, as a sign that another sender uses the run's ID |
 
 At most `relay.queue` queries wait, and 64 MiB of events. A full queue
 drops the queries being tried again first, then its oldest, never the
@@ -592,7 +597,9 @@ pool) and memory (`internal/store/memory`, for tests). One contract suite,
 
 Postgres holds five tables of lineage: `datasets`, `jobs`, `edges` (a job
 reads or writes a dataset), `runs` and `events` (the raw events, with
-sender and team, keyed by the deduplication key). Each event is applied in one
+sender and team, keyed by the deduplication key). The key of `runs` is the
+run's ID, then its job's namespace and name; the parent's ID and job are
+columns that need not name a recorded run. Each event is applied in one
 transaction that inserts its key first, so a repeat, even one sent
 concurrently, changes nothing. It then locks rows in one order, whatever
 order the event names them in: datasets by name, the job, the job's edges by
@@ -611,7 +618,8 @@ it changed: the event's job and the datasets it names. `Prune` does the
 same for each hop it deletes something of
 ([ADR-0021](adr/0021-the-change-list.md)). `Changed` returns the hops noted
 since a cursor, with the jobs of the runs up to 10 levels below a changed
-run, since those read their schedule and failure reason from it. `Hops`
+run, found by its ID and its job, since those read their schedule and failure
+reason from it. `Hops`
 returns the rows, edges and runs of some hops in one read.
 
 The cursor is the Postgres snapshot of the last read. The next read takes
@@ -647,6 +655,19 @@ a migration locks at most one of the tables an event writes to: holding
 one and waiting for another could deadlock with an event. Events wait
 while an index is built on such a table, and get a 503 when that takes
 over 5 seconds.
+
+Migration 10, `run_key`, changes the key of `runs`, which an `intake` from
+before it cannot use. Stop every such `intake` before the first `intake` or
+`web` that knows this migration starts. One left running answers 500, without
+`Retry-After`, to every run event from then on, and those events are lost
+unless their sender tries again later; it still stores events of a job or a
+dataset alone. While the parents are filled in, just before, it stores most
+events as usual, but one for a run already filled in waits for the rest, as
+do later events of its job, and gets a 503 with `Retry-After` past 5 seconds.
+A `web` from before the migration goes on reading, but has no index left to
+find the runs below a changed one with. On a database with hundreds of
+thousands of runs, its read of the list of changes can take seconds and then
+time out, over and over. Replace every `web` right after the migration.
 
 Errors that mean the database cannot be reached become one "unavailable"
 error, which intake and the journey API answer with 503.
@@ -789,7 +810,7 @@ that still `continues` has more.
 | Served | What is withheld |
 |---|---|
 | Inputs, outputs, evidence and status of the viewer's dataset | the names of other teams' jobs; several of one team are listed once |
-| The history of the viewer's dataset | for another team's run: its ID, which is replaced, its failure reason, and its row count, which covers every table it wrote |
+| The history of the viewer's dataset | for another team's run: its ID, which is replaced by one that two jobs' runs never share, its failure reason, and its row count, which covers every table it wrote |
 | A failed run of the viewer's job | a reason taken from a run above it that belongs to another team |
 | The cadence and the state of the viewer's job | a schedule taken from a run above it that belongs to another team |
 | The lag of another team's stream on the viewer's topic | the metrics API's error message, which can quote the job's name |
@@ -818,7 +839,10 @@ which each of its edges fades, and a state compares those with the time.
 
 A job is judged by its outermost runs: a run below another run of the
 same job is a part of it. The store climbs at most 10 runs above each one
-for the nearest schedule and, for a failure, the nearest error message.
+for the nearest schedule and, for a failure, the nearest error message. Each
+step up needs the parent's ID and its job, and looks the run up by them in
+one index, whatever the planner expects: many runs of one ID or of one job
+do not make it read more.
 Drawing a journey reads every job's outermost runs in one query: the
 newest runs of each job, twice as many as it needs, climbed from all at
 once. A job with more parts than that is read again on its own. The

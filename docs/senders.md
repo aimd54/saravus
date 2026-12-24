@@ -197,6 +197,15 @@ AIRFLOW__OPENLINEAGE__NAMESPACE=team-sales
 AIRFLOW__OPENLINEAGE__TRANSPORT='{"type": "http", "url": "https://saravus-intake.internal", "endpoint": "/api/v1/lineage", "auth": {"type": "saravus_openlineage.FileTokenProvider", "tokenFile": "/var/run/secrets/saravus/token"}}'
 ```
 
+**Give each Airflow instance a namespace of its own.** The provider works
+a run's ID out from this setting, the DAG, the logical date and how often the
+DAG run was cleared, and for a task also from its name, its try and its map
+index. Two instances that share the namespace, and have a DAG of one name on
+one schedule, send the same jobs with the same run IDs. saravus then shows two
+runs as one, and a failure in either instance counts for both. Names such as
+`team-sales-reports` and `team-sales-exports` keep them apart. Changing the
+namespace makes new jobs; the old ones keep their history and get no new run.
+
 The scheduler sends the events of DAG runs, and the process that runs a
 task sends the task's. Both need the module, the settings and the token.
 The harness ran `airflow standalone`; workers in pods of their own are
