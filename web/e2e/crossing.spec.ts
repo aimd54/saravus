@@ -5,9 +5,13 @@ import { expect, test, type Page } from '@playwright/test';
 
 const CROSSING = '/journey/delivery-performance?direction=upstream&depth=7';
 
-async function drawn(page: Page) {
-  await page.goto(CROSSING);
-  await expect(page.locator('[data-hop]')).toHaveCount(9);
+async function drawn(page: Page, url = CROSSING, hops = 6) {
+  await page.goto(url);
+  await laidOut(page, hops);
+}
+
+async function laidOut(page: Page, hops: number) {
+  await expect(page.locator('[data-hop]')).toHaveCount(hops);
   await expect(page.getByTestId('canvas')).toHaveAttribute('data-layout', 'done');
   await expect(page.getByTestId('canvas')).toHaveAttribute('data-tween', 'idle');
   await page.evaluate(() => document.fonts.ready);
@@ -22,16 +26,25 @@ for (const theme of ['dark', 'light'] as const) {
   });
 }
 
-test('Tab goes along the path, through the boxes', async ({ page }) => {
+for (const theme of ['dark', 'light'] as const) {
+  test(`a box opened in the ${theme} theme`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript((t) => localStorage.setItem('saravus.theme', t), theme);
+    await drawn(page, `${CROSSING}&through=upstream:team-finance`, 7);
+    await expect(page).toHaveScreenshot(`crossing-opened-${theme}.png`, { mask: [page.locator('.sv-live')] });
+  });
+}
+
+test('Tab goes along the path, from the boxes on', async ({ page }) => {
   await drawn(page);
-  await page.locator('.react-flow__node[data-id="logistics-scans"]').focus();
-  const stops = ['logistics-scans'];
-  for (let i = 0; i < 8; i++) {
+  await page.locator('.react-flow__node[data-id="team-finance"]').focus();
+  const stops = ['team-finance'];
+  for (let i = 0; i < 6; i++) {
     await page.keyboard.press('Tab');
-    stops.push((await page.evaluate(() => document.activeElement?.getAttribute('data-id'))) ?? '');
+    stops.push(await page.evaluate(() => document.activeElement?.getAttribute('data-id') ?? document.activeElement?.getAttribute('aria-label') ?? ''));
   }
-  expect(stops).toEqual(['logistics-scans', 'scans-ingest', 'logistics-parcel-scans', 'b-unowned', 'b-finance',
-    'gold-delivery-costs', 'delivery-report', 'logistics-delivery-report', 'delivery-performance']);
+  expect(stops).toEqual(['team-finance', "the next hops through team-finance's part", 'gold-delivery-costs', 'delivery-report', 'unowned',
+    'logistics-delivery-report', 'delivery-performance']);
 });
 
 test('a box says whose part it is, that the path goes on, and does not unfold', async ({ page }) => {
@@ -45,7 +58,30 @@ test('a box says whose part it is, that the path goes on, and does not unfold', 
   await expect(page.getByTestId('canvas')).toHaveAttribute('data-open', '');
   expect(await box.boundingBox()).toEqual(before);
   await expect(page).toHaveURL(new RegExp('depth=7$'));
-  await expect(page.getByRole('img', { name: "logistics.parcel_scans feeds team-finance's part" })).toBeAttached();
   await expect(page.getByRole('img', { name: "team-finance's part feeds gold.delivery_costs" })).toBeAttached();
-  await expect(page.getByRole('group', { name: 'a part no team owns' })).toBeAttached();
+  await expect(page.getByRole('group', { name: 'a part no team owns' })).not.toHaveAccessibleDescription(/The path goes on/);
+});
+
+test('the keyboard opens a box and closes it, the focus staying on its button', async ({ page }) => {
+  await drawn(page);
+  const button = page.getByRole('button', { name: "the next hops through team-finance's part" });
+  await page.locator('.react-flow__node[data-id="team-finance"]').focus();
+  await page.keyboard.press('Tab');
+  await expect(button).toBeFocused();
+  await page.keyboard.press('Enter');
+  await laidOut(page, 7);
+  await expect(page).toHaveURL(/through=upstream%3Ateam-finance/);
+  await expect(page.getByRole('img', { name: "logistics.parcel_scans feeds team-finance's part" })).toBeAttached();
+  await expect(button).toBeFocused();
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Space');
+  await laidOut(page, 6);
+  await expect(button).toBeFocused();
+  await expect(page).toHaveURL(new RegExp('depth=7$'));
+});
+
+test('a box opened on nothing says so', async ({ page }) => {
+  await drawn(page, `${CROSSING}&through=upstream:unowned&through=downstream:team-gone`);
+  await expect(page.locator('.sv-banner')).toHaveText(['No other hop you may see was found through a part no team owns.']);
+  await expect(page.locator('[data-hop="unowned"]')).toContainText('nothing to show');
 });

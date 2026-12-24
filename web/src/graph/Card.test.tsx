@@ -77,6 +77,40 @@ describe('Card', () => {
     expect(screen.queryByText('owns this part')).toBeNull();
   });
 
+  const box = (continues: boolean, side: 'upstream' | 'downstream' = 'upstream'): Hop =>
+    ({ id: 'b-1', role: 'collapsed', kind: 'team', kindLabel: 'OTHER TEAM', name: 'team-ingest', team: 'team-ingest', evidence: [], box: { side, continues } });
+  const past = (over = {}) => ({ opened: false, shows: false, focus: false, onToggle: vi.fn(), ...over });
+
+  it.each(['upstream', 'downstream'] as const)('opens a box %s by a button on that side, with the mouse and the keyboard', async (side) => {
+    const p = past();
+    card(box(true, side), { past: p });
+    const button = screen.getByRole('button', { name: "the next hops through team-ingest's part", expanded: false });
+    expect(button).toHaveClass(side === 'upstream' ? 'sv-chip-up' : 'sv-chip-down');
+    expect(button).not.toHaveFocus();
+    await userEvent.click(button);
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard(' ');
+    expect(p.onToggle).toHaveBeenCalledTimes(3);
+  });
+
+  it('gives no button to a box with nothing past it', () => {
+    card(box(false), { past: past() });
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByText('owns this part')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['all it leads to', false, true, 'owns this part'],
+    ['a part of it', true, true, 'more not shown'],
+    ['nothing', false, false, 'nothing to show'],
+    ['nothing after a search that stopped', true, false, 'nothing to show'],
+  ])('says that an opened box shows %s, and can close it', (_, continues, shows, line) => {
+    card(box(continues), { past: past({ opened: true, shows, focus: true }) });
+    expect(screen.getByText(line)).toBeInTheDocument();
+    const button = screen.getByRole('button', { expanded: true });
+    expect(button).toHaveFocus();
+  });
+
   it('badges a non-ok state below 60% zoom, at a constant size', () => {
     const { container } = card(hop({ state: 'failed' }), { zoom: 0.5 });
     const badge = container.querySelector<HTMLElement>('.sv-badge');

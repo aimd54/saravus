@@ -72,6 +72,23 @@ describe('useJourney', () => {
     expect(es.closed).toBe(true);
   });
 
+  it('asks for the boxes to open, on the request and on the stream', async () => {
+    const asked: string[] = [];
+    const { t } = transport(200);
+    const over: Transport = { ...t, fetch: ((url: string) => { asked.push(url); return t.fetch(url); }) as typeof fetch };
+    const { result, rerender } = renderHook(({ through }) => useJourney('x', 'upstream', 5, over, through), { initialProps: { through: ['upstream:team-a', 'downstream:b&c'] } });
+    await waitFor(() => expect(result.current.status).toBe('live'));
+    const q = '?direction=upstream&depth=5&through=upstream%3Ateam-a&through=downstream%3Ab%26c';
+    expect(asked).toEqual([`/api/v1/journeys/x${q}`]);
+    expect(FakeSource.last!.url).toBe(`/api/v1/journeys/x/live${q}`);
+    // The same boxes in a new list ask nothing; another list asks again.
+    rerender({ through: ['upstream:team-a', 'downstream:b&c'] });
+    expect(asked).toHaveLength(1);
+    rerender({ through: [] });
+    expect(result.current.status).toBe('loading');
+    await waitFor(() => expect(asked).toEqual([`/api/v1/journeys/x${q}`, '/api/v1/journeys/x?direction=upstream&depth=5']));
+  });
+
   it('reports a missing hop', async () => {
     const { result } = renderHook(() => useJourney('nowhere', 'upstream', 3, transport(404).t));
     await waitFor(() => expect(result.current.status).toBe('missing'));

@@ -113,13 +113,22 @@ func (d *Demo) Subscribe() (refreshes, events <-chan struct{}, stop func()) {
 	}
 }
 
+// box is a team's box upstream of root, named after the team, or the one
+// downstream of it.
+func box(_ string, side journey.Direction, team string) journey.Hop {
+	if side == journey.Downstream {
+		return view.Box(team+"-downstream", team)
+	}
+	return view.Box(team, team)
+}
+
 // graph is every scenario as observed now.
 func (d *Demo) graph() (journey.Graph, time.Time) {
 	d.mu.Lock()
 	step, tick := d.cur, d.tick
 	d.mu.Unlock()
 	now := steps[step].Add(time.Duration(tick) * d.opts.Refresh)
-	var g journey.Graph
+	g := journey.Graph{Box: box}
 	add := func(h []journey.Hop, e []journey.Edge) {
 		g.Hops = append(g.Hops, h...)
 		g.Edges = append(g.Edges, e...)
@@ -135,15 +144,15 @@ func (d *Demo) graph() (journey.Graph, time.Time) {
 
 // Follow is Journey. The demo records no events, so nothing changes a
 // journey between refreshes.
-func (d *Demo) Follow(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int) (journey.Journey, func(context.Context, view.Viewer) (bool, error), error) {
-	j, err := d.Journey(ctx, v, root, dir, depth)
+func (d *Demo) Follow(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int, through ...journey.Through) (journey.Journey, func(context.Context, view.Viewer) (bool, error), error) {
+	j, err := d.Journey(ctx, v, root, dir, depth, through...)
 	return j, func(context.Context, view.Viewer) (bool, error) { return true, nil }, err
 }
 
 // Journey walks the graph from root.
-func (d *Demo) Journey(_ context.Context, _ view.Viewer, root string, dir journey.Direction, depth int) (journey.Journey, error) {
+func (d *Demo) Journey(_ context.Context, _ view.Viewer, root string, dir journey.Direction, depth int, through ...journey.Through) (journey.Journey, error) {
 	g, now := d.graph()
-	return g.Walk(root, dir, depth, now)
+	return g.Walk(root, dir, depth, now, through...)
 }
 
 // Summaries lists dashboards and end tables, then by name within each rank:
@@ -171,7 +180,7 @@ func (d *Demo) Summaries(_ context.Context, _ view.Viewer) (journey.Summaries, e
 func (d *Demo) History(_ context.Context, _ view.Viewer, id string) (journey.History, error) {
 	g, now := d.graph()
 	for _, h := range g.Hops {
-		if h.ID != id {
+		if h.ID != id || h.Role == journey.RoleCollapsed {
 			continue
 		}
 		hist := journey.History{Hop: h, ObservedAt: now, Runs: []journey.HistoryRun{}}

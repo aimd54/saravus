@@ -4,8 +4,10 @@
 import { ReactFlowProvider } from '@xyflow/react';
 import { useEffect, useState } from 'react';
 import { loginHref } from '../api/session';
+import type { Journey } from '../api/types';
 import { useJourney, type Transport } from '../api/useJourney';
 import { Canvas } from '../graph/Canvas';
+import { leadsOn, nothingPast, throughOf } from '../graph/label';
 import type { LayoutEngine } from '../graph/layout';
 import { historyHref, journeyHref, MAX_DEPTH, navigate, parseJourneyParams, type JourneyParams } from '../router';
 import { clock } from '../time';
@@ -14,13 +16,27 @@ import { Toolbar } from './Toolbar';
 /** The server's message as the start of a sentence. */
 const sentence = (m = 'the store cannot be reached') => m.charAt(0).toUpperCase() + m.slice(1);
 
+/** Whether an upstream journey reaches hop without going through a box. */
+function walkedTo(j: Journey, hop: string): boolean {
+  const boxes = new Set(j.hops.filter((h) => h.role === 'collapsed').map((h) => h.id));
+  const seen = new Set([j.root]);
+  for (const id of seen) for (const e of j.edges) if (e.to === id && !boxes.has(e.from)) seen.add(e.from);
+  return seen.has(hop);
+}
+
 export function JourneyView({ id, search, engine, transport }: { id: string; search: URLSearchParams; engine: LayoutEngine; transport?: Transport }) {
   const params = parseJourneyParams(search);
-  const { direction, depth, open } = params;
-  const live = useJourney(id, direction, depth, transport);
+  const { direction, depth, through, open } = params;
+  const live = useJourney(id, direction, depth, transport, through);
   const [toggled, setToggled] = useState<string>();
+  // The box whose button was last pressed. The journey it asks for is drawn
+  // on a new canvas, which gives the button its focus back.
+  const [pressed, setPressed] = useState<string>();
   const href = (p: Partial<JourneyParams>) => journeyHref(id, { ...params, ...p });
-  const go = (p: Partial<JourneyParams>) => navigate(href(p), { replace: true });
+  const go = (p: Partial<JourneyParams>) => {
+    setPressed(undefined);
+    navigate(href(p), { replace: true });
+  };
 
   useEffect(() => {
     try { sessionStorage.setItem('saravus.lastJourney', location.pathname + location.search); } catch { /* storage unavailable */ }
@@ -44,6 +60,12 @@ export function JourneyView({ id, search, engine, transport }: { id: string; sea
     go({ open: open.includes(hop) ? open.filter((o) => o !== hop) : [...open, hop] });
   };
 
+  const goThrough = (box: string) => {
+    go({ through: through.includes(box) ? through.filter((t) => t !== box) : [...through, box] });
+    setPressed(box);
+  };
+  const empty = j?.hops.filter((h) => through.includes(throughOf(h)) && !leadsOn(h, j.edges)) ?? [];
+
   return (
     <section className="sv-journey">
       <Toolbar root={root} direction={direction} depth={depth} live={live}
@@ -55,6 +77,7 @@ export function JourneyView({ id, search, engine, transport }: { id: string; sea
       {j && (
         <ReactFlowProvider>
           <Canvas journey={j} open={open} toggled={toggled} engine={engine} onToggle={toggle} viewKey={href({})}
+            through={through} pressed={pressed} onThrough={goThrough}
             banners={<>
               {live.status === 'failed' && <p className="sv-banner" role="status">The journey could not be loaded: {live.message}</p>}
               {live.status === 'reconnecting' && (
@@ -66,6 +89,7 @@ export function JourneyView({ id, search, engine, transport }: { id: string; sea
               {live.status === 'expired' && (
                 <p className="sv-banner" role="status">Your session has ended. Showing the journey as observed at {clock(j.observedAt)}. <a href={loginHref()}>Log in again</a></p>
               )}
+              {empty.map((h) => <p key={h.id} className="sv-banner" role="status">{nothingPast(h)}</p>)}
               {j.hops.length === 1 && j.edges.length === 0 && (
                 <p className="sv-banner" role="status">No lineage has been reported for this hop yet.</p>
               )}
@@ -73,9 +97,10 @@ export function JourneyView({ id, search, engine, transport }: { id: string; sea
             onExpand={depth < MAX_DEPTH ? () => go({ depth: depth + 1 }) : undefined}
             onCauseBeyond={(hop) => {
               // A cause lies upstream of its hop. Only an upstream walk short
-              // of the greatest depth gets there by going further.
-              if (direction === 'upstream' && depth < MAX_DEPTH) go({ depth: depth + 1 });
-              else navigate(journeyHref(hop, { direction: 'upstream', depth: MAX_DEPTH, open: [] }));
+              // of the greatest depth gets there by going further, and not
+              // from a hop past a box, which no depth goes on from.
+              if (direction === 'upstream' && depth < MAX_DEPTH && walkedTo(j, hop)) go({ depth: depth + 1 });
+              else navigate(journeyHref(hop, { direction: 'upstream', depth: MAX_DEPTH, through: [], open: [] }));
             }}
             onHistory={(hop) => navigate(historyHref(hop, href({})))} />
         </ReactFlowProvider>

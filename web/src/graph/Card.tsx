@@ -9,9 +9,20 @@ import { useNameFit } from './fit';
 import { flatness, foldCorner, padding, rrect, silhouette } from './geometry';
 import { Glyph, STATE_WORD } from './Glyph';
 import { KindIcon } from './KindIcon';
-import { UNOWNED } from './label';
+import { pastLabel, UNOWNED } from './label';
 
 export interface Ripple { key: number; state: State }
+
+/** What a box's button does, and what came of it. */
+export interface Past {
+  opened: boolean;
+  /** Whether the journey draws a hop past the box. */
+  shows: boolean;
+  /** Takes the focus as the box is drawn: the button was pressed for this
+   *  journey, which replaced the one it was in. */
+  focus: boolean;
+  onToggle(): void;
+}
 
 export interface CardProps {
   hop: Hop;
@@ -26,6 +37,8 @@ export interface CardProps {
   onSelectCause?: (id: string) => void;
   onExpand?: (side: 'upstream' | 'downstream') => void;
   onHistory?: (id: string) => void;
+  /** Only for a box. */
+  past?: Past;
 }
 
 const BADGE_BELOW = 0.6;
@@ -85,12 +98,18 @@ export function Card(p: CardProps) {
         </>
       )}
 
+      {hop.box && p.past && (p.past.opened || hop.box.continues) && (
+        <button type="button" className={`sv-chip sv-chip-${hop.box.side === 'upstream' ? 'up' : 'down'}`} autoFocus={p.past.focus}
+          aria-label={pastLabel(hop)} aria-expanded={p.past.opened} title={p.past.opened ? 'hide the next hops' : 'show the next hops'}
+          onClick={(e) => { e.stopPropagation(); p.past?.onToggle(); }}>{p.past.opened ? '−' : '+'}</button>
+      )}
+
       <div className="sv-compact" style={{ paddingLeft: pad.left, paddingRight: pad.right }} aria-hidden={p.unfolded}>
         <div className="sv-kind"><KindIcon kind={hop.kind} />{hop.kindLabel}</div>
         <div className="sv-name" title={hop.name}>{fit(hop.name, w - pad.left - pad.right)}</div>
         <div className="sv-line">
           {collapsed ? (
-            <span>{hop.team === UNOWNED ? 'no team owns this part' : 'owns this part'}</span>
+            <span>{boxLine(hop, p.past)}</span>
           ) : (
             <>
               <Glyph state={state!} />
@@ -108,6 +127,12 @@ export function Card(p: CardProps) {
       )}
     </div>
   );
+}
+
+function boxLine(box: Hop, past?: Past): string {
+  if (past?.opened && !past.shows) return 'nothing to show';
+  if (past?.opened && box.box?.continues) return 'more not shown';
+  return box.team === UNOWNED ? 'no team owns this part' : 'owns this part';
 }
 
 /** True while el's content is taller than el. Measured whenever el or one

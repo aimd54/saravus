@@ -8,7 +8,7 @@
 // writes from its JSON tags and validation tables.
 
 import {
-  DIRECTIONS, FLOWS, KINDS, KINDS_BY_ROLE, ROLES, STATES, SUMMARY_ROLES,
+  DIRECTIONS, FLOWS, KINDS, KINDS_BY_ROLE, ROLES, SIDES, STATES, SUMMARY_ROLES,
   type Alive, type Detail, type Edge, type Evidence, type Figure, type History, type HistoryRun, type Hop,
   type Journey, type Kind, type Me, type Role, type Summaries, type Summary,
 } from './types';
@@ -32,13 +32,14 @@ export const FIELDS = {
     required: { id: 'string', role: 'string', kind: 'string', kindLabel: 'string', name: 'string', team: 'string' },
     optional: {
       state: 'string', figure: 'object:Figure', evidence: 'list:object:Evidence', atRisk: 'object:AtRisk',
-      beyond: 'object:Beyond', detail: 'object:Detail',
+      beyond: 'object:Beyond', detail: 'object:Detail', box: 'object:Box',
     },
   },
   Edge: { required: { id: 'string', from: 'string', to: 'string', flow: 'string' }, optional: {} },
   Figure: { required: { text: 'string' }, optional: { since: 'time' } },
   Evidence: { required: { source: 'string', observedAt: 'time', summary: 'string' }, optional: {} },
   AtRisk: { required: { cause: 'string' }, optional: {} },
+  Box: { required: { side: 'string', continues: 'bool' }, optional: {} },
   Beyond: { required: { upstream: 'int', downstream: 'int' }, optional: {} },
   Detail: {
     required: { status: 'string' },
@@ -90,6 +91,11 @@ function int(v: unknown, at: string): number {
   if (!Number.isInteger(n)) throw new DecodeError(`${at}: expected a whole number`);
   return n;
 }
+
+const bool = (v: unknown, at: string): boolean => {
+  if (typeof v !== 'boolean') throw new DecodeError(`${at}: not a boolean`);
+  return v;
+};
 
 function depth(v: unknown): number {
   const d = int(v, 'depth');
@@ -174,10 +180,12 @@ function hopRules(o: Obj, at: string, role: Role, kind: Kind, name: string, team
   if (team === '') throw new DecodeError(`${at}: no team`);
   if (role === 'collapsed') {
     if (name !== team) throw new DecodeError(`${at}: a collapsed box names only its team`);
-    const extra = Object.keys(FIELDS.Hop.optional).find((k) => k in o);
-    if (extra) throw new DecodeError(`${at}: a collapsed box carries only its team, not ${extra}`);
+    const extra = Object.keys(FIELDS.Hop.optional).find((k) => k !== 'box' && k in o);
+    if (extra) throw new DecodeError(`${at}: a collapsed box carries only its team and side, not ${extra}`);
+    if (o.box === undefined) throw new DecodeError(`${at}: a collapsed box without a side`);
     return;
   }
+  if (o.box !== undefined) throw new DecodeError(`${at}: only a collapsed box has a side`);
   if (o.state === undefined) throw new DecodeError(`${at}: only a collapsed box has no state`);
   if (name === '') throw new DecodeError(`${at}: no name`);
 }
@@ -200,6 +208,10 @@ export function decodeHop(v: unknown, at: string): Hop {
       return { upstream: int(bo.upstream, `${a}.upstream`), downstream: int(bo.downstream, `${a}.downstream`) };
     }),
     detail: opt(o.detail, `${at}.detail`, detail),
+    box: opt(o.box, `${at}.box`, (b, a) => {
+      const bo = obj(b, a, FIELDS.Box);
+      return { side: oneOf(bo.side, `${a}.side`, SIDES), continues: bool(bo.continues, `${a}.continues`) };
+    }),
   };
 }
 
@@ -257,11 +269,6 @@ export function decodeAlive(v: unknown): Alive {
 
 // internal/session writes this one, not internal/journey.
 const ME: Fields = { required: { name: 'string', teams: 'list:string', admin: 'bool' }, optional: {} };
-
-const bool = (v: unknown, at: string): boolean => {
-  if (typeof v !== 'boolean') throw new DecodeError(`${at}: not a boolean`);
-  return v;
-};
 
 export function decodeMe(v: unknown): Me {
   const o = obj(v, 'me', ME);

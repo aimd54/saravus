@@ -1,13 +1,14 @@
 // Copyright The saravus Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import type { Hop } from '../api/types';
+import type { Edge, Hop } from '../api/types';
 
 /** The team of a dataset no ownership pattern names. */
 export const UNOWNED = 'unowned';
 
 export const CARD_HELP = 'Press Enter to unfold or fold this card.';
-export const BOX_HELP = 'The path goes on through this part. Its hops are not shown, and it does not unfold.';
+export const BOX_HELP = 'The hops of this part are not shown, and it does not unfold.';
+export const BOX_GOES_ON = `The path goes on through this part. ${BOX_HELP} Its button shows or hides the next hops one may see.`;
 
 /** What a screen reader calls a hop. A box says whose it is, no more. */
 export function hopLabel(hop: Hop, unfolded: boolean): string {
@@ -19,5 +20,20 @@ const end = (h: Hop) => {
   if (h.role !== 'collapsed') return h.name;
   return h.team === UNOWNED ? 'a part no team owns' : `${h.team}'s part`;
 };
+
+/** What the address calls a box; empty for any other hop. */
+export const throughOf = (h: Hop) => (h.box ? `${h.box.side}:${h.team}` : '');
+
+/** Whether the journey draws a hop past a box, which only an opened one has. */
+export const leadsOn = (box: Hop, edges: readonly Edge[]) =>
+  edges.some((e) => (box.box?.side === 'upstream' ? e.to : e.from) === box.id);
+
+/** What the button of a box shows or hides. */
+export const pastLabel = (box: Hop) => `the next hops through ${end(box)}`;
+
+/** Why an opened box shows nothing. */
+export const nothingPast = (box: Hop) => (box.box?.continues
+  ? `The search through ${end(box)} stopped before it found a hop you may see.`
+  : `No other hop you may see was found through ${end(box)}.`);
 
 export const edgeLabel = (from: Hop, to: Hop) => `${end(from)} feeds ${end(to)}`;

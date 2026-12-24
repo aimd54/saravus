@@ -605,7 +605,11 @@ so deep links load the page.
 
 Both journey routes take `direction` (`upstream`, the default,
 `downstream` or `both`) and `depth` (a whole number from 1 to 10, default
-3). Anything else answers 400. A hop that does not exist answers 404.
+3). Anything else answers 400. A hop that does not exist answers 404. Both
+also take `through=<side>:<team>`, repeatable, which opens another team's
+box: `through=upstream:team-finance`. One that names no box of the journey
+is ignored, so an old link still opens, and so are those past the first 100
+different ones.
 
 ### The document
 
@@ -616,7 +620,9 @@ its icon. It also has a state (`ok`, `late`, `failed`, `unknown`), one
 figure, its evidence (source, observation time, summary), and the detail
 an unfolded card shows. A hop is `ok` only on evidence; without evidence
 it is `unknown`, with the reason in its figure. An edge's flow is `idle`,
-`flowing` or `missing`.
+`flowing` or `missing`. A box carries none of these but its team and a `box`
+object: its `side` of the root, `upstream` or `downstream`, and whether it
+`continues`.
 
 Times travel as absolute instants. The interface measures relative times
 against the journey's `observedAt`, so a journey reads the same however
@@ -687,10 +693,23 @@ store cannot be reached, every route answers 503.
 `Classify` says of each hop whether the viewer sees it in full, as a
 neighbour's dataset, or not at all. `storesrc` calls it before it writes
 anything about a hop, so a hidden job is "a job of" its team, or "a job no
-team owns", everywhere its name would be read. `Collapse` then replaces
-hidden hops by boxes, before risk is marked and before the walk. A box is
-labelled `OTHER TEAM`, or `NO OWNER` when it hides datasets or jobs whose
-team is `unowned`, which nobody but an admin sees in full.
+team owns", everywhere its name would be read. `Hide` then reduces each
+hidden hop to its team, before risk is marked and before the walk.
+
+A walk stops at hidden hops
+([ADR-0020](adr/0020-a-journey-stops-at-another-teams-box.md)). Those of one
+team next to the hops drawn on one side of the root are one box, which takes
+one step of depth, carries no state, count or risk, and has idle edges. A
+hop at the greatest depth counts such a team once among the neighbours left
+out. A box is labelled `OTHER TEAM`, or `NO OWNER` when it hides datasets or
+jobs whose team is `unowned`, which nobody but an admin sees in full.
+
+A box `continues` when a hop the viewer sees, and the journey does not draw,
+can be reached from it in its direction through that team's hidden hops
+alone. The search stops after 20,000 hidden hops and then says that it does.
+Opening the box with `through` draws up to 20 of those hops, the nearest
+first and then by name, and the walk does not go on from them. An opened box
+that still `continues` has more.
 
 | Served | What is withheld |
 |---|---|
@@ -700,16 +719,16 @@ team is `unowned`, which nobody but an admin sees in full.
 | The lag of another team's stream on the viewer's topic | the metrics API's error message, which can quote the job's name |
 | Another team's dataset | everything but its name, kind, team and the viewer's own jobs on it, until the catalog answers |
 
-A box's identifier is `b-` and 32 hexadecimal digits of an HMAC of its
-members' smallest identifier, under a key made at start, so it changes
-when `web` restarts, and can change when the box hides one more hop. Boxes and their edges come last in a journey, and a
+A box's identifier is `b-` and 32 hexadecimal digits of an HMAC of the
+root, the side and the team, under a key made at start, so it changes when
+`web` restarts. Boxes and their edges come last in a journey, and a
 neighbour's dataset is placed by when the viewer's own jobs first named
 it, so the order of hops says nothing about hidden ones. A box says that
 the path goes through a team, not that a given input feeds a given
-output. It cannot be opened, and a hidden hop answers 404 like a hop that
-does not exist. Since a read is the sender's claim, a team that claims to
-read a table it can name learns whether other teams' jobs touch it, and
-which teams.
+output. It has no journey or history of its own, and a hidden hop answers
+404 like a hop that does not exist. Since a read is the sender's claim, a
+team that claims to read a table it can name learns whether other teams'
+jobs touch it, and which teams.
 
 ## Health
 
@@ -799,15 +818,20 @@ on its straight side. A long name is shortened in the middle, since an identifie
 ends tell similar names apart, and the full name stays in its title.
 
 A box shows its label, its team and "owns this part", or "no team owns this
-part" for `unowned`. It has no state and does not unfold.
+part" for `unowned`. It has no state and does not unfold. When it continues,
+a `+` button on its far side opens it, and `-` closes it. An opened box
+that has more says "more not shown". One that shows nothing says "nothing to
+show", and a banner says whether nothing was found or the search stopped
+before it found anything. Opening draws the journey again, and the focus
+stays on the button.
 
 For a screen reader, a card is named by its kind, name and state, with "at
 risk" and "unfolded" when they hold, and described by what Enter does. A box
-is named by its team, and its description says that the path goes on through
-it and that it does not unfold. An edge is named by its two ends, as in
-"gold.revenue feeds team-finance's part". Tab follows the path, each hop
-after those that feed it, with the journey's order where the path does not
-say; the layout keeps the journey's order throughout.
+is named by its team, and its description says that it does not unfold and,
+when it continues, that the path goes on through it. An edge is named by its
+two ends, as in "gold.revenue feeds team-finance's part". Tab follows the
+path, each hop after those that feed it, with the journey's order where the
+path does not say; the layout keeps the journey's order throughout.
 
 State never rests on colour alone:
 
@@ -820,7 +844,8 @@ State never rests on colour alone:
 - a hop downstream of a late or failed one has a dashed ring and an "at
   risk" tab that moves the view to the cause. With the cause outside the
   walk, the tab takes an upstream walk one depth further, or else opens the
-  hop's own upstream journey at the greatest depth;
+  hop's own upstream journey at the greatest depth, as it does for a hop
+  shown by an opened box;
 - a `+n` chip counts the neighbours a greater depth would show and expands
   the depth by one. A neighbour the walk could never reach, such as a table
   fed by the same job as one on an upstream walk, is not counted. At the
@@ -866,11 +891,11 @@ that brings the root back, never pushing the opened card out.
 
 A journey's whole view is in its URL:
 
-    /journey/<id>?direction=upstream&depth=3&open=<hop>,<hop>
+    /journey/<id>?direction=upstream&depth=3&through=upstream:<team>&open=<hop>,<hop>
 
-`direction` and `depth` choose the journey, and `open` lists the unfolded
-cards. Changes to these replace the current history entry; an at-risk tab that
-opens the hop's own journey adds one. A full-history page
+`direction`, `depth` and each `through` choose the journey, and `open` lists
+the unfolded cards. Changes to these replace the current history entry; an
+at-risk tab that opens the hop's own journey adds one. A full-history page
 keeps the journey's URL in `from` and returns to it, open cards included.
 The zoom and pan are not in the URL; the page keeps them while it stays open
 and restores them once on that return, by the link or the browser's Back.

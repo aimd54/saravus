@@ -24,6 +24,10 @@
       "dataset",
       "job"
     ],
+    "side": [
+      "upstream",
+      "downstream"
+    ],
     "state": [
       "ok",
       "late",
@@ -69,6 +73,13 @@
       "required": {
         "downstream": "int",
         "upstream": "int"
+      },
+      "optional": {}
+    },
+    "Box": {
+      "required": {
+        "continues": "bool",
+        "side": "string"
       },
       "optional": {}
     },
@@ -143,6 +154,7 @@
       "optional": {
         "atRisk": "object:AtRisk",
         "beyond": "object:Beyond",
+        "box": "object:Box",
         "detail": "object:Detail",
         "evidence": "list:object:Evidence",
         "figure": "object:Figure",

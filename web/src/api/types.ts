@@ -9,7 +9,11 @@ export const KINDS = ['table', 'topic', 'batch', 'stream', 'dashboard', 'team'] 
 export const STATES = ['ok', 'late', 'failed', 'unknown'] as const;
 export const FLOWS = ['idle', 'flowing', 'missing'] as const;
 
+/** The sides of the root a box can lie on. */
+export const SIDES = ['upstream', 'downstream'] as const satisfies readonly Direction[];
+
 export type Direction = (typeof DIRECTIONS)[number];
+export type Side = (typeof SIDES)[number];
 export type Role = (typeof ROLES)[number];
 export type Kind = (typeof KINDS)[number];
 export type State = (typeof STATES)[number];
@@ -55,6 +59,9 @@ export interface Hop {
   atRisk?: { cause: string };
   beyond?: { upstream: number; downstream: number };
   detail?: Detail;
+  /** Only on a collapsed box: its side of the root, and whether hops one
+   *  may see lie past it that the journey does not draw. */
+  box?: { side: Side; continues: boolean };
 }
 
 export interface Edge { id: string; from: string; to: string; flow: Flow }

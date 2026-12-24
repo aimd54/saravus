@@ -133,14 +133,6 @@
       }
     },
     {
-      "id": "team-ingest",
-      "role": "collapsed",
-      "kind": "team",
-      "kindLabel": "OTHER TEAM",
-      "name": "team-ingest",
-      "team": "team-ingest"
-    },
-    {
       "id": "ingest-orders",
       "role": "dataset",
       "kind": "table",
@@ -441,6 +433,18 @@
           "gold.revenue"
         ]
       }
+    },
+    {
+      "id": "team-ingest",
+      "role": "collapsed",
+      "kind": "team",
+      "kindLabel": "OTHER TEAM",
+      "name": "team-ingest",
+      "team": "team-ingest",
+      "box": {
+        "side": "upstream",
+        "continues": false
+      }
     }
   ],
   "edges": [
@@ -455,12 +459,6 @@
       "from": "events-ingest",
       "to": "sales-events-raw",
       "flow": "flowing"
-    },
-    {
-      "id": "team-ingest\u003eingest-orders",
-      "from": "team-ingest",
-      "to": "ingest-orders",
-      "flow": "idle"
     },
     {
       "id": "ingest-orders\u003edaily-revenue",
@@ -490,6 +488,12 @@
       "id": "gold-revenue\u003edaily-revenue-dashboard",
       "from": "gold-revenue",
       "to": "daily-revenue-dashboard",
+      "flow": "idle"
+    },
+    {
+      "id": "team-ingest\u003eingest-orders",
+      "from": "team-ingest",
+      "to": "ingest-orders",
       "flow": "idle"
     }
   ]

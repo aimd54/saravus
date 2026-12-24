@@ -11,7 +11,7 @@ import { SharedDefs } from './Defs';
 import { FlowEdge, type FlowEdgeType } from './Edge';
 import { UNFOLDED } from './geometry';
 import { HopNode, type HopNodeType } from './HopNode';
-import { BOX_HELP, CARD_HELP, edgeLabel, hopLabel } from './label';
+import { BOX_GOES_ON, BOX_HELP, CARD_HELP, edgeLabel, hopLabel, leadsOn, throughOf } from './label';
 import type { LayoutEngine } from './layout';
 import { pathOrder } from './pathOrder';
 import { useLayout } from './useLayout';
@@ -35,6 +35,12 @@ export interface CanvasProps {
   /** A hop's at-risk tab was pressed with its cause outside the walk. */
   onCauseBeyond?: (hop: string) => void;
   onHistory(id: string): void;
+  /** The boxes opened, as the address names them. */
+  through?: readonly string[];
+  /** The one whose button was pressed for this journey. */
+  pressed?: string;
+  /** A box's button was pressed. */
+  onThrough?: (box: string) => void;
   /** Messages shown over the canvas, above any of its own. */
   banners?: ReactNode;
   /** Names this view of the journey, so a return from full history finds
@@ -92,15 +98,20 @@ export function Canvas(p: CanvasProps) {
   // The order of the nodes is the order of Tab; the layout has its own.
   const along = useMemo(() => pathOrder(journey.hops, journey.edges), [journey.hops, journey.edges]);
   const boxHelp = useId();
+  const boxGoesOn = useId();
   const nodes: HopNodeType[] = along.map((id) => hopById.get(id)!).filter((h) => frame[h.id]).map((h) => {
     const b = frame[h.id]!;
+    const box = throughOf(h);
+    const past = box === '' ? undefined : {
+      opened: !!p.through?.includes(box), shows: leadsOn(h, journey.edges), focus: p.pressed === box, onToggle: () => p.onThrough?.(box),
+    };
     return {
       id: h.id, type: 'hop', position: { x: b.x, y: b.y }, width: b.width, height: b.height,
       draggable: false, connectable: false, selected: selected === h.id,
       ariaLabel: hopLabel(h, open.has(h.id)),
-      ...(h.role === 'collapsed' && { domAttributes: { 'aria-describedby': boxHelp } }),
+      ...(h.role === 'collapsed' && { domAttributes: { 'aria-describedby': past?.opened || h.box?.continues ? boxGoesOn : boxHelp } }),
       data: { hop: h, now: journey.observedAt, unfolded: open.has(h.id), width: b.width, height: b.height, ripple: ripples[h.id],
-        onSelectCause: (cause) => selectCause(cause, h.id), onExpand: p.onExpand, onHistory: toHistory },
+        onSelectCause: (cause) => selectCause(cause, h.id), onExpand: p.onExpand, onHistory: toHistory, past },
     } satisfies HopNodeType;
   });
   const edges: FlowEdgeType[] = journey.edges.filter((e) => frame[e.from] && frame[e.to]).map((e) => ({
@@ -199,6 +210,7 @@ export function Canvas(p: CanvasProps) {
       }}>
       <SharedDefs />
       <p id={boxHelp} hidden>{BOX_HELP}</p>
+      <p id={boxGoesOn} hidden>{BOX_GOES_ON}</p>
       {/* Over the canvas, so that a banner coming or going moves no card. */}
       <div className="sv-banners">
         {p.banners}

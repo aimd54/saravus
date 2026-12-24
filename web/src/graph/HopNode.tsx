@@ -3,7 +3,7 @@
 
 import { Handle, Position, useStore, type Node, type NodeProps } from '@xyflow/react';
 import type { Hop } from '../api/types';
-import { Card, type Ripple } from './Card';
+import { Card, type Past, type Ripple } from './Card';
 import { entryInset, flatness } from './geometry';
 
 export interface HopData extends Record<string, unknown> {
@@ -18,6 +18,7 @@ export interface HopData extends Record<string, unknown> {
   onSelectCause(id: string): void;
   onExpand?: (side: 'upstream' | 'downstream') => void;
   onHistory(id: string): void;
+  past?: Past;
 }
 
 export type HopNodeType = Node<HopData, 'hop'>;
@@ -31,7 +32,7 @@ export function HopNode({ data }: NodeProps<HopNodeType>) {
       <Handle type="target" position={Position.Left} className="sv-handle" isConnectable={false}
         style={{ left: entryInset(data.hop.role, flatness(data.height)) }} />
       <Card hop={data.hop} now={data.now} zoom={zoom} unfolded={data.unfolded} width={data.width} height={data.height}
-        ripple={data.ripple} onSelectCause={data.onSelectCause} onExpand={data.onExpand} onHistory={data.onHistory} />
+        ripple={data.ripple} onSelectCause={data.onSelectCause} onExpand={data.onExpand} onHistory={data.onHistory} past={data.past} />
       <Handle type="source" position={Position.Right} className="sv-handle" isConnectable={false} />
     </>
   );

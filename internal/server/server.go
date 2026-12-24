@@ -23,10 +23,11 @@ import (
 // Source is where journeys come from: the demo, or the store. It answers
 // with what the viewer may see, and ErrNotFound for a hop hidden from them.
 type Source interface {
-	Journey(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int) (journey.Journey, error)
+	// through names the boxes to open; one that matches no box is ignored.
+	Journey(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int, through ...journey.Through) (journey.Journey, error)
 	// Follow is Journey for a stream, with what tells whether a recorded
 	// event changed it.
-	Follow(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int) (journey.Journey, Same, error)
+	Follow(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int, through ...journey.Through) (journey.Journey, Same, error)
 	Summaries(ctx context.Context, v view.Viewer) (journey.Summaries, error)
 	History(ctx context.Context, v view.Viewer, id string) (journey.History, error)
 	// Subscribe returns a channel told of every refresh, one told of
@@ -62,6 +63,8 @@ type Options struct {
 const (
 	defaultDepth = 3
 	maxDepth     = 10
+	// maxThrough is how many boxes one request opens.
+	maxThrough = 100
 
 	unavailableMsg = "the store cannot be reached"
 )
@@ -175,9 +178,10 @@ func secure(h http.Handler) http.Handler {
 }
 
 type query struct {
-	root  string
-	dir   journey.Direction
-	depth int
+	root    string
+	dir     journey.Direction
+	depth   int
+	through []journey.Through
 }
 
 func parse(r *http.Request) (query, error) {
@@ -194,13 +198,25 @@ func parse(r *http.Request) (query, error) {
 		}
 		q.depth = d
 	}
+	// A value that names no box is ignored, so that an old link still opens,
+	// and so is one past the limit.
+	seen := map[journey.Through]bool{}
+	for _, v := range r.URL.Query()["through"] {
+		if len(q.through) == maxThrough {
+			break
+		}
+		if t, ok := journey.ParseThrough(v); ok && !seen[t] {
+			seen[t] = true
+			q.through = append(q.through, t)
+		}
+	}
 	return q, nil
 }
 
 // build asks the source for a journey and validates it. On failure it
 // returns the status and message to answer with.
 func (s *server) build(ctx context.Context, v view.Viewer, q query) (journey.Journey, int, string) {
-	j, err := s.src.Journey(ctx, v, q.root, q.dir, q.depth)
+	j, err := s.src.Journey(ctx, v, q.root, q.dir, q.depth, q.through...)
 	status, msg := s.answer(q, j, err)
 	return j, status, msg
 }

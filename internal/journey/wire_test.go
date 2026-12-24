@@ -208,6 +208,7 @@ func TestWireGolden(t *testing.T) {
 			"kind":      strs(slices.Compact(kinds)),
 			"state":     strs(states),
 			"flow":      strs(flows),
+			"side":      strs(sides),
 		},
 		KindsByRole:  byRole,
 		SummaryRoles: strs(summaryRoles),

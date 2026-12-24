@@ -44,6 +44,7 @@ type fake struct {
 	gotDir journey.Direction
 	gotDep int
 	gotWho view.Viewer
+	gotBox []journey.Through
 }
 
 // ask remembers who the source was asked as.
@@ -60,12 +61,12 @@ func (f *fake) viewer() view.Viewer {
 	return f.gotWho
 }
 
-func (f *fake) Journey(_ context.Context, v view.Viewer, root string, dir journey.Direction, depth int) (journey.Journey, error) {
+func (f *fake) Journey(_ context.Context, v view.Viewer, root string, dir journey.Direction, depth int, through ...journey.Through) (journey.Journey, error) {
 	f.ask(v)
 	f.mu.Lock()
 	f.calls++
 	n := f.calls
-	f.gotDir, f.gotDep = dir, depth
+	f.gotDir, f.gotDep, f.gotBox = dir, depth, through
 	f.mu.Unlock()
 	if f.err != nil {
 		return journey.Journey{}, f.err
@@ -83,6 +84,15 @@ func (f *fake) asked() (journey.Direction, int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.gotDir, f.gotDep
+}
+
+// opened is what boxes the source was last asked to open, and it forgets.
+func (f *fake) opened() []journey.Through {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	got := f.gotBox
+	f.gotBox = nil
+	return got
 }
 
 // called is how many times the source was asked for a journey.
@@ -124,8 +134,8 @@ func (f *fake) History(_ context.Context, v view.Viewer, id string) (journey.His
 	}, nil
 }
 
-func (f *fake) Follow(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int) (journey.Journey, Same, error) {
-	j, err := f.Journey(ctx, v, root, dir, depth)
+func (f *fake) Follow(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int, through ...journey.Through) (journey.Journey, Same, error) {
+	j, err := f.Journey(ctx, v, root, dir, depth, through...)
 	return j, func(_ context.Context, v view.Viewer) (bool, error) {
 		f.ask(v)
 		return f.same(j)
@@ -235,6 +245,54 @@ func TestJourneyErrors(t *testing.T) {
 	s = serve(t, &fake{j: bad}, ui)
 	if res, _ := get(t, s.URL+"/api/v1/journeys/dash"); res.StatusCode != 500 {
 		t.Fatalf("an invalid journey was served with status %d", res.StatusCode)
+	}
+}
+
+// Both routes open the boxes the address names, a stream at each journey it
+// sends, and what names none is passed over.
+func TestBoxesToOpen(t *testing.T) {
+	f := liveFake(oneHop())
+	f.same = func(journey.Journey) (bool, error) { return false, nil }
+	s := serve(t, f, ui)
+	want := []journey.Through{{Side: journey.Upstream, Team: "team-b"}, {Side: journey.Downstream, Team: "a&b:c"}}
+	const query = "?through=upstream:team-b&through=both:x&through=&through=team-b&through=downstream:a%26b:c"
+	if res, body := get(t, s.URL+"/api/v1/journeys/dash"+query); res.StatusCode != http.StatusOK {
+		t.Fatalf("status %d: %s", res.StatusCode, body)
+	}
+	if got := f.opened(); !slices.Equal(got, want) {
+		t.Errorf("a journey opened %+v, want %+v", got, want)
+	}
+	in := lines(openLive(t, s.URL+"/api/v1/journeys/dash/live"+query).Body)
+	block(t, in, "the retry hint")
+	for _, c := range []struct {
+		what string
+		send func()
+	}{{"on connect", func() {}}, {"a refresh", f.refresh}, {"an event", func() { f.events <- struct{}{} }}} {
+		c.send()
+		journeyEvent(t, in, c.what)
+		if got := f.opened(); !slices.Equal(got, want) {
+			t.Errorf("%s opened %+v, want %+v", c.what, got, want)
+		}
+	}
+}
+
+// A request opens the first 100 boxes it names, each counted once, and
+// passes over the rest.
+func TestAtMostAHundredBoxesOpen(t *testing.T) {
+	f := &fake{j: oneHop()}
+	s := serve(t, f, ui)
+	var q strings.Builder
+	var want []journey.Through
+	for i := range 101 {
+		team := fmt.Sprintf("team-%d", i)
+		fmt.Fprintf(&q, "&through=upstream:%s&through=upstream:%s&through=nothing%d", team, team, i)
+		want = append(want, journey.Through{Side: journey.Upstream, Team: team})
+	}
+	if res, body := get(t, s.URL+"/api/v1/journeys/dash?"+q.String()[1:]); res.StatusCode != http.StatusOK {
+		t.Fatalf("status %d: %s", res.StatusCode, body)
+	}
+	if got := f.opened(); !slices.Equal(got, want[:100]) {
+		t.Errorf("opened %d boxes, %+v", len(got), got)
 	}
 }
 

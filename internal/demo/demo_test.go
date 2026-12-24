@@ -63,6 +63,9 @@ func TestEveryJourneyIsValid(t *testing.T) {
 		d := newDemo(t, Options{Step: step})
 		g, _ := d.graph()
 		for _, h := range g.Hops {
+			if h.Role == journey.RoleCollapsed {
+				continue
+			}
 			for _, dir := range []journey.Direction{journey.Upstream, journey.Downstream, journey.Both} {
 				for depth := 1; depth <= 5; depth++ {
 					j, err := d.Journey(ctx, view.Everything(), h.ID, dir, depth)
@@ -334,6 +337,12 @@ func TestSummariesAndHistoriesAreValid(t *testing.T) {
 		g, _ := d.graph()
 		for _, h := range g.Hops {
 			hist, err := d.History(ctx, view.Everything(), h.ID)
+			if h.Role == journey.RoleCollapsed {
+				if !errors.Is(err, journey.ErrNotFound) {
+					t.Fatalf("step %d, the history of hidden %s: %v", step, h.ID, err)
+				}
+				continue
+			}
 			if err != nil {
 				t.Fatalf("step %d, %s: %v", step, h.ID, err)
 			}
@@ -432,15 +441,19 @@ func TestGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Boxes in the middle of a path, one of them of datasets no team owns.
+	// Two boxes, one of a job no team owns, and the other one opened.
 	across, err := d.Journey(ctx, view.Everything(), "delivery-performance", journey.Upstream, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	behind, err := d.Journey(ctx, view.Everything(), "delivery-performance", journey.Upstream, 7, journey.Through{Side: journey.Upstream, Team: "team-finance"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, v := range map[string]any{
 		"journey.json": j, "journey-depth1.json": cut, "journey-downstream.json": down, "journey-both.json": both,
-		"journey-crossing.json": across,
-		"summaries.json":        summaries(t, d), "history.json": h,
+		"journey-crossing.json": across, "journey-through.json": behind,
+		"summaries.json": summaries(t, d), "history.json": h,
 	} {
 		got, err := json.MarshalIndent(v, "", "  ")
 		if err != nil {

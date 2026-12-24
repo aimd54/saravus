@@ -60,8 +60,9 @@ const DEFAULT_ALIVE_S = 10;
  *  nothing more is asked; with no journey yet, the page leaves to log in.
  *  State is keyed by the request, so a new request reads "loading"
  *  without a reset inside the effect. */
-export function useJourney(id: string, direction: Direction, depth: number, transport: Transport = browser): Live {
-  const key = `${id}|${direction}|${depth}`;
+export function useJourney(id: string, direction: Direction, depth: number, transport: Transport = browser, through: readonly string[] = []): Live {
+  const q = `?${new URLSearchParams([['direction', direction], ['depth', String(depth)], ...through.map((t) => ['through', t])])}`;
+  const key = `${id}|${q}`;
   const [state, setState] = useState<{ key: string; live: Live }>({ key: '', live: LOADING });
   const t = useRef(transport);
   useEffect(() => {
@@ -75,7 +76,6 @@ export function useJourney(id: string, direction: Direction, depth: number, tran
     let aliveS = DEFAULT_ALIVE_S;
     const set = (f: (l: Live) => Live) => setState((s) => ({ key, live: f(s.key === key ? s.live : LOADING) }));
     const path = `/api/v1/journeys/${encodeURIComponent(id)}`;
-    const q = `?${new URLSearchParams({ direction, depth: String(depth) })}`;
     const load = () => {
       void ask(path + q, decodeJourney, t.current.fetch).then((r) => {
         if (closed) return;
@@ -181,6 +181,6 @@ export function useJourney(id: string, direction: Direction, depth: number, tran
       clearTimeout(quiet);
       es?.close();
     };
-  }, [key, id, direction, depth]);
+  }, [key, id, q]);
   return state.key === key ? state.live : LOADING;
 }

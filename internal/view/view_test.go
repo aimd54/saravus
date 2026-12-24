@@ -61,56 +61,46 @@ func edge(from, to string) journey.Edge {
 	return journey.Edge{ID: from + ">" + to, From: from, To: to, Flow: journey.FlowMissing}
 }
 
-func TestCollapse(t *testing.T) {
-	// b1 and b2 are joined; b3 is apart; c1 sits between b2 and b3. The box
-	// of b1 and b2 both feeds v1 and is fed by it.
-	g := journey.Graph{
-		Hops: []journey.Hop{hop("b2", "b"), hop("v1", "a"), hop("b1", "b"), hop("c1", "c"), hop("b3", "b"), hop("v2", "a")},
-		Edges: []journey.Edge{edge("b1", "b2"), edge("b1", "v1"), edge("b2", "v1"), edge("v1", "b1"), edge("v1", "v2"),
-			edge("b2", "c1"), edge("c1", "b3")},
-	}
-	classes := map[string]view.Class{"v1": view.Full, "v2": view.Neighbour}
-	got := view.Collapse(g, classes, key)
-	b, b3, c := view.Pseudonym(key, "b", "b1"), view.Pseudonym(key, "b", "b3"), view.Pseudonym(key, "b", "c1")
-	box := func(id, team string) journey.Hop {
-		return journey.Hop{ID: id, Role: journey.RoleCollapsed, Kind: journey.KindTeam, KindLabel: "OTHER TEAM", Name: team, Team: team}
-	}
-	boxes := []journey.Hop{box(min(b, b3), "b"), box(max(b, b3), "b"), box(c, "c")}
-	if want := append([]journey.Hop{hop("v1", "a"), hop("v2", "a")}, boxes...); !reflect.DeepEqual(got.Hops, want) {
+func TestHide(t *testing.T) {
+	secret := hop("b1", "b")
+	secret.Name, secret.State, secret.AtRisk = "secret", journey.StateFailed, &journey.AtRisk{Cause: "v1"}
+	secret.Detail = &journey.Detail{Status: "failed"}
+	g := journey.Graph{Hops: []journey.Hop{hop("v1", "a"), secret, hop("v2", "a")}, Edges: []journey.Edge{edge("b1", "v1"), edge("v2", "b1")}}
+	got := view.Hide(g, map[string]view.Class{"v1": view.Full, "v2": view.Neighbour}, key)
+	if want := []journey.Hop{hop("v1", "a"), view.Box("b1", "b"), hop("v2", "a")}; !reflect.DeepEqual(got.Hops, want) {
 		t.Errorf("hops:\n got %+v\nwant %+v", got.Hops, want)
 	}
-	if got.Edges[0] != edge("v1", "v2") {
-		t.Errorf("the visible edge is %+v", got.Edges[0])
-	}
-	var ids []string
-	for _, e := range got.Edges[1:] {
-		ids = append(ids, e.ID)
-		if e.Flow != journey.FlowIdle || e.ID != e.From+">"+e.To {
-			t.Errorf("an edge of a box: %+v", e)
-		}
-	}
-	want := []string{b + ">v1", "v1>" + b, b + ">" + c, c + ">" + b3}
-	slices.Sort(want)
-	if !slices.Equal(ids, want) {
-		t.Errorf("edges of boxes %v, want %v", ids, want)
-	}
-	if other := view.Collapse(g, classes, []byte("another key")); slices.ContainsFunc(other.Hops, func(h journey.Hop) bool { return h.ID == b }) {
-		t.Error("another key gave a box the same ID")
+	if !reflect.DeepEqual(got.Edges, g.Edges) || g.Hops[1].Name != "secret" {
+		t.Errorf("edges %+v; the graph given holds %+v", got.Edges, g.Hops[1])
 	}
 }
 
-func TestCollapseLeavesAGraphWithNothingHiddenAsItIs(t *testing.T) {
-	g := journey.Graph{Hops: []journey.Hop{hop("b", "x"), hop("a", "x")}, Edges: []journey.Edge{edge("b", "a")}}
-	got := view.Collapse(g, map[string]view.Class{"a": view.Full, "b": view.Full}, key)
-	if !reflect.DeepEqual(got, g) {
-		t.Fatalf("got %+v", got)
+// A box's ID is a pseudonym of its root, side and team.
+func TestABoxIsNamedByItsPlace(t *testing.T) {
+	seen := map[string]bool{}
+	for _, k := range [][]byte{key, []byte("another key")} {
+		g := view.Hide(journey.Graph{}, nil, k)
+		for _, root := range []string{"r1", "r2"} {
+			for _, side := range []journey.Direction{journey.Upstream, journey.Downstream} {
+				for _, team := range []string{"b", "c"} {
+					h := g.Box(root, side, team)
+					if !reflect.DeepEqual(h, view.Box(h.ID, team)) || h.ID != g.Box(root, side, team).ID || !strings.HasPrefix(h.ID, "b-") {
+						t.Errorf("the box of %s %s of %s: %+v", team, side, root, h)
+					}
+					seen[h.ID] = true
+				}
+			}
+		}
+	}
+	if len(seen) != 16 {
+		t.Errorf("16 boxes have %d IDs", len(seen))
 	}
 }
 
 // A hop missing from the classes is hidden.
 func TestAnUnclassedHopIsHidden(t *testing.T) {
-	got := view.Collapse(journey.Graph{Hops: []journey.Hop{hop("secret", "x")}}, nil, key)
-	if len(got.Hops) != 1 || got.Hops[0].Role != journey.RoleCollapsed || strings.Contains(got.Hops[0].ID, "secret") {
+	got := view.Hide(journey.Graph{Hops: []journey.Hop{hop("secret", "x")}}, nil, key)
+	if len(got.Hops) != 1 || got.Hops[0].Role != journey.RoleCollapsed {
 		t.Fatalf("got %+v", got.Hops)
 	}
 }
@@ -139,8 +129,7 @@ func TestAPseudonymHolds128Bits(t *testing.T) {
 
 func TestABoxSaysWhetherATeamOwnsIt(t *testing.T) {
 	for team, label := range map[string]string{"team-b": "OTHER TEAM", owner.Unowned: "NO OWNER"} {
-		got := view.Collapse(journey.Graph{Hops: []journey.Hop{hop("x", team)}}, nil, key)
-		if h := got.Hops[0]; h.KindLabel != label || h.Name != team || h.Team != team {
+		if h := view.Box("x", team); h.KindLabel != label || h.Name != team || h.Team != team {
 			t.Errorf("the box of %s is %+v, want the label %q", team, h, label)
 		}
 	}

@@ -231,9 +231,9 @@ func judge(h *journey.Hop, v health.Verdict) {
 }
 
 // build draws the whole graph for v as judged at now. Hops are classed
-// before anything is written about them, and hidden ones become boxes
-// before risk is marked, so no text, state or count comes from what v may
-// not see.
+// before anything is written about them, and hidden ones are reduced to
+// their team before risk is marked, so no text, state or count comes from
+// what v may not see.
 func (s *Source) build(ctx context.Context, v view.Viewer, now time.Time) (built, error) {
 	g, err := s.st.Graph(ctx)
 	if err != nil {
@@ -402,7 +402,7 @@ func (s *Source) build(ctx context.Context, v view.Viewer, now time.Time) (built
 	for _, n := range nodes {
 		b.graph.Hops = append(b.graph.Hops, n.hop)
 	}
-	b.graph = view.Collapse(b.graph, b.classes, s.key)
+	b.graph = view.Hide(b.graph, b.classes, s.key)
 	for i, h := range b.graph.Hops {
 		b.at[h.ID] = i
 	}
@@ -411,16 +411,16 @@ func (s *Source) build(ctx context.Context, v view.Viewer, now time.Time) (built
 	return b, nil
 }
 
-func (s *Source) Journey(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int) (journey.Journey, error) {
-	j, _, err := s.Follow(ctx, v, root, dir, depth)
+func (s *Source) Journey(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int, through ...journey.Through) (journey.Journey, error) {
+	j, _, err := s.Follow(ctx, v, root, dir, depth, through...)
 	return j, err
 }
 
 // Follow is Journey, with what tells whether the recorded events still draw
 // it the same.
-func (s *Source) Follow(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int) (journey.Journey, func(context.Context, view.Viewer) (bool, error), error) {
+func (s *Source) Follow(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int, through ...journey.Through) (journey.Journey, func(context.Context, view.Viewer) (bool, error), error) {
 	now := s.now()
-	b, j, err := s.walk(ctx, v, root, dir, depth, now)
+	b, j, err := s.walk(ctx, v, root, dir, depth, now, through)
 	if err != nil {
 		return journey.Journey{}, nil, err
 	}
@@ -431,7 +431,7 @@ func (s *Source) Follow(ctx context.Context, v view.Viewer, root string, dir jou
 	// Judged at the same instant, two drawings differ only by what was
 	// recorded between them.
 	same := func(ctx context.Context, v view.Viewer) (bool, error) {
-		_, j, err := s.walk(ctx, v, root, dir, depth, now)
+		_, j, err := s.walk(ctx, v, root, dir, depth, now, through)
 		if err != nil {
 			return false, err
 		}
@@ -442,7 +442,7 @@ func (s *Source) Follow(ctx context.Context, v view.Viewer, root string, dir jou
 		return j, same, nil
 	}
 	s.read(ctx, &b, j.Hops)
-	j, err = b.graph.Walk(root, dir, depth, now.UTC())
+	j, err = b.graph.Walk(root, dir, depth, now.UTC(), through...)
 	return j, same, err
 }
 
@@ -453,7 +453,7 @@ func digest(j journey.Journey) ([sha256.Size]byte, error) {
 }
 
 // walk draws the journey the recorded events alone give, judged at now.
-func (s *Source) walk(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int, now time.Time) (built, journey.Journey, error) {
+func (s *Source) walk(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int, now time.Time, through []journey.Through) (built, journey.Journey, error) {
 	b, err := s.build(ctx, v, now)
 	if err != nil {
 		return built{}, journey.Journey{}, err
@@ -461,7 +461,7 @@ func (s *Source) walk(ctx context.Context, v view.Viewer, root string, dir journ
 	if _, err := b.find(root); err != nil {
 		return built{}, journey.Journey{}, err
 	}
-	j, err := b.graph.Walk(root, dir, depth, now.UTC())
+	j, err := b.graph.Walk(root, dir, depth, now.UTC(), through...)
 	return b, j, err
 }
 

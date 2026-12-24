@@ -7,7 +7,6 @@
 package view
 
 import (
-	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -52,7 +51,7 @@ func (v Viewer) owns(team string) bool {
 type Class int
 
 const (
-	// Hidden hops are drawn inside a box naming their team.
+	// Hidden hops are drawn as a box naming their team.
 	Hidden Class = iota
 	// Neighbour is another team's dataset that a job of the viewer's teams
 	// reads or writes: its name and team are shown.
@@ -111,71 +110,19 @@ func Box(id, team string) journey.Hop {
 	return journey.Hop{ID: id, Role: journey.RoleCollapsed, Kind: journey.KindTeam, KindLabel: label, Name: team, Team: team}
 }
 
-// Collapse replaces the hidden hops of g by boxes naming only their team:
-// one for each set of one team's hidden hops that edges join. An edge that
-// touches a box is idle, and edges between the same two ends are one.
-// Boxes and their edges come after everything visible, so the order says
-// nothing about what they hide.
-func Collapse(g journey.Graph, classes map[string]Class, key []byte) journey.Graph {
-	team := map[string]string{}
-	parent := map[string]string{}
-	for _, h := range g.Hops {
+// Hide replaces each hidden hop of g by a box naming only its team, which
+// keeps its place and its ID. A walk of g returns none of these: it draws one
+// box for a team on each side of its root, whose ID is a pseudonym of the
+// three.
+func Hide(g journey.Graph, classes map[string]Class, key []byte) journey.Graph {
+	hops := make([]journey.Hop, len(g.Hops))
+	for i, h := range g.Hops {
 		if classes[h.ID] == Hidden {
-			team[h.ID], parent[h.ID] = h.Team, h.ID
+			h = Box(h.ID, h.Team)
 		}
+		hops[i] = h
 	}
-	if len(parent) == 0 {
-		return g
-	}
-	// The root of each set is its smallest ID.
-	root := func(id string) string {
-		for parent[id] != id {
-			parent[id] = parent[parent[id]]
-			id = parent[id]
-		}
-		return id
-	}
-	hidden := func(id string) bool { _, ok := parent[id]; return ok }
-	for _, e := range g.Edges {
-		if hidden(e.From) && hidden(e.To) && team[e.From] == team[e.To] {
-			a, b := root(e.From), root(e.To)
-			parent[max(a, b)] = min(a, b)
-		}
-	}
-	out := journey.Graph{Hops: make([]journey.Hop, 0, len(g.Hops)), Edges: make([]journey.Edge, 0, len(g.Edges))}
-	box := map[string]string{} // a set's root to its box's ID
-	var boxes []journey.Hop
-	for _, h := range g.Hops {
-		if !hidden(h.ID) {
-			out.Hops = append(out.Hops, h)
-			continue
-		}
-		r := root(h.ID)
-		if _, ok := box[r]; ok {
-			continue
-		}
-		box[r] = Pseudonym(key, "b", r)
-		boxes = append(boxes, Box(box[r], h.Team))
-	}
-	slices.SortFunc(boxes, func(a, b journey.Hop) int { return cmp.Or(cmp.Compare(a.Team, b.Team), cmp.Compare(a.ID, b.ID)) })
-	out.Hops = append(out.Hops, boxes...)
-	end := func(id string) string {
-		if hidden(id) {
-			return box[root(id)]
-		}
-		return id
-	}
-	var crossing []journey.Edge
-	for _, e := range g.Edges {
-		if !hidden(e.From) && !hidden(e.To) {
-			out.Edges = append(out.Edges, e)
-			continue
-		}
-		if from, to := end(e.From), end(e.To); from != to {
-			crossing = append(crossing, journey.Edge{ID: from + ">" + to, From: from, To: to, Flow: journey.FlowIdle})
-		}
-	}
-	slices.SortFunc(crossing, func(a, b journey.Edge) int { return cmp.Compare(a.ID, b.ID) })
-	out.Edges = append(out.Edges, slices.Compact(crossing)...)
-	return out
+	return journey.Graph{Hops: hops, Edges: g.Edges, Box: func(root string, side journey.Direction, team string) journey.Hop {
+		return Box(Pseudonym(key, "b", root+"\x00"+string(side)+"\x00"+team), team)
+	}}
 }

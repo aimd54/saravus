@@ -11,9 +11,9 @@ import (
 	"github.com/aimd54/saravus/internal/view"
 )
 
-// crossing is a journey as team-logistics sees it: between two parts of
-// their own, the path goes through another team's jobs, which read a
-// dataset no team owns. The boxes come last, as a filtered graph has them.
+// crossing is a journey as team-logistics sees it: another team's job sits
+// between two of their own tables, so opening its box shows the first of
+// them, and a job no team owns, with nothing behind it, writes their report.
 func crossing(now time.Time) ([]journey.Hop, []journey.Edge) {
 	const team = "team-logistics"
 	hops := []journey.Hop{
@@ -34,13 +34,13 @@ func crossing(now time.Time) ([]journey.Hop, []journey.Edge) {
 				Inputs: []string{"gold.delivery_costs"}, Outputs: []string{"logistics.delivery_report"}},
 			seen("runs", now.Add(-21*time.Minute), "the last run succeeded")),
 		with(table("logistics-delivery-report", "logistics.delivery_report", team), journey.StateOK, since("written", now, 21*time.Minute),
-			brief("Written 21 min ago by delivery-report", []string{"delivery-report"}, []string{"Delivery performance"}, num("last write", "21 min ago")),
+			brief("Written 21 min ago by delivery-report", []string{"delivery-report", "a job no team owns"}, []string{"Delivery performance"}, num("last write", "21 min ago")),
 			seen("catalog", now, "snapshot committed by delivery-report")),
 		with(dashboard("delivery-performance", "Delivery performance", team), journey.StateOK, since("viewed", now, 5*time.Minute),
 			brief("Viewed 5 min ago; every chart query succeeded", []string{"logistics.delivery_report"}, nil),
 			seen("superset", now.Add(-5*time.Minute), "viewed, every chart query succeeded")),
-		view.Box("b-finance", "team-finance"),
-		view.Box("b-unowned", owner.Unowned),
+		view.Box("finance-costs", "team-finance"),
+		view.Box("adhoc-query", owner.Unowned),
 	}
 	edges := []journey.Edge{
 		edge("logistics-scans", "scans-ingest", journey.FlowFlowing),
@@ -48,9 +48,9 @@ func crossing(now time.Time) ([]journey.Hop, []journey.Edge) {
 		edge("gold-delivery-costs", "delivery-report", journey.FlowIdle),
 		edge("delivery-report", "logistics-delivery-report", journey.FlowIdle),
 		edge("logistics-delivery-report", "delivery-performance", journey.FlowIdle),
-		edge("b-finance", "gold-delivery-costs", journey.FlowIdle),
-		edge("b-unowned", "b-finance", journey.FlowIdle),
-		edge("logistics-parcel-scans", "b-finance", journey.FlowIdle),
+		edge("finance-costs", "gold-delivery-costs", journey.FlowIdle),
+		edge("adhoc-query", "logistics-delivery-report", journey.FlowIdle),
+		edge("logistics-parcel-scans", "finance-costs", journey.FlowIdle),
 	}
 	return hops, edges
 }

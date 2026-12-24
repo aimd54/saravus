@@ -6,7 +6,6 @@ package storesrc_test
 import (
 	"bufio"
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -58,6 +57,10 @@ func (b *board) run(team, name string, kind store.JobKind, id string, at time.Ti
 	rows := int64(7_654_321)
 	r := store.Record{Key: fmt.Sprint(b.n), ReceivedAt: at, Time: at, Team: team,
 		Job: &store.JobClaim{Ref: jobRef(team, name), Kind: kind}, Run: &store.RunUpdate{ID: id, Type: typ, Error: reason, Parent: parent, Rows: &rows}}
+	if team == "unowned" {
+		// Only a sender listed by name may leave a job without an owner.
+		r.Sender, r.Listed = "relay", true
+	}
 	for access, names := range map[store.Access][]string{store.Reads: reads, store.Writes: writes} {
 		for _, n := range names {
 			r.Datasets = append(r.Datasets, store.Dataset{Ref: tableRef(n), Team: b.team[n], Topic: b.topics[n]})
@@ -181,6 +184,10 @@ func TestNothingHiddenIsServed(t *testing.T) {
 	everyName := slices.Sorted(maps.Keys(all))
 	ofA := []string{"build", "peek", "a.daily", "a.events"}
 	ofB := []string{"dag", "load", "relay", "fix", "patch", "back", "tail", "b.raw", "b.mid", "b.shared", "b.private"}
+	everyBox := ""
+	for _, team := range []string{"team-a", "team-b", "team-c", "unowned"} {
+		everyBox += "&through=upstream:" + team + "&through=downstream:" + team
+	}
 	for _, c := range []struct {
 		name   string
 		viewer view.Viewer
@@ -219,10 +226,12 @@ func TestNothingHiddenIsServed(t *testing.T) {
 				from := len(bodies)
 				for _, dir := range []string{"upstream", "downstream", "both"} {
 					for _, depth := range []int{1, 2, 3, 10} {
-						read(fmt.Sprintf("/api/v1/journeys/%s?direction=%s&depth=%d", all[n].id, dir, depth), want)
+						for _, through := range []string{"", everyBox} {
+							read(fmt.Sprintf("/api/v1/journeys/%s?direction=%s&depth=%d%s", all[n].id, dir, depth, through), want)
+						}
 					}
 				}
-				read("/api/v1/journeys/"+all[n].id+"/live?direction=both&depth=10", want)
+				read("/api/v1/journeys/"+all[n].id+"/live?direction=both&depth=10"+everyBox, want)
 				read("/api/v1/hops/"+all[n].id+"/history", want)
 				for _, body := range bodies[from:] {
 					if want == http.StatusNotFound && body != missing {
@@ -305,21 +314,24 @@ func TestWhatATeamSeesOfTheOthers(t *testing.T) {
 		!slices.Equal(n.Detail.Outputs, []string{"build"}) || n.Detail.Inputs != nil || n.Evidence[0].Summary != "read by build" {
 		t.Errorf("b.shared: %+v, %+v", n, n.Detail)
 	}
-	boxes := map[string]bool{}
+	// fix and patch read and write a.daily, so team b has a box on each side.
+	side := map[string]journey.Direction{}
 	for _, h := range j.Hops {
-		if h.Role == journey.RoleCollapsed {
-			boxes[h.ID] = true
+		if h.Box != nil && h.Team == "team-b" {
+			side[h.ID] = h.Box.Side
 		}
 	}
-	back := false
+	joined := map[journey.Direction]bool{}
 	for _, e := range j.Edges {
-		if (boxes[e.From] || boxes[e.To]) && e.Flow != journey.FlowIdle {
-			t.Errorf("an edge of a box is %s", e.Flow)
+		if e.To == daily && side[e.From] != "" {
+			joined[side[e.From]] = side[e.From] == journey.Upstream
 		}
-		back = back || e.From == daily && boxes[e.To] && slices.ContainsFunc(j.Edges, func(o journey.Edge) bool { return o.From == e.To && o.To == daily })
+		if e.From == daily && side[e.To] != "" {
+			joined[side[e.To]] = side[e.To] == journey.Downstream
+		}
 	}
-	if !back {
-		t.Error("no box both reads and writes a.daily")
+	if len(side) != 2 || !joined[journey.Upstream] || !joined[journey.Downstream] {
+		t.Errorf("team b's boxes are %v, joined to a.daily %v", side, joined)
 	}
 
 	// The forged read shows the table's name and nothing of its state.
@@ -410,7 +422,7 @@ func (d drifting) Stream(context.Context, view.Credential, string, string) (heal
 func TestOnlyWhatAViewerSeesChangesTheirJourney(t *testing.T) {
 	a := view.Viewer{Teams: []string{"team-a"}}
 	b := &board{t: t, st: shared(t), n: 1000, team: map[string]string{
-		"b.raw": "team-b", "b.mid": "team-b", "b.secret": "team-b", "a.daily": "team-a", "a.events": "team-a"}, topics: map[string]bool{"a.events": true}}
+		"b.raw": "team-b", "b.mid": "team-b", "b.secret": "team-b", "b.shared": "team-b", "b.private": "team-b", "a.daily": "team-a", "a.events": "team-a"}, topics: map[string]bool{"a.events": true}}
 	at := boardNow.Add(-30 * time.Minute)
 	b.run("team-a", "pump", store.Stream, storetest.RunID(20), at, []string{"a.daily"}, []string{"a.events"}, lineage.Start, "", "")
 	now := boardNow
@@ -450,6 +462,8 @@ func TestOnlyWhatAViewerSeesChangesTheirJourney(t *testing.T) {
 	check(same, a, false, "a run of their own job")
 	_, same = follow(a)
 	check(same, a, true, "the journey drawn after it")
+	b.run("team-b", "relay", store.Batch, storetest.RunID(24), now, []string{"b.private"}, []string{"b.shared"}, lineage.Complete, "", "")
+	check(same, a, false, "a hidden job that now leads to another of their hops")
 }
 
 // varied is a random graph. fixed decides what team a sees; hidden decides
@@ -497,8 +511,7 @@ func varied(t *testing.T, fixed, hidden uint64) *memory.Store {
 	return b.st
 }
 
-// unboxed writes v with each box's ID replaced by its team, and the edges
-// in the order of their new IDs.
+// unboxed writes v with each box's ID replaced by its side and team.
 func unboxed(t *testing.T, v any) []byte {
 	t.Helper()
 	raw, err := json.Marshal(v)
@@ -511,15 +524,8 @@ func unboxed(t *testing.T, v any) []byte {
 	}
 	for _, h := range j.Hops {
 		if h.Role == journey.RoleCollapsed {
-			raw = bytes.ReplaceAll(raw, []byte(h.ID), []byte("box of "+h.Team))
+			raw = bytes.ReplaceAll(raw, []byte(h.ID), []byte("box "+string(h.Box.Side)+" of "+h.Team))
 		}
-	}
-	if err := json.Unmarshal(raw, &j); err != nil {
-		t.Fatal(err)
-	}
-	slices.SortFunc(j.Edges, func(a, b journey.Edge) int { return cmp.Compare(a.ID, b.ID) })
-	if raw, err = json.Marshal(j); err != nil {
-		t.Fatal(err)
 	}
 	return raw
 }
@@ -546,11 +552,13 @@ func TestHiddenHopsChangeNothingServed(t *testing.T) {
 			}
 			for _, dir := range []journey.Direction{journey.Upstream, journey.Downstream, journey.Both} {
 				for _, depth := range []int{1, 2, 4, 10} {
-					j, err := s.Journey(ctx, a, h.ID, dir, depth)
-					if err != nil {
-						t.Fatal(err)
+					for _, through := range [][]journey.Through{nil, {{Side: journey.Upstream, Team: "team-h0"}, {Side: journey.Downstream, Team: "team-h1"}}} {
+						j, err := s.Journey(ctx, a, h.ID, dir, depth, through...)
+						if err != nil {
+							t.Fatal(err)
+						}
+						out[fmt.Sprintf("%s %s %d %v", h.Name, dir, depth, through)] = unboxed(t, j)
 					}
-					out[fmt.Sprintf("%s %s %d", h.Name, dir, depth)] = unboxed(t, j)
 				}
 			}
 			hist, err := s.History(ctx, a, h.ID)
@@ -570,7 +578,7 @@ func TestHiddenHopsChangeNothingServed(t *testing.T) {
 				t.Fatalf("graph %d: %d answers and %d", fixed, len(got), len(want))
 			}
 			for q, w := range want {
-				boxed = boxed || bytes.Contains(w, []byte(`"box of`))
+				boxed = boxed || bytes.Contains(w, []byte(`"box upstream of`))
 				if !bytes.Equal(got[q], w) {
 					t.Fatalf("graph %d, %s:\n%s\n%s", fixed, q, w, got[q])
 				}

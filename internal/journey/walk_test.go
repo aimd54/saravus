@@ -122,19 +122,6 @@ func TestDownstream(t *testing.T) {
 	}
 }
 
-func TestCollapsedCountsNothing(t *testing.T) {
-	g := chain()
-	g.Hops[0] = Hop{ID: "a", Role: RoleCollapsed, Kind: KindTeam, KindLabel: "OTHER TEAM", Name: "team-b", Team: "team-b"}
-	g.Edges = append(g.Edges, Edge{ID: "y>a", From: "y", To: "a", Flow: FlowIdle})
-	g.Hops = append(g.Hops, hop("y"))
-	j := walk(t, g, "c", Upstream, 2)
-	for _, h := range j.Hops {
-		if h.ID == "a" && h.Beyond != nil {
-			t.Fatalf("a collapsed box counted hidden hops: %+v", h.Beyond)
-		}
-	}
-}
-
 func TestCauseBeyondTheWalkIsCleared(t *testing.T) {
 	g := chain()
 	g.Hops[3].AtRisk = &AtRisk{Cause: "a"}
@@ -163,6 +150,10 @@ func TestCauseInsideTheWalkIsKept(t *testing.T) {
 func TestWalkRefusals(t *testing.T) {
 	if _, err := chain().Walk("nowhere", Upstream, 1, at); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown root: %v", err)
+	}
+	hiding := drawing("a", "b", "c:x")
+	if _, err := hiding.Walk("c", Upstream, 1, at); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a hidden root: %v", err)
 	}
 	if _, err := chain().Walk("a", Upstream, 0, at); err == nil {
 		t.Fatal("depth 0 accepted")

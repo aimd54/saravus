@@ -18,15 +18,20 @@ describe('routes', () => {
 
 describe('journey parameters', () => {
   it('default to upstream, depth 3, nothing open', () => {
-    expect(parseJourneyParams(new URLSearchParams(''))).toEqual({ direction: 'upstream', depth: 3, open: [] });
+    expect(parseJourneyParams(new URLSearchParams(''))).toEqual({ direction: 'upstream', depth: 3, through: [], open: [] });
   });
   it('round-trip through the URL', () => {
-    const href = journeyHref('x', { direction: 'both', depth: 5, open: ['a', 'b c'] });
-    expect(href).toBe('/journey/x?direction=both&depth=5&open=a%2Cb+c');
-    expect(parseJourneyParams(new URL(href, 'http://h').searchParams)).toEqual({ direction: 'both', depth: 5, open: ['a', 'b c'] });
+    const href = journeyHref('x', { direction: 'both', depth: 5, through: ['upstream:a&b', 'downstream:c'], open: ['a', 'b c'] });
+    expect(href).toBe('/journey/x?direction=both&depth=5&through=upstream%3Aa%26b&through=downstream%3Ac&open=a%2Cb+c');
+    expect(parseJourneyParams(new URL(href, 'http://h').searchParams)).toEqual({ direction: 'both', depth: 5, through: ['upstream:a&b', 'downstream:c'], open: ['a', 'b c'] });
+  });
+  it('name each box once, and no more than the server opens', () => {
+    const q = new URLSearchParams();
+    for (let i = 0; i < 101; i++) for (const t of ['', `upstream:t${i}`, `upstream:t${i}`]) q.append('through', t);
+    expect(parseJourneyParams(q).through).toEqual(Array.from({ length: 100 }, (_, i) => `upstream:t${i}`));
   });
   it('clamp what they cannot use', () => {
-    expect(parseJourneyParams(new URLSearchParams('direction=sideways&depth=99'))).toEqual({ direction: 'upstream', depth: 10, open: [] });
+    expect(parseJourneyParams(new URLSearchParams('direction=sideways&depth=99'))).toEqual({ direction: 'upstream', depth: 10, through: [], open: [] });
     expect(parseJourneyParams(new URLSearchParams('depth=0'))).toMatchObject({ depth: 1 });
   });
 });

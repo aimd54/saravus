@@ -14,7 +14,7 @@ func valid() Journey {
 		Root: "dash", Direction: Upstream, Depth: 3,
 		ObservedAt: time.Date(2026, 10, 16, 2, 40, 0, 0, time.UTC),
 		Hops: []Hop{
-			{ID: "box", Role: RoleCollapsed, Kind: KindTeam, KindLabel: "OTHER TEAM", Name: "team-ingest", Team: "team-ingest"},
+			{ID: "box", Role: RoleCollapsed, Kind: KindTeam, KindLabel: "OTHER TEAM", Name: "team-ingest", Team: "team-ingest", Box: &Box{Side: Upstream}},
 			{ID: "job", Role: RoleJob, Kind: KindBatch, KindLabel: "SPARK", Name: "daily", Team: "team-sales", State: StateFailed},
 			{ID: "tbl", Role: RoleDataset, Kind: KindTable, KindLabel: "ICEBERG TABLE", Name: "gold.revenue", Team: "team-sales", State: StateLate, AtRisk: &AtRisk{Cause: "job"}},
 			{ID: "dash", Role: RoleDashboard, Kind: KindDashboard, KindLabel: "DASHBOARD", Name: "Daily revenue", Team: "team-sales", State: StateOK, AtRisk: &AtRisk{Cause: ""}},
@@ -62,6 +62,9 @@ func TestDefectsRefused(t *testing.T) {
 		{"collapsed with evidence", "only its team", func(j *Journey) { j.Hops[0].Evidence = []Evidence{{Source: "metrics", Summary: "late"}} }},
 		{"collapsed at risk", "only its team", func(j *Journey) { j.Hops[0].AtRisk = &AtRisk{Cause: "job"} }},
 		{"collapsed with a detail", "only its team", func(j *Journey) { j.Hops[0].Detail = &Detail{Status: "failed"} }},
+		{"collapsed without a side", "upstream or downstream", func(j *Journey) { j.Hops[0].Box = nil }},
+		{"collapsed on both sides", "upstream or downstream", func(j *Journey) { j.Hops[0].Box.Side = Both }},
+		{"a card with a side", "only a collapsed box", func(j *Journey) { j.Hops[1].Box = &Box{Side: Upstream} }},
 		{"null edges", "not null", func(j *Journey) { j.Edges = nil }},
 		{"null hops", "not null", func(j *Journey) { j.Hops = nil }},
 		{"a run without a state", "run 1: state", func(j *Journey) {

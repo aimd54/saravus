@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -45,6 +46,23 @@ func ParseDirection(s string) (Direction, error) {
 		return d, nil
 	}
 	return "", fmt.Errorf("unknown direction %q", s)
+}
+
+// sides are the directions a box can lie in.
+var sides = []Direction{Upstream, Downstream}
+
+// Through names a box to look behind: the side of the root it is drawn on,
+// and its team.
+type Through struct {
+	Side Direction
+	Team string
+}
+
+// ParseThrough reads "<side>:<team>", and reports whether it is one.
+func ParseThrough(s string) (Through, bool) {
+	side, team, ok := strings.Cut(s, ":")
+	t := Through{Direction(side), team}
+	return t, ok && team != "" && slices.Contains(sides, t.Side)
 }
 
 // Role is what a hop does on the path, drawn as its silhouette.
@@ -178,8 +196,17 @@ type Detail struct {
 	Links   []Link   `json:"links,omitempty"`
 }
 
+// Box is what a collapsed box says of its place: the side of the root it is
+// drawn on, and whether hops the viewer sees, and the journey does not draw,
+// can be reached through it. Continues is also true when the search for one
+// stopped at its limit.
+type Box struct {
+	Side      Direction `json:"side"`
+	Continues bool      `json:"continues"`
+}
+
 // Hop is one node of a journey. A collapsed box carries only its ID, role,
-// kind, label and team, with Name equal to Team.
+// kind, label, team and Box, with Name equal to Team.
 type Hop struct {
 	ID        string     `json:"id"`
 	Role      Role       `json:"role"`
@@ -193,6 +220,7 @@ type Hop struct {
 	AtRisk    *AtRisk    `json:"atRisk,omitempty"`
 	Beyond    *Beyond    `json:"beyond,omitempty"`
 	Detail    *Detail    `json:"detail,omitempty"`
+	Box       *Box       `json:"box,omitempty"`
 }
 
 // Edge records that a job reads a dataset or writes one.
@@ -214,10 +242,15 @@ type Journey struct {
 	Edges      []Edge    `json:"edges"`
 }
 
-// Graph is every hop and edge a source knows, in a stable order.
+// Graph is every hop and edge a source knows, in a stable order. A hop
+// hidden from the viewer has the role RoleCollapsed; a walk returns none of
+// them, only the boxes Box makes.
 type Graph struct {
 	Hops  []Hop
 	Edges []Edge
+	// Box makes the box for a team's hidden hops on one side of root. A graph
+	// that hides nothing needs none.
+	Box func(root string, side Direction, team string) Hop
 }
 
 // Summary is one line of the home view.

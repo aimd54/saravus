@@ -197,3 +197,55 @@ it('offers to log in again when the session ends, to come back to the cards as t
   fireEvent.keyDown(window, { key: 'Escape' });
   expect(back()).toBe('/journey/daily-revenue-dashboard?direction=upstream&depth=5');
 });
+
+// The demo's journey across other teams, with its box closed and opened, by
+// what the address asks for.
+const crossing = readFileSync(join(__dirname, '../../../internal/demo/testdata/journey-crossing.json'), 'utf8');
+const opened = readFileSync(join(__dirname, '../../../internal/demo/testdata/journey-through.json'), 'utf8');
+const across: Transport = {
+  ...transport,
+  fetch: (async (url: string) => new Response(url.includes('through=upstream%3Ateam-finance') ? opened : crossing)) as typeof fetch,
+};
+const boxButton = () => screen.getByRole('button', { name: "the next hops through team-finance's part" });
+
+it('opens a box and closes it, and leaves the focus on its button', async () => {
+  const { container } = view(across);
+  await drawn(container);
+  const button = boxButton();
+  expect(button).toHaveAttribute('aria-expanded', 'false');
+  button.focus();
+  await userEvent.keyboard('{Enter}');
+  expect(new URL(location.href).searchParams.getAll('through')).toEqual(['upstream:team-finance']);
+  await drawn(container);
+  expect(container.querySelector('[data-hop="logistics-parcel-scans"]')).not.toBeNull();
+  expect(boxButton()).toHaveAttribute('aria-expanded', 'true');
+  expect(boxButton()).toHaveFocus();
+  expect(screen.queryByText(/hop you may see/)).toBeNull();
+  await userEvent.keyboard(' ');
+  expect(new URL(location.href).searchParams.getAll('through')).toEqual([]);
+  await drawn(container);
+  expect(container.querySelector('[data-hop="logistics-parcel-scans"]')).toBeNull();
+  expect(boxButton()).toHaveFocus();
+  // Another change of the journey takes the focus nowhere.
+  await userEvent.click(screen.getByRole('button', { name: 'less depth' }));
+  await drawn(container);
+  expect(boxButton()).not.toHaveFocus();
+});
+
+it('says that an opened box shows nothing', async () => {
+  at('direction=upstream&depth=5&through=upstream:unowned&through=upstream:nobody');
+  const { container } = view(across);
+  await drawn(container);
+  expect(screen.getByText('No other hop you may see was found through a part no team owns.')).toHaveClass('sv-banner');
+  expect(screen.getAllByText(/hop you may see/)).toHaveLength(1);
+});
+
+it('an at-risk tab past a box opens its own journey, since no depth goes on from there', async () => {
+  const j = JSON.parse(opened) as { hops: { id: string; atRisk?: object }[] };
+  j.hops.find((h) => h.id === 'logistics-parcel-scans')!.atRisk = { cause: '' };
+  at('direction=upstream&depth=5&through=upstream:team-finance');
+  const { container } = view(transportOf(JSON.stringify(j)));
+  fireEvent.click(await riskTab(container, 'logistics-parcel-scans'));
+  expect(location.pathname).toBe('/journey/logistics-parcel-scans');
+  expect(new URL(location.href).searchParams.getAll('through')).toEqual([]);
+});

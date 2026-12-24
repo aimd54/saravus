@@ -139,10 +139,16 @@ func validateHop(h Hop) []error {
 		if h.Name != h.Team {
 			errs = append(errs, fmt.Errorf("hop %s: a collapsed box names only its team", h.ID))
 		}
+		if h.Box == nil || !slices.Contains(sides, h.Box.Side) {
+			errs = append(errs, fmt.Errorf("hop %s: a collapsed box is upstream or downstream", h.ID))
+		}
 		if h.State != "" || h.Figure != nil || h.Evidence != nil || h.AtRisk != nil || h.Beyond != nil || h.Detail != nil {
-			errs = append(errs, fmt.Errorf("hop %s: a collapsed box carries only its team", h.ID))
+			errs = append(errs, fmt.Errorf("hop %s: a collapsed box carries only its team and side", h.ID))
 		}
 		return errs
+	}
+	if h.Box != nil {
+		errs = append(errs, fmt.Errorf("hop %s: only a collapsed box has a side", h.ID))
 	}
 	if !h.State.valid() {
 		errs = append(errs, fmt.Errorf("hop %s: state %q is not one of ok, late, failed, unknown", h.ID, h.State))

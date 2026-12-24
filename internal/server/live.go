@@ -126,7 +126,7 @@ func (s *server) live(w http.ResponseWriter, r *http.Request, v view.Viewer) {
 
 // follow builds the journey a stream sends.
 func (s *server) follow(ctx context.Context, v view.Viewer, q query) (journey.Journey, Same, int, string) {
-	j, same, err := s.src.Follow(ctx, v, q.root, q.dir, q.depth)
+	j, same, err := s.src.Follow(ctx, v, q.root, q.dir, q.depth, q.through...)
 	status, msg := s.answer(q, j, err)
 	return j, same, status, msg
 }

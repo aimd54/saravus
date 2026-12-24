@@ -11,7 +11,7 @@ import { decodeJourney } from '../api/decode';
 import type { Hop, Journey } from '../api/types';
 import { Canvas } from './Canvas';
 import { CARD, UNFOLDED } from './geometry';
-import { BOX_HELP, CARD_HELP } from './label';
+import { BOX_GOES_ON, BOX_HELP, CARD_HELP } from './label';
 import { elkEngine, type LayoutEngine } from './layout';
 import { recallView, rememberView } from './viewMemory';
 
@@ -21,7 +21,7 @@ const TESTDATA = join(__dirname, '../../../internal/demo/testdata');
 // a decoder rule that refuses valid data fails here as well as in the
 // contract test.
 const golden = (name: string): Journey => decodeJourney(JSON.parse(readFileSync(join(TESTDATA, `${name}.json`), 'utf8')));
-const GOLDENS = ['journey', 'journey-both', 'journey-depth1', 'journey-downstream', 'journey-crossing'];
+const GOLDENS = ['journey', 'journey-both', 'journey-depth1', 'journey-downstream', 'journey-crossing', 'journey-through'];
 
 const journey = golden('journey');
 const elk = elkEngine(new ELK());
@@ -124,16 +124,17 @@ describe('Canvas', { timeout: 30_000 }, () => {
 
   it('names what the keyboard stops on, and says a box does not unfold', async () => {
     const { container } = draw({ j: golden('journey-crossing') });
-    await settled('b-finance', 'delivery-report');
+    await settled('team-finance', 'unowned', 'delivery-report');
     const stop = (id: string) => container.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!;
-    expect(stop('b-finance')).toHaveAccessibleName("team-finance, another team's part");
-    expect(stop('b-finance')).toHaveAccessibleDescription(BOX_HELP);
+    expect(stop('team-finance')).toHaveAccessibleName("team-finance, another team's part");
+    expect(stop('team-finance')).toHaveAccessibleDescription(BOX_GOES_ON);
+    expect(stop('unowned')).toHaveAccessibleDescription(BOX_HELP);
     expect(stop('delivery-report')).toHaveAccessibleName('spark · airflow delivery-report, ok');
     expect(stop('delivery-report')).toHaveAccessibleDescription(CARD_HELP);
     // One name for each card: none inside it says it again.
-    expect(stop('b-finance').querySelector('[role="group"]')).toBeNull();
+    expect(stop('team-finance').querySelector('[role="group"]')).toBeNull();
     const order = [...container.querySelectorAll('.react-flow__node')].map((n) => n.getAttribute('data-id'));
-    expect(order.indexOf('b-finance')).toBe(order.indexOf('gold-delivery-costs') - 1);
+    expect(order.indexOf('team-finance')).toBe(order.indexOf('gold-delivery-costs') - 1);
   });
 
   it('keeps a collapsed box at its size when the URL names it as open', async () => {

@@ -11,8 +11,8 @@ const base = () => ({
 });
 
 type J = ReturnType<typeof base>;
-const team = { id: 'b', role: 'collapsed', kind: 'team', kindLabel: 'OTHER TEAM', name: 't', team: 't' };
-const withTeam = (j: J, extra: object) => j.hops.push({ ...team, ...extra } as J['hops'][0]);
+const team = { id: 'b', role: 'collapsed', kind: 'team', kindLabel: 'OTHER TEAM', name: 't', team: 't', box: { side: 'upstream', continues: false } };
+const withTeam = (j: J, extra: object) => j.hops.push({ ...team, ...extra } as unknown as J['hops'][0]);
 const withNumber = (j: J, machine: unknown) =>
   Object.assign(j.hops[0]!, { detail: { status: 's', numbers: [{ label: 'l', value: 'v', machine }] } });
 
@@ -23,10 +23,14 @@ describe('decodeJourney refuses', () => {
     ['a hop without a state', (j: ReturnType<typeof base>) => delete (j.hops[0] as { state?: string }).state, 'hops[0]: only a collapsed box has no state'],
     ['a bad date', (j: ReturnType<typeof base>) => Object.assign(j, { observedAt: 'yesterday' }), 'observedAt'],
     ['a missing field', (j: ReturnType<typeof base>) => delete (j as { depth?: number }).depth, 'journey: missing depth'],
-    ['a collapsed box with a state', (j: J) => withTeam(j, { state: 'failed' }), 'hops[1]: a collapsed box carries only its team, not state'],
-    ['a collapsed box with evidence', (j: J) => withTeam(j, { evidence: [] }), 'hops[1]: a collapsed box carries only its team, not evidence'],
-    ['a collapsed box with a count', (j: J) => withTeam(j, { beyond: { upstream: 3, downstream: 0 } }), 'hops[1]: a collapsed box carries only its team, not beyond'],
+    ['a collapsed box with a state', (j: J) => withTeam(j, { state: 'failed' }), 'hops[1]: a collapsed box carries only its team and side, not state'],
+    ['a collapsed box with evidence', (j: J) => withTeam(j, { evidence: [] }), 'hops[1]: a collapsed box carries only its team and side, not evidence'],
+    ['a collapsed box with a count', (j: J) => withTeam(j, { beyond: { upstream: 3, downstream: 0 } }), 'hops[1]: a collapsed box carries only its team and side, not beyond'],
     ['a collapsed box naming a hop', (j: J) => withTeam(j, { name: 'ingest-job' }), 'hops[1]: a collapsed box names only its team'],
+    ['a collapsed box without a side', (j: J) => withTeam(j, { box: undefined }), 'hops[1]: a collapsed box without a side'],
+    ['a box on both sides', (j: J) => withTeam(j, { box: { side: 'both', continues: true } }), 'hops[1].box.side'],
+    ['a box that continues by a number', (j: J) => withTeam(j, { box: { side: 'upstream', continues: 3 } }), 'hops[1].box.continues: not a boolean'],
+    ['a card with a side', (j: J) => Object.assign(j.hops[0]!, { box: { side: 'upstream', continues: true } }), 'hops[0]: only a collapsed box has a side'],
     ['a kind its role does not allow', (j: J) => Object.assign(j.hops[0]!, { kind: 'batch' }), 'hops[0]: kind batch does not fit role dataset'],
     ['a hop without a team', (j: J) => Object.assign(j.hops[0]!, { team: '' }), 'hops[0]: no team'],
     ['a hop without a name', (j: J) => Object.assign(j.hops[0]!, { name: '' }), 'hops[0]: no name'],
@@ -55,7 +59,7 @@ describe('decodeJourney refuses', () => {
   it('and accepts a collapsed box naming its team', () => {
     const j = base();
     withTeam(j, {});
-    expect(decodeJourney(j).hops[1]!.state).toBeUndefined();
+    expect(decodeJourney(j).hops[1]).toMatchObject({ state: undefined, box: { side: 'upstream', continues: false } });
   });
 });
 

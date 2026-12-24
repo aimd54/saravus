@@ -26,9 +26,17 @@ function idRoute(name: 'journey' | 'history', escaped: string): Route {
   }
 }
 
-export interface JourneyParams { direction: Direction; depth: number; open: string[] }
+export interface JourneyParams {
+  direction: Direction;
+  depth: number;
+  /** The boxes to look past, each as "<side>:<team>". */
+  through: string[];
+  open: string[];
+}
 
 export const MAX_DEPTH = 10;
+/** How many boxes the server opens for one journey. */
+export const MAX_THROUGH = 100;
 
 export function parseJourneyParams(q: URLSearchParams): JourneyParams {
   const d = q.get('direction');
@@ -36,11 +44,12 @@ export function parseJourneyParams(q: URLSearchParams): JourneyParams {
   const n = Number.parseInt(q.get('depth') ?? '3', 10);
   const depth = Number.isNaN(n) ? 3 : Math.min(MAX_DEPTH, Math.max(1, n));
   const open = (q.get('open') ?? '').split(',').filter(Boolean);
-  return { direction, depth, open };
+  return { direction, depth, through: [...new Set(q.getAll('through').filter(Boolean))].slice(0, MAX_THROUGH), open };
 }
 
 export function journeyHref(id: string, p: JourneyParams): string {
   const q = new URLSearchParams({ direction: p.direction, depth: String(p.depth) });
+  for (const t of p.through) q.append('through', t);
   if (p.open.length) q.set('open', p.open.join(','));
   return `/journey/${encodeURIComponent(id)}?${q}`;
 }

@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { decodeHistory, decodeJourney, decodeSummaries, FIELDS } from './decode';
-import { DIRECTIONS, FLOWS, KINDS, KINDS_BY_ROLE, ROLES, STATES, SUMMARY_ROLES } from './types';
+import { DIRECTIONS, FLOWS, KINDS, KINDS_BY_ROLE, ROLES, SIDES, STATES, SUMMARY_ROLES } from './types';
 
 // The Go side's golden files: the contract between the two halves.
 const dir = join(__dirname, '../../../internal/demo/testdata');
@@ -13,7 +13,7 @@ const golden = (name: string): unknown => JSON.parse(readFileSync(join(dir, name
 
 // What the Go side's types and validation say, written by internal/journey.
 interface Wire {
-  enums: Record<'direction' | 'role' | 'kind' | 'state' | 'flow', string[]>;
+  enums: Record<'direction' | 'role' | 'kind' | 'state' | 'flow' | 'side', string[]>;
   kindsByRole: Record<string, string[]>;
   summaryRoles: string[];
   fields: Record<string, { required: Record<string, string>; optional: Record<string, string> }>;
@@ -56,7 +56,7 @@ function kept(raw: unknown, got: unknown, at: string) {
 
 describe('the decoder agrees with the Go side', () => {
   it.each([
-    ['direction', DIRECTIONS], ['role', ROLES], ['kind', KINDS], ['state', STATES], ['flow', FLOWS],
+    ['direction', DIRECTIONS], ['role', ROLES], ['kind', KINDS], ['state', STATES], ['flow', FLOWS], ['side', SIDES],
   ] as const)('every %s', (name, values) => {
     expect(sorted(values)).toEqual(sorted(wire.enums[name]));
   });
@@ -137,7 +137,8 @@ describe('the golden files decode', () => {
     expect(decodeJourney(golden('journey-downstream.json')).direction).toBe('downstream');
 
     const across = decodeJourney(golden('journey-crossing.json'));
-    expect(across.hops.filter((h) => h.role === 'collapsed').map((h) => h.kindLabel)).toEqual(['OTHER TEAM', 'NO OWNER']);
+    expect(across.hops.filter((h) => h.role === 'collapsed').map((h) => [h.kindLabel, h.box])).toEqual([
+      ['OTHER TEAM', { side: 'upstream', continues: true }], ['NO OWNER', { side: 'upstream', continues: false }]]);
 
     const one = decodeJourney(golden('journey-depth1.json'));
     expect(one.depth).toBe(1);
