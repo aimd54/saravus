@@ -43,12 +43,17 @@ Its commands, the first two of which are the roles
 - `saravus version` prints the version, commit and build date.
 
 `intake` and `web` read the database URL from `SARAVUS_DATABASE_URL` and
-bring the schema up to date at start. Without a login, `web` shows every
+bring the schema up to date first. Without a login, `web` shows every
 team's names to whoever can reach it, so it listens on loopback by
 default, like the other serving commands. Each serving command answers
-`GET /healthz` with `ok` while the process runs, and `GET /readyz` with
-`ok`, or for `intake` and `web` with 503 while the store cannot be
-reached. `relay` answers both with `ok`, on loopback like the rest of it.
+`GET /healthz` with `ok` while the process runs. `GET /readyz` answers
+`ok`, except that `intake` answers 503 while the store cannot be reached,
+and `web` 503 until it has read the whole store once. `relay` answers both
+with `ok`, on loopback like the rest of it.
+
+`web` serves from its start, before it has reached the database: it tries
+again until the schema is up to date, and then loads the graph. A database
+it cannot use, such as one at a newer migration, ends it.
 
 `saravus intake` takes these flags:
 
@@ -63,7 +68,7 @@ reached. `relay` answers both with `ok`, on loopback like the rest of it.
 |---|---|---|
 | `--config` | none | the configuration file, read for its `health`, `metrics`, `catalog`, `login` and `ownership` sections |
 | `--addr` | `127.0.0.1:8080` | address to listen on |
-| `--refresh` | `15s` | how often open views are refreshed when no event arrives |
+| `--refresh` | `15s` | how often open views are refreshed when no event arrives; above `5m`, a quiet view says that its data is old |
 | `--alive-every` | `10s` | how often a live stream says it is still there |
 
 `saravus relay` takes these flags:
@@ -619,8 +624,9 @@ same for each hop it deletes something of
 ([ADR-0021](adr/0021-the-change-list.md)). `Changed` returns the hops noted
 since a cursor, with the jobs of the runs up to 10 levels below a changed
 run, found by its ID and its job, since those read their schedule and failure
-reason from it. `Hops`
-returns the rows, edges and runs of some hops in one read.
+reason from it. `Hops` returns the rows, edges and runs of some hops in one
+read, with the teams at both ends of those edges, and `Teams` the teams of
+some hops. `Read` makes several of these reads at one moment.
 
 The cursor is the Postgres snapshot of the last read. The next read takes
 the rows of the transactions that snapshot did not see, so the order in
@@ -638,11 +644,11 @@ a restore or a failover, that is what a reader gets. It says the same when
 the changed runs and those below them, counted at each level, are over
 200,000, so that what a sender records cannot make a read time out.
 
-`web` reads the list once a second while any journey is open, once for all
-of them, and compares the open journeys when hops changed. It refreshes
-them every `--refresh` in any case. When the list cannot be read, open
-journeys are drawn again at once, which tells the viewer that the store
-cannot be reached.
+Rows changed by hand are not noted. The statement that hands the jobs of
+one owner to another ([A job's team](#a-jobs-team)) is such a change: `web`
+finds it when it reads the owners of all hops, within about a minute, and logs
+an error for each hop. Other rows it finds when it compares its graph with the
+store, within about an hour. Restarting `web` shows them at once.
 
 ### Migrations and errors
 
@@ -680,7 +686,7 @@ the journeys differs.
 | Route | Answer |
 |---|---|
 | `GET /healthz` | `ok` as plain text |
-| `GET /readyz` | `ok`, or 503 while the store cannot be reached |
+| `GET /readyz` | `ok`; for `web`, 503 until the graph is loaded |
 | `GET /api/v1/journeys` | the home view: dashboards and end tables, worst first |
 | `GET /api/v1/journeys/{id}` | one journey as JSON |
 | `GET /api/v1/journeys/{id}/live` | the same journey as Server-Sent Events |
@@ -713,7 +719,8 @@ object: its `side` of the root, `upstream` or `downstream`, and whether it
 
 Times travel as absolute instants. The interface measures relative times
 against the journey's `observedAt`, so a journey reads the same however
-late it is drawn.
+late it is drawn. `web` judges a journey at the time its graph was last
+level with the store, and that is its `observedAt`.
 
 ### Server-Sent Events
 
@@ -734,6 +741,9 @@ seconds, until a `journey` event resets the count.
 The stream also sends a named `alive` event every `--alive-every` (10
 seconds by default), carrying the time and the interval in whole seconds:
 `{"at":"...","everySeconds":10}` ([ADR-0008](adr/0008-a-quiet-stream-and-an-absent-store.md)).
+The time is the server's, by the clock journeys are observed by, and the
+answer with the list carries it in its `Date` header: the interface tells
+old data by it, whatever the browser's clock says.
 The client treats a stream that sends nothing for two and a half
 intervals as stopped, and assumes 10 seconds before the first `alive`
 event. A stream that stopped reads "reconnecting" and is replaced by a
@@ -767,14 +777,67 @@ someone who sees every hop.
 the health rules give each hop. What was recorded about it is shown as
 dated evidence from `openlineage`: for a job its latest run and how it
 ended, with the recent runs in the unfolded card; for a dataset the job
-that last read or wrote it. For each request it reads the store into an
-index, `internal/graph`, which gives the hops, edges and boxes around the
+that last read or wrote it. It draws from `internal/graph`, which holds
+the recorded hops in memory and gives the hops, edges and boxes around the
 root as the viewer sees them; `storesrc` then writes the texts of those
-hops alone and asks the metrics and the catalog about them. A hop's identifier is `j-` for a job or `d-` for a
+hops alone and asks the metrics and the catalog about them. It asks only
+once the store has confirmed that a hop, and each stream whose lag is asked
+for it, still has the team the graph gives it. A history is read from the
+store, and the same transaction gives the owners that decide who may read
+which run. A hop's identifier is `j-` for a job or `d-` for a
 dataset, followed by 32 hexadecimal digits: the first 128 bits of the
 SHA-256 of its namespace and name, so it stays the same across restarts,
-fits in a URL, and two names cannot be found that share one. When the
-store cannot be reached, every route answers 503.
+fits in a URL, and two names cannot be found that share one.
+
+### The graph in memory
+
+`web` reads every hop of the store once, then keeps the graph level with it
+from the list of changes
+([ADR-0022](adr/0022-the-graph-in-memory.md)). One goroutine does both:
+
+- Once a second it asks `Changed` for the hops noted, and puts each at the
+  back of a queue unless it waits there. It reads the front of the queue
+  with `Hops`, up to four reads at once of 250 jobs or 2500 hops each,
+  applies the answers as one change, and tells the open journeys.
+- A load names every hop with `Owners` and reads them through the same queue
+  into a new graph, then reads once more those noted meanwhile. Viewers are
+  drawn the old graph until the new one takes its place at once. A load
+  happens at start, when `Changed` says that everything must be loaded, and
+  when it fails three times in a row from the cursor but answers without
+  one. When the list says so during a load, that load starts over, once.
+  After that, or when the list fails during a load, the load goes on without
+  the list and ends as of the last read of it, and another follows.
+- A load begins at the earliest a minute after the last one ended, and three
+  times as long after it as that one took. Loads are then under way a quarter
+  of the time at most, whatever the list says. While one waits, the list is
+  not followed, and the time the graph is level with stands still.
+- Every minute `Owners` gives the team of every hop. A hop drawn for another
+  team, or that is gone, is taken out of the graph drawn from until it is read
+  again, also during a load and while the list cannot be read. When the owners
+  cannot be read for five minutes, the hops set aside are taken out too.
+- When `Hops` fails and the store answers the next `Changed`, the portion is
+  read again in halves. Such portions get at most two of the four reads while
+  hops not read yet wait. A hop that fails three times on its own is logged
+  and set aside: it is shown as it was last read while its owner stays the
+  same, and one of those set aside is tried again each minute.
+- An edge is held once both its ends are, with the teams they had when the
+  edge was read. Until then it waits for the end that changed.
+
+The graph is level with the store as of the time when the oldest change
+still waiting could have been made, or the last read of the list when none
+waits. That time never goes back. While the store cannot be read it stands
+still, journeys and lists are drawn as of then, and the interface says so
+once it is over five minutes old. Only access moves on: what a viewer sees
+through an edge is hidden once the edge has faded by the clock. A history
+answers 503 meanwhile, and so does every route until the first load is
+over.
+
+Every minute, whether or not changes wait, a sixtieth of the hops is read
+again and compared with the graph. A hop that differs with no change noted
+for it is logged as an error and read again, so a whole graph is compared in
+about an hour. A hop that waits to be read is not compared. A part that
+cannot be read is tried again a minute later, and passed over with an error
+after three times.
 
 ### What a viewer sees
 
@@ -783,7 +846,7 @@ store cannot be reached, every route answers 503.
 seen in full, as a neighbour's dataset, or not at all, and gives out no
 hidden one but as a box. A dataset the viewer sees links to every job that
 counts for them. The link of a hidden job says its team and leaves out its
-name, its run IDs and its errors, so `storesrc` calls it "a job of" its
+name, its run IDs, its rows and its errors, so `storesrc` calls it "a job of" its
 team, or "a job no team owns". The one way to that name is `Link.Ask`, for
 asking the store and the metrics API. Risk passes through no hidden hop.
 
@@ -811,8 +874,8 @@ that still `continues` has more.
 |---|---|
 | Inputs, outputs, evidence and status of the viewer's dataset | the names of other teams' jobs; several of one team are listed once |
 | The history of the viewer's dataset | for another team's run: its ID, which is replaced by one that two jobs' runs never share, its failure reason, and its row count, which covers every table it wrote |
-| A failed run of the viewer's job | a reason taken from a run above it that belongs to another team |
-| The cadence and the state of the viewer's job | a schedule taken from a run above it that belongs to another team |
+| A failed run of the viewer's job | a reason taken from a run above it that belongs to another team, or did when it was read |
+| The cadence and the state of the viewer's job | a schedule taken from a run above it that belongs to another team, or did when it was read |
 | The lag of another team's stream on the viewer's topic | the metrics API's error message, which can quote the job's name |
 | Another team's dataset | everything but its name, kind, team and the viewer's own jobs on it, until the catalog answers |
 
@@ -832,7 +895,8 @@ jobs touch it, and which teams.
 `internal/health` judges hops from the recorded runs each time a journey
 is drawn ([ADR-0012](adr/0012-health-judged-on-read.md)). It reads
 nothing itself. A hop is `ok` only on evidence, and every other state
-says why in words. The runs of a job are first summed up as facts: its
+says why in words. The runs of a job are summed up as facts when they are
+read from the store, and the graph holds the facts alone: its
 newest run, the newest that ended, when the next should end, and the like.
 From them come the instant after which the job is late and the one after
 which each of its edges fades, and a state compares those with the time.
@@ -843,7 +907,7 @@ for the nearest schedule and, for a failure, the nearest error message. Each
 step up needs the parent's ID and its job, and looks the run up by them in
 one index, whatever the planner expects: many runs of one ID or of one job
 do not make it read more.
-Drawing a journey reads every job's outermost runs in one query: the
+A read of some jobs takes their outermost runs in one query: the
 newest runs of each job, twice as many as it needs, climbed from all at
 once. A job with more parts than that is read again on its own. The
 store's connections run without JIT, since the planner prices that
@@ -1041,11 +1105,15 @@ the last journey viewed in the tab.
   canvas, moving no card, giving its observation time, and the live indicator
   reads "reconnecting" until the next event. A stream that falls silent
   reads the same.
-- **Store or identity provider unreachable:** the journey stays on screen
-  with a banner saying which cannot be reached and when the journey was
-  observed, and the page asks again on the same schedule as a refused
-  stream. The live indicator reads "unavailable" meanwhile. A page with no
-  journey yet says the same.
+- **Store or identity provider unreachable:** when a journey is answered with
+  503, for the store only until `web` has loaded the graph, the journey
+  stays on screen with a banner saying which cannot be reached and when the
+  journey was observed, and the page asks again on the same schedule as a
+  refused stream. The live indicator reads "unavailable" meanwhile. A page
+  with no journey yet says the same.
+- **Old data:** once the graph is over five minutes behind, because the store
+  is away or many changes wait, a banner on the journey and on the home page
+  says since when something may be missing. A frozen journey has it too.
 - **Session ended:** the journey stays on screen with a banner saying so
   and when it was observed, and a link to log in again. The page asks
   nothing more for that journey, and the live indicator reads "session
@@ -1091,9 +1159,16 @@ the last journey viewed in the tab.
   `internal/storesrc` plays an incident from the failure to the recovery.
   `internal/graph` is changed hop by hop at random, and must draw as one
   made at once from the same records.
-  For several viewers, another searches every answer for the names, run
-  IDs and reasons they must not be served, and a third varies the hidden
-  hops of random graphs and expects the same answers.
+- **The graph kept level.** `internal/storesrc` records random events and
+  prunes, in memory and in Postgres, and expects the graph kept level to be
+  the one a new load gives: the same runs, schedules taken from other teams'
+  jobs, and edges that fade. Other tests make the store fail at each read,
+  and draw as many viewers during changes, prunes and loads: no answer mixes
+  two graphs or is older than one before it.
+- **Visibility.** One test of `internal/storesrc` searches every answer for
+  the names, run IDs and reasons each of several viewers must not be served,
+  and another varies the hidden hops of random graphs and expects the same
+  answers.
 - **Recorded answers.** `internal/fixtures/answers` holds what
   VictoriaMetrics, vmalert and Polaris answered while a Flink job ran,
   recorded by `make characterize-answers`. A test ties it to its pins.
@@ -1274,36 +1349,36 @@ the first layout for 50 hops, the worker's start included, had medians of
 These times come from a single machine, so they give a sense of scale rather
 than a limit.
 
-Drawing a journey reads the runs of every recorded job in one query, so
-its time grows with the jobs in the store rather than the hops on the
-journey, and each open view draws its journey again on every refresh, and
-once a second while events are being recorded.
-`BenchmarkJourneyYear` in `internal/storesrc` times it against Postgres
-18.6 in a container on the same machine, on 2026-12-18, with the store's
-statistics up to date. Each job is an Airflow task run daily with a
-Spark application of the same name below it, and the journey goes 20
-hops upstream from a table, 21 hops in all:
+`web` draws a journey from the graph it holds, so its time follows the hops
+drawn and what is upstream of them, not the jobs in the store. What grows
+with the store is the first load. `BenchmarkJourneyYear` in
+`internal/storesrc` times both against Postgres 18.6 in a container on the
+same machine, on 2026-12-25, with Go 1.27.4, `CGO_ENABLED=0` and
+`-trimpath`, and the store's statistics up to date. Each job is an Airflow
+task run daily with a Spark application of the same name below it, and the
+journey goes 20 hops upstream from a table, 21 hops in all:
 
-| Jobs in the store | Runs kept | Three runs, milliseconds per journey |
-|---:|---|---:|
-| 20 | a week | 2.7, 2.6, 2.6 |
-| 20 | a year | 10.9, 11.0, 10.7 |
-| 100 | a year | 54.2, 53.5, 53.3 |
-| 400 | a year | 227.8, 226.0, 226.0 |
+| Jobs in the store | Runs kept | Milliseconds per load | Milliseconds per journey |
+|---:|---|---:|---:|
+| 20 | a week | 14.1, 9.7, 11.2 | 0.17, 0.15, 0.15 |
+| 20 | a year | 24.4, 33.1, 26.3 | 0.13, 0.25, 0.15 |
+| 100 | a year | 131.8, 94.1, 120.7 | 0.15, 0.13, 0.32 |
+| 400 | a year | 383 | 0.26 |
 
-Nearly all of it is that one query. With 100 jobs and a year of runs, on
-2026-12-24, a journey took 65 ms: 60 in reading the runs, of which about
-7 were Go receiving 8400 rows, 2 in reading the graph and 3 in judging
-and walking it. Postgres spent about 16 ms on ordering the rows by job and
-time. Go orders each job's own runs instead, and the benchmark takes
-14 to 20% less than it did with the rows ordered by Postgres, over three
-alternating rounds on a machine doing other work. The table above predates
-that.
+Each figure is one run; the last row has a single one. A year is the most
+a store keeps.
 
-`BenchmarkDraw` leaves the store out. On the same date, with 42 runs a job,
-the index was built and a journey of 21 hops drawn from it in 1.0 ms at 100
-jobs, 8.5 ms at 1,000 and 44 ms at 5,000, about half of what the reference
-in the tests takes. Against Postgres the difference is lost in the time of
-the query.
+`BenchmarkDraw`, `BenchmarkLoad` and `BenchmarkApply` leave the store out.
+Medians of three runs of the same build, with 42 runs a job:
 
-A year is the most a store keeps.
+| Jobs | A journey of 21 hops | An admin's list | Making the graph | Applying one event | Memory held a job |
+|---:|---:|---:|---:|---:|---:|
+| 100 | 0.12 ms | 0.03 ms | 2.2 ms | 0.02 ms | 3.7 KB |
+| 1,000 | 0.10 ms | 0.22 ms | 22.8 ms | 0.02 ms | 3.5 KB |
+| 5,000 | 0.11 ms | 1.62 ms | 106.6 ms | 0.02 ms | 3.4 KB |
+
+The memory is that of the graph alone, for jobs that each read one table and
+write another. A job scheduled by another, as all are here, is judged and
+held twice, with that schedule and without. Plan for 4 MB for every 1,000
+jobs, twice, since a reload holds two graphs, and for more where jobs name
+many tables; `web` itself, its sessions and what it reads live come on top.
