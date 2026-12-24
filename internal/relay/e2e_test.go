@@ -1,0 +1,113 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package relay_test
+
+import (
+	"context"
+	"log/slog"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/aimd54/saravus/internal/config"
+	"github.com/aimd54/saravus/internal/health"
+	"github.com/aimd54/saravus/internal/intake"
+	"github.com/aimd54/saravus/internal/journey"
+	"github.com/aimd54/saravus/internal/lineage"
+	"github.com/aimd54/saravus/internal/owner"
+	"github.com/aimd54/saravus/internal/sender"
+	"github.com/aimd54/saravus/internal/sender/sendertest"
+	"github.com/aimd54/saravus/internal/store"
+	"github.com/aimd54/saravus/internal/store/memory"
+	"github.com/aimd54/saravus/internal/storesrc"
+	"github.com/aimd54/saravus/internal/view"
+)
+
+// whole is a relay in front of the real intake and a store.
+type whole struct {
+	*rig
+	store store.Store
+}
+
+func newWhole(t *testing.T, st store.Store) whole {
+	t.Helper()
+	iss := sendertest.NewIssuer(t)
+	senders := []config.Sender{{Issuer: iss.URL, Audience: "saravus", Kind: "workload", ActsFor: []config.ActsFor{
+		{Namespace: "trino", Name: "sender", JobNamespaces: []string{"trino", "dashboards"}, Rate: config.Rate{PerSecond: 1000, Burst: 1000}}}}}
+	v, err := sender.New(senders)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := &syncBuf{}
+	srv := httptest.NewServer(intake.New(intake.Options{Verifier: v, Listed: owner.List(senders), Store: st,
+		Log: slog.New(slog.NewJSONHandler(log, nil)), MaxBytes: 1 << 20, Rate: 1, Burst: 1}))
+	t.Cleanup(srv.Close)
+	r := newRigTo(t, srv.URL, nil)
+	writeToken(t, r.tokenFile, iss.Workload(t, "trino", "saravus"))
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("intake: %s\nrelay: %s", log, r.log)
+		}
+	})
+	return whole{r, st}
+}
+
+// settled waits until n queries are recorded.
+func (w whole) settled(t *testing.T, n int) {
+	t.Helper()
+	eventually(t, "recorded queries", func() bool { return w.status(t).Counts["sent"] == n })
+}
+
+// hop is a hop of the table's upstream journey, as the interface gets it.
+func (w whole) hop(t *testing.T, name string) journey.Hop {
+	t.Helper()
+	now := time.Date(2026, 12, 23, 23, 30, 0, 0, time.UTC)
+	src := storesrc.New(w.store, health.Defaults(), time.Hour, func() time.Time { return now })
+	j, err := src.Journey(context.Background(), view.Everything(),
+		storesrc.DatasetID(lineage.Ref{Namespace: "trino://trino.internal:8080", Name: "lake.sales.daily"}), journey.Upstream, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range j.Hops {
+		if h.Name == name {
+			return h
+		}
+	}
+	t.Fatalf("no hop %s in %+v", name, j.Hops)
+	return journey.Hop{}
+}
+
+func TestATableIsNoLongerAtRiskOnceAFailedInsertSucceeds(t *testing.T) {
+	failedThenSucceeded(t, memory.New())
+}
+
+func failedThenSucceeded(t *testing.T, st store.Store) {
+	const job, table = "alice/lake.sales.daily", "lake.sales.daily"
+	w := newWhole(t, st)
+	queries := bodies(t, "insert-fails-then-succeeds")
+	w.post(t, queries[:2]...)
+	w.settled(t, 1)
+	writer := w.hop(t, job)
+	if writer.State != journey.StateFailed || writer.Detail.Reason != "DIVISION_BY_ZERO (USER_ERROR)" || writer.Team != "team-sales" {
+		t.Errorf("after the failure, the job is %s: %q, for %s", writer.State, writer.Detail.Reason, writer.Team)
+	}
+	if h := w.hop(t, table); h.AtRisk == nil || h.AtRisk.Cause != writer.ID {
+		t.Errorf("after the failure, the table's risk is %+v", h.AtRisk)
+	}
+	w.post(t, queries[2:]...)
+	w.settled(t, 2)
+	if h := w.hop(t, job); h.ID != writer.ID || h.State == journey.StateFailed {
+		t.Errorf("after the success, the job %s is %s", h.ID, h.State)
+	}
+	if h := w.hop(t, table); h.AtRisk != nil || h.State == journey.StateFailed {
+		t.Errorf("after the success, the table is %s and its risk %+v", h.State, h.AtRisk)
+	}
+	g, err := st.Graph(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Jobs) != 1 || len(g.Datasets) != 2 || len(g.Edges) != 2 {
+		t.Errorf("recorded %+v", g)
+	}
+}

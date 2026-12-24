@@ -186,7 +186,7 @@ jobs:
       - name: Run the store's tests against Postgres
         env:
           SARAVUS_TEST_POSTGRES: postgres://postgres:saravus@127.0.0.1:5432/postgres?sslmode=disable
-        run: go test -race -count=1 -timeout 10m -tags postgres ./internal/store/postgres/... ./internal/cli/... ./internal/replay/...
+        run: go test -race -count=1 -timeout 10m -tags postgres ./internal/store/postgres/... ./internal/cli/... ./internal/relay/... ./internal/replay/...
 
   senders:
     name: Token providers

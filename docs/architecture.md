@@ -908,7 +908,9 @@ the last journey viewed in the tab.
   and check each case.
 - **The relay.** `internal/relay` posts those recordings to the relay, in
   front of an intake that answers, refuses, waits or hangs up, and checks
-  every event it is sent.
+  every event it is sent. One test puts the real intake and each store
+  behind it, and draws a failed insert's table before and after the next
+  one succeeds.
 - **The identity provider.** `internal/fixtures/identity` holds what
   Keycloak answered to token exchanges, recorded by
   `make characterize-identity`; its README lists the cases. Tests tie it
