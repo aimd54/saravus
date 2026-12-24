@@ -6,6 +6,7 @@ package health_test
 import (
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"testing"
 
 	"github.com/aimd54/saravus/internal/health"
@@ -120,6 +121,29 @@ func TestRiskIsWhatEachOriginSpreads(t *testing.T) {
 	}
 	if marked < 10000 {
 		t.Errorf("only %d hops at risk: the graphs test little", marked)
+	}
+}
+
+// The order of the late or failed hops, not their index, decides which of
+// two equally near is named, and which stands for those on one cycle.
+func TestSpreadNamesTheNearestInOrder(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		next [][]int32
+		bad  []int32
+		want []int32
+	}{
+		{"nothing late or failed", [][]int32{{1}, nil}, nil, []int32{-1, -1}},
+		{"two as near, the second first", [][]int32{{2}, {2}, {3}, nil}, []int32{1, 0}, []int32{-1, -1, 1, 1}},
+		{"two as near, in index order", [][]int32{{2}, {2}, {3}, nil}, []int32{0, 1}, []int32{-1, -1, 0, 0}},
+		{"the nearest before the first", [][]int32{{3}, {2}, {3}, {4}, nil}, []int32{1, 0}, []int32{-1, -1, 1, 0, 0}},
+		{"on one cycle, the second first", [][]int32{{1}, {0, 2}, nil}, []int32{1, 0}, []int32{1, -1, 1}},
+		{"on one cycle, in index order", [][]int32{{1}, {0, 2}, nil}, []int32{0, 1}, []int32{-1, 0, 0}},
+		{"one that another feeds", [][]int32{{1}, {2}, nil}, []int32{1, 0}, []int32{-1, 0, 0}},
+	} {
+		if got := health.Spread(tc.next, tc.bad); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
 
