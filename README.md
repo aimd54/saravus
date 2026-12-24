@@ -28,6 +28,13 @@ scripted journeys without a cluster:
 
 then open <http://127.0.0.1:8080>.
 
+`make image` builds a container image of the same binary, for Docker. No
+image is published yet. It has no default role, and a container has to
+listen on every address for its port to be reached:
+
+    make image
+    docker run --rm -p 127.0.0.1:8080:8080 saravus:dev demo --addr 0.0.0.0:8080
+
 `saravus intake` receives OpenLineage events from senders presenting a
 token from a trusted issuer, and `saravus web` draws the recorded
 journeys. Both need Postgres 16 or later (`SARAVUS_DATABASE_URL`), and

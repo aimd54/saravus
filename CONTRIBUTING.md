@@ -74,6 +74,12 @@
   after changing a pin in `hack/characterize/listener/pins.env`, or the
   pin of Trino, Airflow or Go in `hack/characterize/pins.env`.
 - `make build` builds the interface, then the binary into `bin/`.
+- `make image` builds the image into the local Docker as `saravus:dev`, for
+  the machine's own architecture; `PLATFORM=linux/arm64` and `IMAGE=...`
+  choose others. `make image-check` then checks it: its user, its labels, a
+  named time zone without the base image's zone data, and that it serves
+  the interface with a read-only root and no capability. CI runs both, on
+  amd64 and arm64, and `make check` runs neither.
 - `make e2e-web` runs the Playwright suite in its pinned container
   image, which is also what CI runs, so screenshots match.
 

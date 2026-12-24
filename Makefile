@@ -41,6 +41,21 @@ web-check: web/node_modules/.package-lock.json ## Lint, type-check and test the 
 build: web ## Build the binary into bin/
 	CGO_ENABLED=0 go build -trimpath -ldflags '$(LDFLAGS)' -o bin/$(BINARY) ./cmd/saravus
 
+IMAGE    ?= $(BINARY):dev
+PLATFORM ?= linux/$(shell go env GOARCH)
+
+.PHONY: image
+image: ## Build the image into the local Docker, as IMAGE (PLATFORM=linux/arm64 for another platform)
+	docker buildx build --load --platform $(PLATFORM) -t $(IMAGE) \
+	  --build-arg LDFLAGS='$(LDFLAGS)' \
+	  --build-arg VERSION=$(VERSION) \
+	  --build-arg REVISION=$(shell git rev-parse HEAD 2>/dev/null || echo unknown) \
+	  --build-arg DATE=$(DATE) .
+
+.PHONY: image-check
+image-check: ## Check the image that make image built: its user, time zones, interface and licences
+	hack/check-image.sh $(IMAGE) $(VERSION)
+
 .PHONY: embed-check
 embed-check: web ## Fail if an embedded font lacks its licence text
 	go test -count=1 -tags embedded ./web

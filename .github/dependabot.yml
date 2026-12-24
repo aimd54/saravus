@@ -62,6 +62,13 @@ updates:
           - "version-update:semver-minor"
           - "version-update:semver-major"
 
+  # The Dockerfile's base images, each pinned by tag and digest. Node's
+  # version there moves together with ci.yml and mise.toml.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

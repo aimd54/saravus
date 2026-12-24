@@ -21,6 +21,12 @@ builds the interface first, then the binary into `bin/`. A binary built
 without the interface answers every page with status 503 and a message
 saying how to build it.
 
+`make image` puts the binary in an image
+([ADR-0024](adr/0024-the-image-and-releases.md)) that has certificate
+authorities and no shell, and runs as user 65532. `make image-check` runs
+it with a read-only root and no capability, and checks that a named time
+zone works from the data embedded in the binary.
+
 Its commands, the first two of which are the roles
 [ADR-0001](adr/0001-one-go-binary.md) describes:
 

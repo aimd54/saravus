@@ -27,3 +27,4 @@ changes only through a new record superseding it.
 | [0019](0019-senders-for-many-teams.md) | Senders that act for many teams, and renewed tokens | accepted |
 | [0020](0020-a-journey-stops-at-another-teams-box.md) | A journey stops at another team's box | accepted |
 | [0021](0021-the-change-list.md) | Changes are a list in Postgres, read once a second | accepted |
+| [0024](0024-the-image-and-releases.md) | One small image, and releases that can be checked | accepted |

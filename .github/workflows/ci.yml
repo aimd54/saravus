@@ -292,6 +292,30 @@ jobs:
             web/test-results
           retention-days: 7
 
+  # The image is built and checked for both platforms, and not published.
+  # The binary is cross-compiled; only the check of arm64 is emulated.
+  image:
+    name: Image
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      # Dependabot does not watch this, so bump it by hand.
+      BINFMT_IMAGE: tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and check the image for amd64
+        run: make image image-check PLATFORM=linux/amd64
+      - name: Let the runner start arm64 binaries
+        run: docker run --rm --privileged "$BINFMT_IMAGE" --install arm64
+      - name: Build and check the image for arm64
+        run: make image image-check PLATFORM=linux/arm64 IMAGE=saravus:dev-arm64
+
   govulncheck:
     name: Vulnerability scan
     needs: changes
@@ -320,7 +344,7 @@ jobs:
   # until someone adds another and forgets to add it to the branch rule.
   gate:
     name: CI gate
-    needs: [changes, lint, test, postgres, senders, web, e2e-web, govulncheck]
+    needs: [changes, lint, test, postgres, senders, web, e2e-web, image, govulncheck]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

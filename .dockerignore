@@ -1,0 +1,17 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Only what the Dockerfile reads enters the build.
+*
+!LICENSE
+!NOTICE
+!go.mod
+!go.sum
+!cmd
+!internal
+!web
+web/dist
+web/node_modules
+web/playwright-report
+web/test-results
+**/*.private.*
