@@ -41,6 +41,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     outputs:
@@ -54,6 +55,10 @@ jobs:
         id: filter
         env:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           # No base to compare against (a new branch, or a manual run) means
@@ -63,9 +68,28 @@ jobs:
             echo "code=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          files=$(git diff --name-only "$BASE" "${{ github.sha }}")
+          files=$(git diff --name-only "$BASE" "$SHA")
           echo "changed files:"
           printf '%s\n' "$files" | sed 's/^/  /'
+          # main only moves forward to the head of a pull request, so a push
+          # carries the tree that the pull request's run tested. A run on
+          # main is needed when a file that keys a cache changes, since other
+          # branches can read only the caches that main saved. The job Test
+          # must have run: a pull request of documentation passes without it.
+          # A lookup that fails counts as not tested.
+          keys=$(printf '%s\n' "$files" | grep -xE 'go\.(mod|sum)|web/package-lock\.json|\.github/workflows/ci\.yml' || true)
+          if [ "$EVENT" = push ] && [ -z "$keys" ] && git merge-base --is-ancestor "$BASE" "$SHA"; then
+            run=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&event=pull_request&status=success" --jq '.workflow_runs[0].id // empty' || true)
+            tested=
+            if [ -n "$run" ]; then
+              tested=$(gh api "repos/$REPO/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | select(.name == "Test") | .conclusion' || true)
+            fi
+            if [ "$tested" = success ]; then
+              echo "decision: this commit passed in its pull request"
+              echo "code=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
           # Code is anything that is neither a markdown file nor under
           # docs/. The result is captured and tested for emptiness rather
           # than read from grep's exit status, which reports the same
