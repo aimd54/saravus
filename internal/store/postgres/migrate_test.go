@@ -41,7 +41,7 @@ func exists(t *testing.T, c *pgx.Conn, table string) bool {
 }
 
 // applied is every migration, as schema_migrations lists them.
-var applied = []string{"1 init", "2 job_kind_at", "3 run_engine_id", "4 job_sender"}
+var applied = []string{"1 init", "2 job_kind_at", "3 run_engine_id", "4 job_sender", "5 changes", "6 edges_by_dataset", "7 runs_by_parent"}
 
 func versions(t *testing.T, c *pgx.Conn) []string {
 	t.Helper()
@@ -227,6 +227,49 @@ VALUES ('trino', 'q', 'unowned', 'batch', '', now(), now())`); err != nil {
 		if !errors.Is(err, store.ErrClaimed) {
 			t.Errorf("sender %q: %v, want ErrClaimed", from, err)
 		}
+	}
+}
+
+// An intake of the previous version records events while this one migrates.
+// An event that has written its edges and goes on to its run neither fails
+// nor makes the migration fail.
+func TestMigratingWhileAnEventIsRecorded(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, newDB(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	before := fstest.MapFS{}
+	for _, name := range []string{"0001_init.sql", "0002_job_kind_at.sql", "0003_run_engine_id.sql", "0004_job_sender.sql"} {
+		b, err := migrations.ReadFile("migrations/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before["m/"+name] = &fstest.MapFile{Data: b}
+	}
+	if err := migrate(ctx, s.pool, before, "m"); err != nil {
+		t.Fatal(err)
+	}
+	tx := begin(t, s)
+	exec(t, tx, "INSERT INTO jobs (namespace, name, team, kind, integration, first_seen, last_seen) VALUES ('ns', 'a', 't', 'batch', '', now(), now())")
+	exec(t, tx, "INSERT INTO datasets VALUES ('ns', 'a', 't', false, now(), now())")
+	exec(t, tx, "INSERT INTO edges VALUES ('ns', 'a', 'ns', 'a', 'writes', now(), now())")
+	migrated := make(chan error, 1)
+	go func() { migrated <- s.Migrate(ctx) }()
+	waiting(t, s, 1)
+	r := event("a", 1, lineage.Start)
+	if err := applyRun(ctx, tx, r.Job.Ref, *r.Run, r.Time); err != nil {
+		t.Errorf("the event: %v", err)
+		_ = tx.Rollback(ctx)
+	} else {
+		commit(t, tx)
+	}
+	if err := <-migrated; err != nil {
+		t.Errorf("the migration: %v", err)
+	}
+	if got := versions(t, conn(t, s.pool.Config().ConnString())); !slices.Equal(got, applied) {
+		t.Errorf("versions %v, want %v", got, applied)
 	}
 }
 

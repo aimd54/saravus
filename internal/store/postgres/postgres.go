@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package postgres is the store in Postgres. Each event is applied in one
-// transaction, which ends with a notification so that every process
-// listening, such as the web role, learns of it.
+// transaction, which also writes the hops it changed to a list that other
+// processes, such as the web role, read.
 package postgres
 
 import (
@@ -15,7 +15,6 @@ import (
 	"net"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -27,23 +26,16 @@ import (
 	"github.com/aimd54/saravus/internal/store"
 )
 
-const (
-	channel = "saravus_changes"
-	timeout = 5 * time.Second
-)
+const timeout = 5 * time.Second
 
 // Store is safe for concurrent use.
 type Store struct {
 	pool   *pgxpool.Pool
-	cancel context.CancelFunc
-	done   chan struct{}
-
-	mu   sync.Mutex
-	subs map[chan struct{}]struct{}
+	limits limits
 }
 
-// Open prepares a pool for url and starts listening for changes. It does
-// not wait for the database: Ping and Migrate report whether it answers.
+// Open prepares a pool for url. It does not wait for the database: Ping
+// and Migrate report whether it answers.
 func Open(ctx context.Context, url string) (*Store, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
@@ -61,69 +53,10 @@ func Open(ctx context.Context, url string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	lctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	s := &Store{pool: pool, cancel: cancel, done: make(chan struct{}), subs: map[chan struct{}]struct{}{}}
-	go s.listen(lctx) //nolint:gosec // G118: the listener lives as long as the store, not the call that opened it
-	return s, nil
+	return &Store{pool: pool, limits: defaultLimits}, nil
 }
 
-// listen holds one connection on LISTEN and tells subscribers of each
-// notification. After a lost connection it reconnects, and tells them
-// once, since a change may have been missed meanwhile.
-func (s *Store) listen(ctx context.Context) {
-	defer close(s.done)
-	for ctx.Err() == nil {
-		c, err := s.pool.Acquire(ctx)
-		if err == nil {
-			_, err = c.Exec(ctx, "LISTEN "+channel)
-		}
-		for err == nil {
-			_, err = c.Conn().WaitForNotification(ctx)
-			if err == nil {
-				s.tell()
-			}
-		}
-		if c != nil {
-			_ = c.Conn().Close(context.Background())
-			c.Release()
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(time.Second):
-			s.tell()
-		}
-	}
-}
-
-func (s *Store) tell() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for ch := range s.subs {
-		select {
-		case ch <- struct{}{}:
-		default:
-		}
-	}
-}
-
-func (s *Store) Changes() (<-chan struct{}, func()) {
-	ch := make(chan struct{}, 1)
-	s.mu.Lock()
-	s.subs[ch] = struct{}{}
-	s.mu.Unlock()
-	return ch, func() {
-		s.mu.Lock()
-		delete(s.subs, ch)
-		s.mu.Unlock()
-	}
-}
-
-func (s *Store) Close() {
-	s.cancel()
-	<-s.done
-	s.pool.Close()
-}
+func (s *Store) Close() { s.pool.Close() }
 
 func (s *Store) Ping(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -275,7 +208,7 @@ ON CONFLICT (job_namespace, job_name, dataset_namespace, dataset_name, access) D
 			return false, err
 		}
 	}
-	if _, err := tx.Exec(ctx, "SELECT pg_notify($1, '')", channel); err != nil {
+	if err := note(ctx, tx, r); err != nil {
 		return false, err
 	}
 	return true, tx.Commit(ctx)
@@ -330,15 +263,54 @@ func (s *Store) Graph(ctx context.Context) (store.Graph, error) {
 	return g, classify(err)
 }
 
+// oneRead gives the queries of a transaction one snapshot.
+var oneRead = pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+
 func (s *Store) graph(ctx context.Context) (store.Graph, error) {
-	g := store.Graph{Datasets: []store.Dataset{}, Jobs: []store.Job{}, Edges: []store.Edge{}}
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
-	if err != nil {
-		return g, err
+	var g store.Graph
+	err := pgx.BeginTxFunc(ctx, s.pool, oneRead, func(tx pgx.Tx) (err error) {
+		g, err = readGraph(ctx, tx, source{sql: "datasets"}, source{sql: "jobs"}, source{sql: "edges"})
+		return err
+	})
+	return g, err
+}
+
+// source is where a query reads its rows from.
+type source struct {
+	sql  string
+	args []any
+}
+
+func (s *Store) Hops(ctx context.Context, refs []store.HopRef, limit int) (store.Hops, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	jobs, datasets := []any{[]string{}, []string{}}, []any{[]string{}, []string{}}
+	for _, r := range refs {
+		of := datasets
+		if r.Kind == store.JobHop {
+			of = jobs
+		}
+		of[0], of[1] = append(of[0].([]string), r.Namespace), append(of[1].([]string), r.Name)
 	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
-	rows, err := tx.Query(ctx, `SELECT namespace, name, team, topic, first_seen, last_seen FROM datasets
-ORDER BY first_seen, namespace COLLATE "C", name COLLATE "C"`)
+	const named = "(namespace, name) IN (SELECT * FROM unnest($1::text[], $2::text[]))"
+	someJobs := source{"(SELECT * FROM jobs WHERE " + named + ") j", jobs}
+	var h store.Hops
+	err := pgx.BeginTxFunc(ctx, s.pool, oneRead, func(tx pgx.Tx) (err error) {
+		h.Graph, err = readGraph(ctx, tx, source{"(SELECT * FROM datasets WHERE " + named + ") d", datasets}, someJobs,
+			source{`(SELECT * FROM edges WHERE (job_namespace, job_name) IN (SELECT * FROM unnest($1::text[], $2::text[]))
+UNION SELECT * FROM edges WHERE (dataset_namespace, dataset_name) IN (SELECT * FROM unnest($3::text[], $4::text[]))) e`, slices.Concat(jobs, datasets)})
+		if err == nil {
+			h.Runs, err = allJobRuns(ctx, tx, someJobs, limit)
+		}
+		return err
+	})
+	return h, classify(err)
+}
+
+func readGraph(ctx context.Context, tx pgx.Tx, datasets, jobs, edges source) (store.Graph, error) {
+	var g store.Graph
+	rows, err := tx.Query(ctx, `SELECT namespace, name, team, topic, first_seen, last_seen FROM `+datasets.sql+`
+ORDER BY first_seen, namespace COLLATE "C", name COLLATE "C"`, datasets.args...)
 	if err != nil {
 		return g, err
 	}
@@ -351,8 +323,8 @@ ORDER BY first_seen, namespace COLLATE "C", name COLLATE "C"`)
 	if err != nil {
 		return g, err
 	}
-	rows, err = tx.Query(ctx, `SELECT namespace, name, team, kind, integration, first_seen, last_seen FROM jobs
-ORDER BY first_seen, namespace COLLATE "C", name COLLATE "C"`)
+	rows, err = tx.Query(ctx, `SELECT namespace, name, team, kind, integration, first_seen, last_seen FROM `+jobs.sql+`
+ORDER BY first_seen, namespace COLLATE "C", name COLLATE "C"`, jobs.args...)
 	if err != nil {
 		return g, err
 	}
@@ -366,8 +338,8 @@ ORDER BY first_seen, namespace COLLATE "C", name COLLATE "C"`)
 	if err != nil {
 		return g, err
 	}
-	rows, err = tx.Query(ctx, `SELECT job_namespace, job_name, dataset_namespace, dataset_name, access, first_seen, last_seen FROM edges
-ORDER BY first_seen, (job_namespace || '/' || job_name) COLLATE "C", (dataset_namespace || '/' || dataset_name) COLLATE "C", access COLLATE "C"`)
+	rows, err = tx.Query(ctx, `SELECT job_namespace, job_name, dataset_namespace, dataset_name, access, first_seen, last_seen FROM `+edges.sql+`
+ORDER BY first_seen, (job_namespace || '/' || job_name) COLLATE "C", (dataset_namespace || '/' || dataset_name) COLLATE "C", access COLLATE "C"`, edges.args...)
 	if err != nil {
 		return g, err
 	}
@@ -434,9 +406,14 @@ ORDER BY coalesce(r.started_at, r.ended_at) DESC NULLS LAST, r.id DESC LIMIT $3`
 func (s *Store) JobRuns(ctx context.Context, job lineage.Ref, limit int) ([]store.JobRun, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	rows, err := s.pool.Query(ctx, jobRunsSQL, job.Namespace, job.Name, limit, store.MaxParents)
+	out, err := jobRuns(ctx, s.pool, job, limit)
+	return out, classify(err)
+}
+
+func jobRuns(ctx context.Context, q querier, job lineage.Ref, limit int) ([]store.JobRun, error) {
+	rows, err := q.Query(ctx, jobRunsSQL, job.Namespace, job.Name, limit, store.MaxParents)
 	if err != nil {
-		return nil, classify(err)
+		return nil, err
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.JobRun, error) {
 		run := store.JobRun{Run: store.Run{Job: job}}
@@ -450,18 +427,21 @@ func (s *Store) JobRuns(ctx context.Context, job lineage.Ref, limit int) ([]stor
 	if out == nil {
 		out = []store.JobRun{}
 	}
-	return out, classify(err)
+	return out, err
 }
 
-// allJobRunsSQL reads each job's newest runs, $1 a job, and climbs from
+// allJobRunsSQL reads the newest runs of each job in jobs, and climbs from
 // all of them at once. Each row says whether its run is a part of a run of
 // the same job; that run is left out by the caller, which orders each job's
 // runs, since Go does so in less time than Postgres orders all the rows.
-const allJobRunsSQL = `WITH RECURSIVE cand AS (
-  SELECT j.namespace, j.name, c.* FROM jobs j CROSS JOIN LATERAL (
+// read and climb are the parameters that say how many runs a job and how
+// many levels.
+func allJobRunsSQL(jobs string, read, climb int) string {
+	return fmt.Sprintf(`WITH RECURSIVE cand AS (
+  SELECT j.namespace, j.name, c.* FROM %s CROSS JOIN LATERAL (
     SELECT r.id, r.parent, r.started_at, r.ended_at, r.outcome, r.error, r.nominal_start, r.output_rows, r.engine_id
     FROM runs r WHERE r.job_namespace = j.namespace AND r.job_name = j.name
-    ORDER BY coalesce(r.started_at, r.ended_at) DESC NULLS LAST, r.id DESC LIMIT $1) c
+    ORDER BY coalesce(r.started_at, r.ended_at) DESC NULLS LAST, r.id DESC LIMIT $%d) c
 ), up AS (
   SELECT c.id AS start, c.namespace, c.name, 0 AS depth, c.parent, NULL::timestamptz AS nominal_start, '' AS error,
     '' AS job_namespace, '' AS job_name, false AS same
@@ -474,7 +454,7 @@ const allJobRunsSQL = `WITH RECURSIVE cand AS (
     WHERE p.id = CASE WHEN pg_input_is_valid(up.parent, 'uuid') THEN up.parent::uuid END
       AND p.id::text = up.parent AND p.id <> up.start
     LIMIT 1) p
-  WHERE up.depth < $2 AND NOT up.same
+  WHERE up.depth < $%d AND NOT up.same
 ), above AS (
   SELECT start, bool_or(same) AS inner_run,
     (array_agg(nominal_start ORDER BY depth) FILTER (WHERE nominal_start IS NOT NULL))[1] AS scheduled,
@@ -488,7 +468,8 @@ SELECT c.namespace, c.name, c.id::text, c.parent, c.started_at, c.ended_at, c.ou
   CASE WHEN c.error = '' AND c.outcome = 'fail' THEN coalesce(a.reason, '') ELSE c.error END,
   CASE WHEN c.error <> '' THEN c.namespace WHEN c.outcome = 'fail' THEN coalesce(a.reason_namespace, '') ELSE '' END,
   CASE WHEN c.error <> '' THEN c.name WHEN c.outcome = 'fail' THEN coalesce(a.reason_name, '') ELSE '' END
-FROM cand c LEFT JOIN above a ON a.start = c.id`
+FROM cand c LEFT JOIN above a ON a.start = c.id`, jobs, read, climb)
+}
 
 // newestFirst orders runs as the statements above do: by start, or by end
 // without one, the runs with neither last, then by ID.
@@ -514,10 +495,21 @@ const candidates = 2
 func (s *Store) AllJobRuns(ctx context.Context, limit int) (map[lineage.Ref][]store.JobRun, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	read := candidates * limit
-	rows, err := s.pool.Query(ctx, allJobRunsSQL, read, store.MaxParents)
+	out, err := allJobRuns(ctx, s.pool, source{sql: "jobs j"}, limit)
+	return out, classify(err)
+}
+
+// querier is a pool or a transaction.
+type querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func allJobRuns(ctx context.Context, q querier, jobs source, limit int) (map[lineage.Ref][]store.JobRun, error) {
+	read, n := candidates*limit, len(jobs.args)
+	rows, err := q.Query(ctx, allJobRunsSQL(jobs.sql, n+1, n+2), slices.Concat(jobs.args, []any{read, store.MaxParents})...)
 	if err != nil {
-		return nil, classify(err)
+		return nil, err
 	}
 	out := map[lineage.Ref][]store.JobRun{}
 	seen := map[lineage.Ref]int{}
@@ -538,7 +530,7 @@ func (s *Store) AllJobRuns(ctx context.Context, limit int) (map[lineage.Ref][]st
 		return nil
 	})
 	if err != nil {
-		return nil, classify(err)
+		return nil, err
 	}
 	for job, rs := range out {
 		slices.SortFunc(rs, newestFirst)
@@ -548,7 +540,7 @@ func (s *Store) AllJobRuns(ctx context.Context, limit int) (map[lineage.Ref][]st
 		if n < read || len(out[job]) == limit {
 			continue
 		}
-		rs, err := s.JobRuns(ctx, job, limit)
+		rs, err := jobRuns(ctx, q, job, limit)
 		if err != nil {
 			return nil, err
 		}
@@ -582,6 +574,15 @@ ORDER BY received_at DESC, key COLLATE "C" DESC LIMIT $1`, limit)
 	return out, classify(err)
 }
 
+// noting is a statement that deletes rows, notes hops read from them, and
+// returns how many it deleted.
+func noting(deletion, hops string) string {
+	return `WITH gone AS (` + deletion + `), noted AS (
+  INSERT INTO changes (part, kind, namespace, name, run)
+  SELECT p.part, n.* FROM (` + hops + `) n, change_parts p WHERE p.closed_by IS NULL
+) SELECT count(*) FROM gone`
+}
+
 func (s *Store) Prune(ctx context.Context, now time.Time) (store.Pruned, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -592,20 +593,23 @@ func (s *Store) Prune(ctx context.Context, now time.Time) (store.Pruned, error) 
 		sql string
 		at  time.Time
 	}{
-		{&p.Events, `DELETE FROM events WHERE received_at < $1`, raw},
-		{&p.Runs, `DELETE FROM runs WHERE greatest(started_at, ended_at) < $1`, old},
-		{&p.Edges, `DELETE FROM edges WHERE last_seen < $1`, old},
-		{&p.Jobs, `DELETE FROM jobs j WHERE last_seen < $1 AND NOT EXISTS (
-  SELECT 1 FROM edges e WHERE e.job_namespace = j.namespace AND e.job_name = j.name)`, old},
-		{&p.Datasets, `DELETE FROM datasets d WHERE last_seen < $1 AND NOT EXISTS (
-  SELECT 1 FROM edges e WHERE e.dataset_namespace = d.namespace AND e.dataset_name = d.name)`, old},
+		{&p.Events, `WITH gone AS (DELETE FROM events WHERE received_at < $1 RETURNING 1) SELECT count(*) FROM gone`, raw},
+		{&p.Runs, noting(`DELETE FROM runs WHERE greatest(started_at, ended_at) < $1 RETURNING job_namespace, job_name, id`,
+			`SELECT 'job', job_namespace, job_name, id FROM gone`), old},
+		{&p.Edges, noting(`DELETE FROM edges WHERE last_seen < $1 RETURNING job_namespace, job_name, dataset_namespace, dataset_name`,
+			`SELECT 'job', job_namespace, job_name, NULL::uuid FROM gone UNION SELECT 'dataset', dataset_namespace, dataset_name, NULL FROM gone`), old},
+		// The runs deleted with a job are those this statement still sees.
+		{&p.Jobs, noting(`DELETE FROM jobs j WHERE last_seen < $1 AND NOT EXISTS (
+  SELECT 1 FROM edges e WHERE e.job_namespace = j.namespace AND e.job_name = j.name) RETURNING namespace, name`,
+			`SELECT 'job', g.namespace, g.name, r.id FROM gone g LEFT JOIN runs r ON r.job_namespace = g.namespace AND r.job_name = g.name`), old},
+		{&p.Datasets, noting(`DELETE FROM datasets d WHERE last_seen < $1 AND NOT EXISTS (
+  SELECT 1 FROM edges e WHERE e.dataset_namespace = d.namespace AND e.dataset_name = d.name) RETURNING namespace, name`,
+			`SELECT 'dataset', namespace, name, NULL::uuid FROM gone`), old},
 	}
 	for _, st := range steps {
-		tag, err := s.pool.Exec(ctx, st.sql, st.at)
-		if err != nil {
+		if err := s.pool.QueryRow(ctx, st.sql, st.at).Scan(st.n); err != nil {
 			return p, classify(err)
 		}
-		*st.n = tag.RowsAffected()
 	}
 	return p, nil
 }

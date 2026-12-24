@@ -44,6 +44,7 @@ var errNoLag = errors.New("the metrics API gave no answer")
 // Source is a server.Source over a store.
 type Source struct {
 	st      store.Store
+	changes watch
 	now     func() time.Time
 	refresh time.Duration
 	rules   health.Rules
@@ -72,11 +73,11 @@ func (s *Source) Reading(l Live, within time.Duration) *Source {
 }
 
 // New returns a source that judges hops by rules, and refreshes open
-// views on every recorded event and every refresh.
+// views within a second or so of a recorded event, and every refresh.
 func New(st store.Store, rules health.Rules, refresh time.Duration, now func() time.Time) *Source {
 	key := make([]byte, 32)
 	_, _ = rand.Read(key) // never fails
-	return &Source{st: st, rules: rules, refresh: refresh, now: now, key: key}
+	return &Source{st: st, changes: watch{st: st}, rules: rules, refresh: refresh, now: now, key: key}
 }
 
 // idBytes is how many bytes of its hash a hop ID holds.
@@ -601,7 +602,7 @@ func (s *Source) History(ctx context.Context, v view.Viewer, hopID string) (jour
 // Subscribe tells of refreshes and of recorded events, each on its own
 // channel, so that one waiting to be taken never stands for the other.
 func (s *Source) Subscribe() (refreshes, events <-chan struct{}, stop func()) {
-	changes, unsubscribe := s.st.Changes()
+	changes, unsubscribe := s.changes.subscribe()
 	ticks, recorded := make(chan struct{}, 1), make(chan struct{}, 1)
 	done := make(chan struct{})
 	go func() {

@@ -47,7 +47,7 @@ type Store struct {
 	jobs     map[lineage.Ref]*recordedJob
 	edges    map[edgeKey]*store.Edge
 	runs     map[string]*recordedRun
-	subs     map[chan struct{}]struct{}
+	changes  changes
 }
 
 // New returns an empty store.
@@ -55,7 +55,7 @@ func New() *Store {
 	return &Store{
 		events: map[string]store.Event{}, datasets: map[lineage.Ref]*store.Dataset{},
 		jobs: map[lineage.Ref]*recordedJob{}, edges: map[edgeKey]*store.Edge{},
-		runs: map[string]*recordedRun{}, subs: map[chan struct{}]struct{}{},
+		runs: map[string]*recordedRun{}, changes: newChanges(),
 	}
 }
 
@@ -134,11 +134,15 @@ func (s *Store) Record(_ context.Context, r store.Record) (bool, error) {
 		s.applyRun(r.Job.Ref, *r.Run, t)
 	}
 	s.events[r.Key] = store.Event{Key: r.Key, ReceivedAt: us(r.ReceivedAt), Time: t, Sender: r.Sender, Team: r.Team, Raw: slices.Clone(r.Raw)}
-	for ch := range s.subs {
-		select {
-		case ch <- struct{}{}:
-		default:
+	if r.Job != nil {
+		id := ""
+		if r.Run != nil {
+			id = r.Run.ID
 		}
+		s.changes.note(store.HopRef{Kind: store.JobHop, Ref: r.Job.Ref}, id)
+	}
+	for _, d := range r.Datasets {
+		s.changes.note(store.HopRef{Kind: store.DatasetHop, Ref: d.Ref}, "")
 	}
 	return true, nil
 }
@@ -229,15 +233,29 @@ func bySeen[T any](seen func(T) time.Time, ref func(T) lineage.Ref) func(a, b T)
 func (s *Store) Graph(context.Context) (store.Graph, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.graph(func(store.HopRef) bool { return true }), nil
+}
+
+// graph is the hops that named accepts, and the edges at either end of
+// them.
+func (s *Store) graph(named func(store.HopRef) bool) store.Graph {
+	job := func(r lineage.Ref) bool { return named(store.HopRef{Kind: store.JobHop, Ref: r}) }
+	dataset := func(r lineage.Ref) bool { return named(store.HopRef{Kind: store.DatasetHop, Ref: r}) }
 	g := store.Graph{Datasets: []store.Dataset{}, Jobs: []store.Job{}, Edges: []store.Edge{}}
 	for _, d := range s.datasets {
-		g.Datasets = append(g.Datasets, *d)
+		if dataset(d.Ref) {
+			g.Datasets = append(g.Datasets, *d)
+		}
 	}
 	for _, j := range s.jobs {
-		g.Jobs = append(g.Jobs, j.Job)
+		if job(j.Ref) {
+			g.Jobs = append(g.Jobs, j.Job)
+		}
 	}
 	for _, e := range s.edges {
-		g.Edges = append(g.Edges, *e)
+		if job(e.Job) || dataset(e.Dataset) {
+			g.Edges = append(g.Edges, *e)
+		}
 	}
 	slices.SortFunc(g.Datasets, bySeen(func(d store.Dataset) time.Time { return d.FirstSeen }, func(d store.Dataset) lineage.Ref { return d.Ref }))
 	slices.SortFunc(g.Jobs, bySeen(func(j store.Job) time.Time { return j.FirstSeen }, func(j store.Job) lineage.Ref { return j.Ref }))
@@ -246,7 +264,19 @@ func (s *Store) Graph(context.Context) (store.Graph, error) {
 			cmp.Compare(a.Job.String(), b.Job.String()), cmp.Compare(a.Dataset.String(), b.Dataset.String()),
 			cmp.Compare(a.Access, b.Access))
 	})
-	return g, nil
+	return g
+}
+
+func (s *Store) Hops(_ context.Context, refs []store.HopRef, limit int) (store.Hops, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h := store.Hops{Graph: s.graph(func(r store.HopRef) bool { return slices.Contains(refs, r) }), Runs: map[lineage.Ref][]store.JobRun{}}
+	for _, j := range h.Jobs {
+		if rs := s.jobRuns(j.Ref, limit); len(rs) > 0 {
+			h.Runs[j.Ref] = rs
+		}
+	}
+	return h, nil
 }
 
 // latest is the time a run is ordered and pruned by.
@@ -290,6 +320,10 @@ func (s *Store) Runs(_ context.Context, job lineage.Ref, limit int) ([]store.Run
 func (s *Store) JobRuns(_ context.Context, job lineage.Ref, limit int) ([]store.JobRun, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.jobRuns(job, limit), nil
+}
+
+func (s *Store) jobRuns(job lineage.Ref, limit int) []store.JobRun {
 	out := []store.JobRun{}
 	for _, r := range s.runs {
 		if r.Job != job {
@@ -302,7 +336,7 @@ func (s *Store) JobRuns(_ context.Context, job lineage.Ref, limit int) ([]store.
 	slices.SortFunc(out, func(a, b store.JobRun) int {
 		return cmp.Or(started(b.Run).Compare(started(a.Run)), cmp.Compare(b.ID, a.ID))
 	})
-	return out[:min(limit, len(out))], nil
+	return out[:min(limit, len(out))]
 }
 
 func (s *Store) AllJobRuns(ctx context.Context, limit int) (map[lineage.Ref][]store.JobRun, error) {
@@ -366,18 +400,6 @@ func (s *Store) Events(_ context.Context, limit int) ([]store.Event, error) {
 	return out[:min(limit, len(out))], nil
 }
 
-func (s *Store) Changes() (<-chan struct{}, func()) {
-	ch := make(chan struct{}, 1)
-	s.mu.Lock()
-	s.subs[ch] = struct{}{}
-	s.mu.Unlock()
-	return ch, func() {
-		s.mu.Lock()
-		delete(s.subs, ch)
-		s.mu.Unlock()
-	}
-}
-
 func (s *Store) Prune(_ context.Context, now time.Time) (store.Pruned, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -394,6 +416,7 @@ func (s *Store) Prune(_ context.Context, now time.Time) (store.Pruned, error) {
 		// foreign key takes it.
 		if t := latest(&r.Run); !t.IsZero() && t.Before(old) {
 			delete(s.runs, k)
+			s.changes.note(store.HopRef{Kind: store.JobHop, Ref: r.Job}, k)
 			p.Runs++
 		}
 	}
@@ -401,6 +424,8 @@ func (s *Store) Prune(_ context.Context, now time.Time) (store.Pruned, error) {
 	for k, e := range s.edges {
 		if e.LastSeen.Before(old) {
 			delete(s.edges, k)
+			s.changes.note(store.HopRef{Kind: store.JobHop, Ref: k.job}, "")
+			s.changes.note(store.HopRef{Kind: store.DatasetHop, Ref: k.dataset}, "")
 			p.Edges++
 			continue
 		}
@@ -409,10 +434,12 @@ func (s *Store) Prune(_ context.Context, now time.Time) (store.Pruned, error) {
 	for k, j := range s.jobs {
 		if j.LastSeen.Before(old) && !named[k] {
 			delete(s.jobs, k)
+			s.changes.note(store.HopRef{Kind: store.JobHop, Ref: k}, "")
 			p.Jobs++
 			for id, r := range s.runs {
 				if r.Job == k {
 					delete(s.runs, id) // not counted, as a cascade is not
+					s.changes.note(store.HopRef{Kind: store.JobHop, Ref: k}, id)
 				}
 			}
 		}
@@ -420,6 +447,7 @@ func (s *Store) Prune(_ context.Context, now time.Time) (store.Pruned, error) {
 	for k, d := range s.datasets {
 		if d.LastSeen.Before(old) && !named[k] {
 			delete(s.datasets, k)
+			s.changes.note(store.HopRef{Kind: store.DatasetHop, Ref: k}, "")
 			p.Datasets++
 		}
 	}

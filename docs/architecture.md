@@ -564,9 +564,9 @@ pool) and memory (`internal/store/memory`, for tests). One contract suite,
 `internal/store/storetest`, runs against both
 ([ADR-0005](adr/0005-the-store.md)).
 
-Postgres holds five tables: `datasets`, `jobs`, `edges` (a job reads or
-writes a dataset), `runs` and `events` (the raw events, with sender and
-team, keyed by the deduplication key). Each event is applied in one
+Postgres holds five tables of lineage: `datasets`, `jobs`, `edges` (a job
+reads or writes a dataset), `runs` and `events` (the raw events, with
+sender and team, keyed by the deduplication key). Each event is applied in one
 transaction that inserts its key first, so a repeat, even one sent
 concurrently, changes nothing. Listings order text with `COLLATE "C"`,
 so the order does not depend on the database's locale.
@@ -574,14 +574,48 @@ so the order does not depend on the database's locale.
 Retention: raw events are kept 14 days, for debugging; runs, and edges
 and nodes not seen again, are kept a year.
 
-Each transaction ends with `pg_notify` on the `saravus_changes` channel.
-`web` holds one connection on `LISTEN` and refreshes open journeys when
-told, and every `--refresh` otherwise.
+### The list of changes
+
+The transaction that records an event also writes to `changes` which hops
+it changed: the event's job and the datasets it names. `Prune` does the
+same for each hop it deletes something of
+([ADR-0021](adr/0021-the-change-list.md)). `Changed` returns the hops noted
+since a cursor, with the jobs of the runs up to 10 levels below a changed
+run, since those read their schedule and failure reason from it. `Hops`
+returns the rows, edges and runs of some hops in one read.
+
+The cursor is the Postgres snapshot of the last read. The next read takes
+the rows of the transactions that snapshot did not see, so the order in
+which transactions commit does not matter. Reading a cursor changes
+nothing in the database, and any number of readers can each keep their own.
+
+`changes` is partitioned. Every 10 seconds `intake` looks whether to open a
+new part, after 5 minutes or 500,000 rows, and drops the parts closed over
+an hour ago or beyond 5 million rows. `change_parts` lists them. `Changed`
+says that everything must be loaded instead when it cannot tell what
+changed: rows the cursor had not seen were dropped, more than a million
+rows came after it, the cursor is ahead of the database, or it comes from
+another database, an earlier timeline or a table that was made again. After
+a restore or a failover, that is what a reader gets.
+
+`web` reads the list once a second while any journey is open, once for all
+of them, and compares the open journeys when hops changed. It refreshes
+them every `--refresh` in any case. When the list cannot be read, open
+journeys are drawn again at once, which tells the viewer that the store
+cannot be reached.
+
+### Migrations and errors
 
 The migrator is saravus's own: numbered SQL files embedded in the
 binary, applied forward only, each in its own transaction, all under one
 session-level `pg_advisory_lock`, so replicas starting together migrate
 once. A database at a migration newer than the binary knows is refused.
+An `intake` of the previous version may be recording events meanwhile, so
+a migration locks at most one of the tables an event writes to: holding
+one and waiting for another could deadlock with an event. Events wait
+while an index is built on such a table, and get a 503 when that takes
+over 5 seconds.
+
 Errors that mean the database cannot be reached become one "unavailable"
 error, which intake and the journey API answer with 503.
 
@@ -1001,7 +1035,10 @@ the last journey viewed in the tab.
   the lock, concurrently, a newer or renamed migration, a failed one
   leaving nothing), `intake` and `web` as commands against a real
   database, and replaying the recorded events twice through intake,
-  which must change nothing the second time. `make check` includes it.
+  which must change nothing the second time. The list of changes is tested
+  with a transaction that commits after later ones, with parts closed and
+  dropped while events are written and read, and with cursors from a copy
+  of the database and from ahead of it. `make check` includes it.
 - **Interface.** Vitest and Testing Library, in jsdom, test the decoder
   against the Go side's golden files, the tokens' values, the silhouettes'
   geometry, the cards and their cues, the layout and anchoring, the live
@@ -1149,8 +1186,8 @@ than a limit.
 
 Drawing a journey reads the runs of every recorded job in one query, so
 its time grows with the jobs in the store rather than the hops on the
-journey, and each open view draws its journey again on every refresh and
-every recorded event.
+journey, and each open view draws its journey again on every refresh, and
+once a second while events are being recorded.
 `BenchmarkJourneyYear` in `internal/storesrc` times it against Postgres
 18.6 in a container on the same machine, on 2026-12-18, with the store's
 statistics up to date. Each job is an Airflow task run daily with a

@@ -26,6 +26,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -253,6 +254,36 @@ type Graph struct {
 	Edges    []Edge
 }
 
+// HopKind tells a job from a dataset of the same name.
+type HopKind string
+
+const (
+	JobHop     HopKind = "job"
+	DatasetHop HopKind = "dataset"
+)
+
+// HopRef names one job or dataset.
+type HopRef struct {
+	Kind HopKind
+	lineage.Ref
+}
+
+// CompareHops orders hops by kind, namespace and name, in byte order.
+func CompareHops(a, b HopRef) int {
+	return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Name, b.Name))
+}
+
+// Hops is the part of a graph around some hops, with the runs of the jobs
+// among them.
+type Hops struct {
+	Graph
+	Runs map[lineage.Ref][]JobRun
+}
+
+// Cursor is a place in a store's list of changes. Only the store that gave
+// it reads it; the zero one stands before everything.
+type Cursor string
+
 // Event is one raw event as received.
 type Event struct {
 	Key        string
@@ -289,9 +320,19 @@ type Store interface {
 	AllJobRuns(ctx context.Context, limit int) (map[lineage.Ref][]JobRun, error)
 	// Events returns the raw events, newest received first, at most limit.
 	Events(ctx context.Context, limit int) ([]Event, error)
-	// Changes returns a channel told after each recorded event, and a
-	// function that stops it. Signals coalesce: one pending at most.
-	Changes() (<-chan struct{}, func())
+	// Changed returns the hops noted since the read that gave since, each
+	// once, and the cursor to read from next. An event notes its job, its
+	// datasets and the jobs of the runs below its run; Prune notes each hop
+	// it deletes something of. A noted hop may read the same as before.
+	//
+	// With whole, the list cannot say what changed: since is zero or from
+	// another store, or too much happened after it. The caller then loads
+	// everything, after this call, and goes on from next.
+	Changed(ctx context.Context, since Cursor) (hops []HopRef, next Cursor, whole bool, err error)
+	// Hops returns the named hops, the edges at either end of them, and
+	// what AllJobRuns returns for the named jobs, in one read. A hop that
+	// is not recorded is absent.
+	Hops(ctx context.Context, refs []HopRef, limit int) (Hops, error)
 	// Prune removes what is past retention at now.
 	Prune(ctx context.Context, now time.Time) (Pruned, error)
 	Ping(ctx context.Context) error

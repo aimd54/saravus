@@ -6,6 +6,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"io"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -91,6 +93,72 @@ func TestWebServesRecordedJourneysAndSaysWhenTheStoreGoes(t *testing.T) {
 	if code, _ := fetch(t, url+"/readyz"); code != http.StatusServiceUnavailable {
 		t.Fatalf("readyz with the store gone: %d", code)
 	}
+}
+
+// An open journey follows what another process records, and ends saying so
+// when the store goes, both well before the next refresh.
+func TestAnOpenJourneyFollowsWhatIsRecorded(t *testing.T) {
+	db := pgtest.NewDB(t)
+	t.Setenv("SARAVUS_DATABASE_URL", db)
+	st, err := openStore(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	rs := storetest.Sales()
+	if _, err := st.Record(context.Background(), rs[0]); err != nil {
+		t.Fatal(err)
+	}
+	url := start(t, "web", "--addr", "127.0.0.1:0", "--refresh", "1h", "--config", writeConfig(t, "health: {fadeAfter: 876000h}\n"))
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url+"/api/v1/journeys/"+storesrc.DatasetID(storetest.Ingest)+"/live?direction=both", nil)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	lines := bufio.NewScanner(res.Body)
+	lines.Buffer(nil, 1<<20)
+	next := func(event string) string {
+		t.Helper()
+		for lines.Scan() {
+			if lines.Text() == "event: "+event && lines.Scan() {
+				return lines.Text()
+			}
+		}
+		t.Fatalf("no %s event: %v", event, lines.Err())
+		return ""
+	}
+	daily := `"id":"` + storesrc.JobID(storetest.Spark) + `"`
+	if j := next("journey"); strings.Contains(j, daily) {
+		t.Fatalf("the job is drawn before it is recorded: %s", j)
+	}
+	if _, err := st.Record(context.Background(), rs[2]); err != nil {
+		t.Fatal(err)
+	}
+	if j := next("journey"); !strings.Contains(j, daily) {
+		t.Fatalf("the recorded job is not drawn: %s", j)
+	}
+	cfg, err := pgx.ParseConfig(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pgtest.Admin(t).Exec(ctx, "DROP DATABASE "+cfg.Database+" WITH (FORCE)"); err != nil {
+		t.Fatal(err)
+	}
+	if f := next("failed"); !strings.Contains(f, `"status":503`) {
+		t.Fatalf("the stream ended with %s", f)
+	}
+}
+
+func writeConfig(t *testing.T, text string) string {
+	t.Helper()
+	name := filepath.Join(t.TempDir(), "saravus.yaml")
+	if err := os.WriteFile(name, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return name
 }
 
 func TestWebWithALoginServesNothingWithoutASession(t *testing.T) {

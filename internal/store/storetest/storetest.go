@@ -44,7 +44,13 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"ARefusedSenderGainsNothing", aRefusedSenderGainsNothing},
 		{"ConcurrentTeamsGiveAnUnownedJobOne", concurrentTeamsGiveAnUnownedJobOne},
 		{"ARunStaysWithItsJob", aRunStaysWithItsJob},
-		{"ChangesAreSignalled", changesAreSignalled},
+		{"AnEventNotesItsHops", anEventNotesItsHops},
+		{"ARefusedOrRepeatedEventNotesNothing", aRefusedOrRepeatedEventNotesNothing},
+		{"ARunNotesTheJobsBelowIt", aRunNotesTheJobsBelowIt},
+		{"PruneNotesWhatItDeletes", pruneNotesWhatItDeletes},
+		{"PruneNotesTheJobsBelowADeletedRun", pruneNotesTheJobsBelowADeletedRun},
+		{"ACursorIsReadAgain", aCursorIsReadAgain},
+		{"HopsReadsTheSameAsEverything", hopsReadsTheSameAsEverything},
 		{"PruneRemovesWhatIsPastRetention", pruneRemovesWhatIsPastRetention},
 		{"RunsAreNewestFirstAndLimited", runsAreNewestFirstAndLimited},
 		{"APartOfARunOfTheSameJobIsLeftOut", aPartOfARunOfTheSameJobIsLeftOut},
@@ -431,30 +437,6 @@ func aRunStaysWithItsJob(t *testing.T, s store.Store) {
 		t.Fatalf("err %v, want ErrRunMoved", err)
 	}
 	equal(t, "after a refused run", snap(t, s), before)
-}
-
-func changesAreSignalled(t *testing.T, s store.Store) {
-	ch, stop := s.Changes()
-	defer stop()
-	rs := Sales()
-	recordAll(t, s, rs[:1])
-	select {
-	case <-ch:
-	case <-time.After(5 * time.Second):
-		t.Fatal("no signal after a recorded event")
-	}
-	recordAll(t, s, rs[:1]) // a repeat changes nothing
-	select {
-	case <-ch:
-		t.Fatal("a signal after a repeat")
-	case <-time.After(300 * time.Millisecond):
-	}
-	recordAll(t, s, rs[1:3])
-	select {
-	case <-ch:
-	case <-time.After(5 * time.Second):
-		t.Fatal("no signal after two more events")
-	}
 }
 
 func pruneRemovesWhatIsPastRetention(t *testing.T, s store.Store) {

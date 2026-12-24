@@ -10,7 +10,6 @@ import (
 	"errors"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -36,26 +35,6 @@ func open(t *testing.T, url string) *Store {
 
 func TestContract(t *testing.T) {
 	storetest.Run(t, func(t *testing.T) store.Store { return open(t, newDB(t)) })
-}
-
-// Two stores on one database stand for intake and web: a change recorded
-// through one reaches the other through LISTEN and NOTIFY.
-func TestChangesReachAnotherConnection(t *testing.T) {
-	url := newDB(t)
-	a, b := open(t, url), open(t, url)
-	defer a.Close()
-	defer b.Close()
-	ch, stop := b.Changes()
-	defer stop()
-	time.Sleep(200 * time.Millisecond) // let b's LISTEN start
-	if _, err := a.Record(context.Background(), storetest.Sales()[0]); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-ch:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the other store was not told of the change")
-	}
 }
 
 // Under ICU's en-US, "alpha" sorts before "Zeta"; in byte order, after.

@@ -10,7 +10,7 @@ changes only through a new record superseding it.
 | [0002](0002-interface-stack.md) | The interface stack | accepted |
 | [0003](0003-journey-api.md) | The journey API, JSON with Server-Sent Events | accepted, extended by 0008 and 0020 |
 | [0004](0004-openlineage-intake.md) | OpenLineage intake | accepted |
-| [0005](0005-the-store.md) | The store, in Postgres and in memory | accepted, superseded in part by 0010, extended by 0018 |
+| [0005](0005-the-store.md) | The store, in Postgres and in memory | accepted, superseded in part by 0010 and 0021, extended by 0018 |
 | [0006](0006-senders-and-ownership.md) | Senders' tokens and ownership | accepted, extended by 0019 |
 | [0007](0007-configuration.md) | Configuration in one file, the database URL apart | accepted |
 | [0008](0008-a-quiet-stream-and-an-absent-store.md) | A quiet stream, and a store that cannot be reached | accepted |
@@ -26,3 +26,4 @@ changes only through a new record superseding it.
 | [0018](0018-tied-events.md) | Events with one time are settled by what they say | accepted |
 | [0019](0019-senders-for-many-teams.md) | Senders that act for many teams, and renewed tokens | accepted |
 | [0020](0020-a-journey-stops-at-another-teams-box.md) | A journey stops at another team's box | accepted |
+| [0021](0021-the-change-list.md) | Changes are a list in Postgres, read once a second | accepted |

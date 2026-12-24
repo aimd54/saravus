@@ -23,6 +23,7 @@ import (
 	"github.com/aimd54/saravus/internal/sender/sendertest"
 	"github.com/aimd54/saravus/internal/store/postgres"
 	"github.com/aimd54/saravus/internal/store/postgres/pgtest"
+	"github.com/aimd54/saravus/internal/store/storetest"
 )
 
 type syncBuf struct {
@@ -319,5 +320,44 @@ ownership:
 	}
 	if events != 1 {
 		t.Fatalf("%d events saved, want 1", events)
+	}
+}
+
+// The command closes a part of the list of changes that is old.
+func TestIntakeRotatesTheListOfChanges(t *testing.T) {
+	ctx, db := context.Background(), pgtest.NewDB(t)
+	t.Setenv("SARAVUS_DATABASE_URL", db)
+	st, err := openStore(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.Record(ctx, storetest.Sales()[0]); err != nil {
+		t.Fatal(err)
+	}
+	c, err := pgx.Connect(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close(ctx) }()
+	if _, err := c.Exec(ctx, "UPDATE change_parts SET opened_at = now() - interval '1 hour'"); err != nil {
+		t.Fatal(err)
+	}
+	cfg := filepath.Join(t.TempDir(), "saravus.yaml")
+	if err := os.WriteFile(cfg, fmt.Appendf(nil, "senders:\n  - {issuer: %q, audience: saravus, kind: workload}\n", sendertest.NewIssuer(t).URL), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	start(t, "intake", "--config", cfg, "--addr", "127.0.0.1:0")
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		var parts int
+		if err := c.QueryRow(ctx, "SELECT count(*) FROM pg_inherits WHERE inhparent = 'changes'::regclass").Scan(&parts); err != nil {
+			t.Fatal(err)
+		}
+		if parts == 2 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d parts, want 2", parts)
+		}
 	}
 }

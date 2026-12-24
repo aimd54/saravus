@@ -60,6 +60,7 @@ func newIntakeCmd() *cobra.Command {
 			defer st.Close()
 			log := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), nil))
 			go prune(ctx, st, log)
+			go rotate(ctx, st, log)
 			return serve(ctx, context.WithoutCancel(ctx), cmd, "intake", addr, intake.New(intake.Options{
 				Verifier: v, Owners: rules, Listed: owner.List(cfg.Senders), Aliases: aliases, Store: st, Log: log, MaxBytes: cfg.Intake.MaxEventBytes,
 				Rate: rate.Limit(cfg.Intake.Rate.PerSecond), Burst: cfg.Intake.Rate.Burst,
@@ -96,6 +97,23 @@ func prune(ctx context.Context, st store.Store, log *slog.Logger) {
 			log.Warn("pruning failed", "err", err)
 		} else if p != (store.Pruned{}) {
 			log.Info("pruned", "events", p.Events, "runs", p.Runs, "edges", p.Edges, "jobs", p.Jobs, "datasets", p.Datasets)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// rotate keeps the list of changes to its size and age, now and every ten
+// seconds.
+func rotate(ctx context.Context, st *postgres.Store, log *slog.Logger) {
+	t := time.NewTicker(10 * time.Second)
+	defer t.Stop()
+	for {
+		if err := st.Rotate(ctx); err != nil && ctx.Err() == nil {
+			log.Warn("rotating the list of changes failed; trying again in 10 seconds", "err", err)
 		}
 		select {
 		case <-ctx.Done():
