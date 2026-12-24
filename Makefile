@@ -99,6 +99,10 @@ characterize-tokens: ## Check that each engine sends to intake with a token that
 characterize-ends: ## Record how a cancelled, a failed and a finished Flink job end (Docker; a few minutes)
 	POSTGRES_IMAGE='$(POSTGRES_IMAGE)' hack/characterize/tokens/run.sh ends
 
+.PHONY: characterize-outages
+characterize-outages: ## Check what each client does while intake fails (Docker; about 45 minutes; ENGINES="spark" for one)
+	POSTGRES_IMAGE='$(POSTGRES_IMAGE)' OUTAGE_ENGINES='$(ENGINES)' hack/characterize/tokens/run.sh outage
+
 .PHONY: check
 check: fmt-check vet lint tidy-check notice-check test test-postgres senders-check web-check web lint-docs ## Every local gate; CI runs the same
 

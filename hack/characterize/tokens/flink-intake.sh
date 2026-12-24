@@ -10,16 +10,9 @@ dc up -d jobmanager taskmanager > "$OUT/up-flink-intake.log" 2>&1 || die "starti
 wait_for "Flink answers" 180 flink list
 started="$(jobmanager_started)"
 
-# submit NAME: start tokens.sql's job under NAME, and set job to its ID.
-submit() {
-  dc exec -T jobmanager bash -c "sed 's/token-stream/$1/' /harness/flink/tokens.sql > /tmp/$1.sql && ./bin/sql-client.sh -f /tmp/$1.sql" \
-    > "$OUT/flink-$1.log" 2>&1 || die "submitting $1 (see $OUT/flink-$1.log)"
-  job="$(job_of "$OUT/flink-$1.log")" || die "$1 did not start (see $OUT/flink-$1.log)"
-}
-cancel() { flink cancel "$1" > "$OUT/flink-cancel.log" 2>&1 || die "cancelling $1"; }
-
 signed team-ingest 60
 submit kept
+# shellcheck disable=SC2154
 kept="$job"
 submit lost
 lost="$job"

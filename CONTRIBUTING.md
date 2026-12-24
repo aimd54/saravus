@@ -61,6 +61,12 @@
   finished Flink job end with checkpoint tracking off, and replaces
   `internal/fixtures/ends/`. Run it after changing the pin of Flink or of
   its OpenLineage jar.
+- `make characterize-outages` checks, in containers, which events reach
+  a server that answers 503 or 429 or refuses connections for a while,
+  and prints how long that holds each engine. It takes about 45 minutes and
+  fails when an outcome differs from
+  `hack/characterize/tokens/outage.txt`; `ENGINES=spark` runs one engine.
+  Run it after changing the pin of an engine or of OpenLineage.
 - `make build` builds the interface, then the binary into `bin/`.
 - `make e2e-web` runs the Playwright suite in its pinned container
   image, which is also what CI runs, so screenshots match.

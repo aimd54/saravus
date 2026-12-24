@@ -20,7 +20,9 @@ The settings below were run by `make characterize-tokens` on Spark 4.1.3,
 Flink 2.3.1 and Airflow 3.4.1 with OpenLineage 1.55.0: each engine sent to
 intake with a token, intake refused the token once it had expired, and
 events arrived again after the file was replaced. The harness runs on one
-host, over plain HTTP. What it did not run is marked **untested**.
+host, over plain HTTP. What it did not run is marked **untested**. What an
+outage of intake does was run by `make characterize-outages`, on the same
+versions.
 
 ## The token
 
@@ -228,8 +230,8 @@ injection off there.
 
 ## When a token is missing or refused
 
-No engine stops or slows its work for a lost event, and none sends it
-again:
+No engine stops or slows its work for an event lost this way, and none
+sends it again:
 
 | The file | What the provider does | What is lost |
 |---|---|---|
@@ -251,8 +253,73 @@ Where each engine says so:
 | Flink | the JobManager's, and the client's for START | the same | the same |
 | Airflow | the task's, and the scheduler's for DAG runs | `the token file ... is empty`, `No such file or directory` | `401 Client Error` |
 
-Intake logs `token refused` with the reason. What the clients do when
-intake answers 429 or 503 is **untested**.
+Intake logs `token refused` with the reason.
 
 To check a new sender, run one job and look for its events in saravus: an
 engine that reports success says nothing about whether they arrived.
+
+## When intake is unavailable
+
+**An outage of intake longer than a few seconds loses events.** No client
+keeps an event to send it later: it retries for a while at most, then
+logs an error, drops the event and goes on. The engine's work succeeds either way.
+Intake answers 503 when it cannot reach its store or an issuer's keys, and
+429 when a sender is above its rate, both with `Retry-After`; 5 seconds is
+what it sends with 503, and what was run here for both.
+
+| Sender | On 503 and 429 | On a refused connection |
+|---|---|---|
+| Spark, Flink | one more attempt, after `Retry-After` | none: the event is lost at once |
+| Airflow, a DAG run's events | five more, each after `Retry-After`: about 25 seconds | five more, over about 9 seconds |
+| Airflow, a task's events | the same, stopped after 10 seconds: two more | five more, over about 9 seconds |
+
+No event arrived twice in these runs. A client that sends again after a
+lost answer can cause it, and intake stores such an event once.
+
+### What the retry costs Spark and Flink
+
+The OpenLineage client has no setting for its retries. An event is lost
+when intake still answers 503 or 429 at the second attempt, or when nothing
+listens on its address, however briefly. What the one retry costs:
+
+- **Spark** sends from a thread of its own, one event after the other, so
+  actions take no longer. The application waits at its end for the events
+  still queued, up to 5 seconds each: with an intake that failed for 18
+  seconds, one that stopped right after a write ended about 20 seconds later.
+- **Flink**'s client sends START before the submission returns, which then
+  takes about 5 seconds longer. The JobManager sends the last event before
+  the job is shown as cancelled, which took about 4 seconds longer.
+
+### Longer retries in Airflow
+
+These settings are recommended. They let a task's events outlast an outage
+of about 25 seconds, such as a restart of intake:
+
+```sh
+AIRFLOW__OPENLINEAGE__TRANSPORT='{"type": "http", "url": "https://saravus-intake.internal", "endpoint": "/api/v1/lineage", "auth": {"type": "saravus_openlineage.FileTokenProvider", "tokenFile": "/var/run/secrets/saravus/token"}, "retry": {"backoff_factor": 1}}'
+AIRFLOW__OPENLINEAGE__EXECUTION_TIMEOUT=40
+AIRFLOW__CORE__TASK_SUCCESS_OVERTIME=60
+```
+
+- `backoff_factor` spreads the attempts at a refused connection over 30
+  seconds instead of 9. The other retry settings keep their defaults.
+- `EXECUTION_TIMEOUT` is how long Airflow lets a task's event take, 10
+  seconds by default, which cuts the retries short.
+- `TASK_SUCCESS_OVERTIME` is how long a task's process may go on after its
+  work succeeded, 20 seconds by default. It has to exceed
+  `EXECUTION_TIMEOUT`.
+
+They cost nothing while intake answers. While it does not, a task holds its
+worker slot longer, once before its work and once after:
+
+| Intake fails for 18 seconds | Default, before and after | Recommended, before and after |
+|---|---|---|
+| 503 or 429 | 13 seconds each, both events lost | 20 seconds each, both events arrive |
+| refused connections | 9 seconds each, both events lost | 30 seconds each, both events arrive |
+
+A longer outage still loses a task's events, after about 25 seconds of 503
+or 30 seconds of refused connections on each side. An address that never
+answers holds a task until the limit is reached (**untested**).
+
+The end of a DAG run does not wait for its last task's event: every run
+was marked successful within 5 seconds of the task's work.

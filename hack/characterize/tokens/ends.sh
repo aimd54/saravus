@@ -9,8 +9,8 @@
 command rm -rf "$RUN/recordings"
 mkdir -p "$RUN/recordings"
 export FLINK_LINEAGE_URL=http://localhost:5002 FLINK_LINEAGE_ENDPOINT=/flink/api/v1/lineage FLINK_NO_CHECKPOINT_EVENTS=true
-flink() { dc exec -T jobmanager ./bin/flink "$@"; }
-job_is() { flink list -a 2>/dev/null | grep "$1" | grep -F "($2)" >/dev/null; }
+# shellcheck source=flink-app.sh
+. "$TOKENS/flink-app.sh"
 
 token ends-token
 dc up -d recorder jobmanager taskmanager > "$OUT/up-ends.log" 2>&1 || die "starting Flink (see $OUT/up-ends.log)"

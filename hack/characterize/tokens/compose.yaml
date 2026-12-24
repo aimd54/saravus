@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # One engine at a time, and what receives its events: the capture server,
-# saravus's intake with its Postgres, or the recorder. Every container joins the
-# capture server's network namespace, whose only interface is loopback, so
-# nothing is published and no bridge is created. run.sh drives it; the
-# engines' images come from ../pins.env, Postgres's from the Makefile.
+# saravus's intake with its Postgres, the recorder, or a server that fails.
+# Every container joins the capture server's network namespace, whose only
+# interface is loopback, so nothing is published and no bridge is created.
+# run.sh drives it; the engines' images come from ../pins.env, Postgres's
+# from the Makefile.
 # Every engine reads /secret/token, mounted as a directory so that a
 # replaced file shows inside the containers.
 name: saravus-char-token
@@ -49,6 +50,15 @@ services:
     volumes:
       - ../.run/tokens/bin:/harness/bin:ro
       - ../.run/recordings:/recordings
+
+  outage:
+    image: ${SPARK_IMAGE}
+    network_mode: service:capture
+    user: "${HOST_UID}:${HOST_GID}"
+    entrypoint: [python3, -I, /harness/outage.py, /outage, "5003"]
+    volumes:
+      - ./outage.py:/harness/outage.py:ro
+      - ../.run/tokens/outage:/outage
 
   spark:
     image: ${SPARK_IMAGE}
@@ -116,7 +126,10 @@ services:
       AIRFLOW__OPENLINEAGE__TRANSPORT: >-
         {"type": "http", "url": "${AIRFLOW_LINEAGE_URL:-http://localhost:5000}",
         "endpoint": "${AIRFLOW_LINEAGE_ENDPOINT:-/airflow/api/v1/lineage}",
-        "auth": {"type": "saravus_openlineage.FileTokenProvider", "tokenFile": "/secret/token"}}
+        "auth": {"type": "saravus_openlineage.FileTokenProvider", "tokenFile": "/secret/token"},
+        "retry": ${AIRFLOW_RETRY}}
+      AIRFLOW__OPENLINEAGE__EXECUTION_TIMEOUT: "${AIRFLOW_EMIT_TIMEOUT:-10}"
+      AIRFLOW__CORE__TASK_SUCCESS_OVERTIME: "${AIRFLOW_OVERTIME:-20}"
       AIRFLOW__OPENLINEAGE__SPARK_INJECT_PARENT_JOB_INFO: "True"
       AIRFLOW__OPENLINEAGE__SPARK_INJECT_TRANSPORT_INFO: "True"
       AIRFLOW_CONN_SPARK_LOCAL: '{"conn_type": "spark", "host": "local[2]"}'

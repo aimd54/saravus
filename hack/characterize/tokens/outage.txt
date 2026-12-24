@@ -1,0 +1,56 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# What arrives, as job:TYPE, when intake fails for 4 or 18 seconds from
+# the first request: ENGINE/FAULT-SECONDS, the events that arrived and
+# those that arrived twice.
+spark/none-0 arrived=tokens_outage-none-0:COMPLETE,tokens_outage-none-0:RUNNING,tokens_outage-none-0:RUNNING,tokens_outage-none-0:START twice=-
+spark/503-4 arrived=tokens_outage-503-4:COMPLETE,tokens_outage-503-4:RUNNING,tokens_outage-503-4:RUNNING,tokens_outage-503-4:START twice=-
+spark/429-4 arrived=tokens_outage-429-4:COMPLETE,tokens_outage-429-4:RUNNING,tokens_outage-429-4:RUNNING,tokens_outage-429-4:START twice=-
+spark/refused-4 arrived=- twice=-
+spark/503-18 arrived=tokens_outage-503-18:COMPLETE twice=-
+spark/429-18 arrived=tokens_outage-429-18:COMPLETE twice=-
+spark/refused-18 arrived=- twice=-
+spark/stop-503-18 arrived=token_actions:COMPLETE,tokens_stop:COMPLETE twice=-
+flink/none-0/submit arrived=outage-none-0:START twice=-
+flink/none-0/cancel arrived=outage-none-0:ABORT twice=-
+flink/503-4/submit arrived=outage-503-4:START twice=-
+flink/503-4/cancel arrived=outage-503-4:ABORT twice=-
+flink/429-4/submit arrived=outage-429-4:START twice=-
+flink/429-4/cancel arrived=outage-429-4:ABORT twice=-
+flink/refused-4/submit arrived=- twice=-
+flink/refused-4/cancel arrived=- twice=-
+flink/503-18/submit arrived=- twice=-
+flink/503-18/cancel arrived=- twice=-
+flink/429-18/submit arrived=- twice=-
+flink/429-18/cancel arrived=- twice=-
+flink/refused-18/submit arrived=- twice=-
+flink/refused-18/cancel arrived=- twice=-
+airflow/default-none-0/end arrived=token_tasks:COMPLETE,wait:COMPLETE twice=-
+airflow/default-none-0/start arrived=token_tasks:START,wait:START twice=-
+airflow/default-503-4/end arrived=token_tasks:COMPLETE,wait:COMPLETE twice=-
+airflow/default-503-4/start arrived=token_tasks:START,wait:START twice=-
+airflow/default-429-4/end arrived=token_tasks:COMPLETE,wait:COMPLETE twice=-
+airflow/default-429-4/start arrived=token_tasks:START,wait:START twice=-
+airflow/default-refused-4/end arrived=token_tasks:COMPLETE,wait:COMPLETE twice=-
+airflow/default-refused-4/start arrived=token_tasks:START,wait:START twice=-
+airflow/default-503-18/end arrived=token_tasks:COMPLETE twice=-
+airflow/default-503-18/start arrived=token_tasks:START twice=-
+airflow/default-429-18/end arrived=token_tasks:COMPLETE twice=-
+airflow/default-429-18/start arrived=token_tasks:START twice=-
+airflow/default-refused-18/end arrived=- twice=-
+airflow/default-refused-18/start arrived=- twice=-
+airflow/longer-none-0/end arrived=token_tasks:COMPLETE,wait:COMPLETE twice=-
+airflow/longer-none-0/start arrived=token_tasks:START,wait:START twice=-
+airflow/longer-503-4/end arrived=token_tasks:COMPLETE,wait:COMPLETE twice=-
+airflow/longer-503-4/start arrived=token_tasks:START,wait:START twice=-
+airflow/longer-429-4/end arrived=token_tasks:COMPLETE,wait:COMPLETE twice=-
+airflow/longer-429-4/start arrived=token_tasks:START,wait:START twice=-
+airflow/longer-refused-4/end arrived=token_tasks:COMPLETE,wait:COMPLETE twice=-
+airflow/longer-refused-4/start arrived=token_tasks:START,wait:START twice=-
+airflow/longer-503-18/end arrived=token_tasks:COMPLETE,wait:COMPLETE twice=-
+airflow/longer-503-18/start arrived=token_tasks:START,wait:START twice=-
+airflow/longer-429-18/end arrived=token_tasks:COMPLETE,wait:COMPLETE twice=-
+airflow/longer-429-18/start arrived=token_tasks:START,wait:START twice=-
+airflow/longer-refused-18/end arrived=token_tasks:COMPLETE,wait:COMPLETE twice=-
+airflow/longer-refused-18/start arrived=token_tasks:START,wait:START twice=-

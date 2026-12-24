@@ -179,8 +179,9 @@ audience and the times. Keys are fetched once and again only when a
 token names a key not yet known, at most every 30 seconds whether the
 fetch succeeds or fails, or read from a file. A token whose key is
 already known never waits for a fetch. When an issuer's keys cannot be
-fetched, intake answers 503 rather than 401, so the sender retries
-instead of dropping the event.
+fetched, intake answers 503 rather than 401, which OpenLineage's clients
+send again after `Retry-After`. They give up within seconds and drop the
+event ([senders.md](senders.md) says when).
 
 Engines load the token providers in `senders/`, which read the token from
 its file for every event; [senders.md](senders.md) sets them up.

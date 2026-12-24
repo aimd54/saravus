@@ -6,9 +6,8 @@
 # sends its START; the JobManager sends RUNNING events from checkpoints
 # and the last event. Then a cluster is configured with a class that no
 # jar holds.
-flink() { dc exec -T jobmanager ./bin/flink "$@"; }
-job_is() { flink list -a 2>/dev/null | grep "$1" | grep -F "($2)" >/dev/null; }
-jobmanager_started() { docker inspect -f '{{.State.StartedAt}} {{.RestartCount}}' "$(dc ps -q jobmanager)"; }
+# shellcheck source=flink-app.sh
+. "$TOKENS/flink-app.sh"
 
 token flink-token-1
 dc up -d jobmanager taskmanager > "$OUT/up-flink.log" 2>&1 || die "starting Flink (see $OUT/up-flink.log)"
@@ -16,8 +15,6 @@ wait_for "Flink answers" 180 flink list
 started="$(jobmanager_started)"
 dc exec -T jobmanager ./bin/sql-client.sh -f /harness/flink/tokens.sql > "$OUT/flink-sql.log" 2>&1 ||
   die "submitting the job (see $OUT/flink-sql.log)"
-# job_of LOG: print the ID of the job that the SQL client started.
-job_of() { grep -oE 'Job ID: [0-9a-f]{32}' "$1" | grep -oE '[0-9a-f]{32}'; }
 job="$(job_of "$OUT/flink-sql.log")" ||
   die "no job started (see $OUT/flink-sql.log)"
 wait_for "the SQL client sends the first token" 60 sent flink flink-token-1 START token-stream
