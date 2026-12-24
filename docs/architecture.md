@@ -718,7 +718,10 @@ someone who sees every hop.
 the health rules give each hop. What was recorded about it is shown as
 dated evidence from `openlineage`: for a job its latest run and how it
 ended, with the recent runs in the unfolded card; for a dataset the job
-that last read or wrote it. A hop's identifier is `j-` for a job or `d-` for a
+that last read or wrote it. For each request it reads the store into an
+index, `internal/graph`, which gives the hops, edges and boxes around the
+root as the viewer sees them; `storesrc` then writes the texts of those
+hops alone and asks the metrics and the catalog about them. A hop's identifier is `j-` for a job or `d-` for a
 dataset, followed by 32 hexadecimal digits: the first 128 bits of the
 SHA-256 of its namespace and name, so it stays the same across restarts,
 fits in a URL, and two names cannot be found that share one. When the
@@ -726,13 +729,19 @@ store cannot be reached, every route answers 503.
 
 ### What a viewer sees
 
-`internal/view` holds the rule of
-[ADR-0015](adr/0015-what-a-viewer-sees.md) as two functions without I/O.
-`Classify` says of each hop whether the viewer sees it in full, as a
-neighbour's dataset, or not at all. `storesrc` calls it before it writes
-anything about a hop, so a hidden job is "a job of" its team, or "a job no
-team owns", everywhere its name would be read. `Hide` then reduces each
-hidden hop to its team, before risk is marked and before the walk.
+`internal/graph` applies the rule of
+[ADR-0015](adr/0015-what-a-viewer-sees.md): it classes each hop it meets as
+seen in full, as a neighbour's dataset, or not at all, and gives out no
+hidden one but as a box. A dataset the viewer sees links to every job that
+counts for them. The link of a hidden job says its team and leaves out its
+name, its run IDs and its errors, so `storesrc` calls it "a job of" its
+team, or "a job no team owns". The one way to that name is `Link.Ask`, for
+asking the store and the metrics API. Risk passes through no hidden hop.
+
+`internal/view` holds the same rule as plain functions, `Classify` and
+`Hide`, and `journey.Graph.Walk` the walk. Drawn with those, every journey,
+list and history of random graphs is compared byte for byte with what
+`storesrc` serves.
 
 A walk stops at hidden hops
 ([ADR-0020](adr/0020-a-journey-stops-at-another-teams-box.md)). Those of one
@@ -1011,6 +1020,8 @@ the last journey viewed in the tab.
   Another compares random jobs with a plain judgement written on their
   runs, at the instants where a state changes and a nanosecond around them.
   `internal/storesrc` plays an incident from the failure to the recovery.
+  `internal/graph` is changed hop by hop at random, and must draw as one
+  made at once from the same records.
   For several viewers, another searches every answer for the names, run
   IDs and reasons they must not be served, and a third varies the hidden
   hops of random graphs and expects the same answers.
@@ -1218,5 +1229,11 @@ time. Go orders each job's own runs instead, and the benchmark takes
 14 to 20% less than it did with the rows ordered by Postgres, over three
 alternating rounds on a machine doing other work. The table above predates
 that.
+
+`BenchmarkDraw` leaves the store out. On the same date, with 42 runs a job,
+the index was built and a journey of 21 hops drawn from it in 1.0 ms at 100
+jobs, 8.5 ms at 1,000 and 44 ms at 5,000, about half of what the reference
+in the tests takes. Against Postgres the difference is lost in the time of
+the query.
 
 A year is the most a store keeps.
