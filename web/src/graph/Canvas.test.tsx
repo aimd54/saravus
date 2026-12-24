@@ -245,6 +245,16 @@ describe('Canvas, when a live update meets a selected cause', { timeout: 30_000 
     expect(container.querySelector(`.react-flow__node[data-id="${cause}"]`)).toHaveClass('selected');
   };
 
+  it('leaves the edges of the cause under the other cards', async () => {
+    const { container } = draw();
+    await settled(root, cause);
+    const depths = () => [...container.querySelectorAll<SVGElement>('.react-flow__edges > svg')].map((e) => e.style.zIndex);
+    const before = depths();
+    expect(before.length).toBeGreaterThan(0);
+    selectCause(container);
+    expect(depths()).toEqual(before);
+  });
+
   it('keeps the cause still, not the root', async () => {
     const { container, rerender } = draw();
     await settled(cause, root);

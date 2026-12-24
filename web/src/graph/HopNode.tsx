@@ -1,7 +1,7 @@
 // Copyright The saravus Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { Handle, Position, useStore, type Node, type NodeProps } from '@xyflow/react';
+import { Handle, Position, useViewportStore, type Node, type NodeProps } from '@xyflow/react';
 import type { Hop } from '../api/types';
 import { Card, type Past, type Ripple } from './Card';
 import { entryInset, flatness } from './geometry';
@@ -26,7 +26,7 @@ export type HopNodeType = Node<HopData, 'hop'>;
 /** A card on the canvas. React Flow gives the node its zoom level, so the
  *  badge rule is a level of detail inside the node, not a second view. */
 export function HopNode({ data }: NodeProps<HopNodeType>) {
-  const zoom = useStore((s) => s.transform[2]);
+  const zoom = useViewportStore((s) => s.transform[2]);
   return (
     <>
       <Handle type="target" position={Position.Left} className="sv-handle" isConnectable={false}

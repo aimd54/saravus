@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Background, BackgroundVariant, ReactFlow, useReactFlow } from '@xyflow/react';
-import '@xyflow/react/dist/base.css';
 import { useEffect, useId, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import type { Journey } from '../api/types';
 import { useMotion } from '../motion/Motion';
@@ -20,6 +19,8 @@ import { forgetView, recallView, rememberView, restoredView } from './viewMemory
 
 const nodeTypes = { hop: HopNode };
 const edgeTypes = { flow: FlowEdge };
+// The part of the pane left clear on each side of a fitted journey.
+const FIT = { padding: '5.357%', maxZoom: 1 } as const;
 const DOUBLE_CLICK_MS = 250;
 // React Flow's own text speaks of moving and deleting nodes.
 const HELP = { 'node.a11yDescription.default': CARD_HELP, 'node.a11yDescription.keyboardDisabled': CARD_HELP };
@@ -218,8 +219,8 @@ export function Canvas(p: CanvasProps) {
       </div>
       {phase !== 'pending' && (
         <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
-          onNodeClick={onCardClick} nodesDraggable={false} nodesConnectable={false} ariaLabelConfig={HELP} deleteKeyCode={null}
-          {...(startAt ? { defaultViewport: startAt } : { fitView: true })} fitViewOptions={{ padding: 0.12, maxZoom: 1 }} minZoom={0.2} maxZoom={1.5}>
+          onNodeClick={onCardClick} nodesDraggable={false} nodesConnectable={false} elevateEdgesOnSelect={false} ariaLabelConfig={HELP} deleteKeyCode={null}
+          {...(startAt ? { defaultViewport: startAt } : { fitView: true })} fitViewOptions={FIT} minZoom={0.2} maxZoom={1.5}>
           <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="var(--sv-grid)" />
         </ReactFlow>
       )}
