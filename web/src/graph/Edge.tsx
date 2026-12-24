@@ -3,8 +3,9 @@
 
 import { getBezierPath, type Edge, type EdgeProps } from '@xyflow/react';
 import type { Flow } from '../api/types';
+import { NOTCH_RUN } from './geometry';
 
-export type FlowEdgeType = Edge<{ flow: Flow }, 'flow'>;
+export type FlowEdgeType = Edge<{ flow: Flow; toJob?: boolean }, 'flow'>;
 
 /** An edge: idle, data flowing (accent with droplets), or a missing write
  *  (dashed, with ✕ at its middle). */
@@ -24,6 +25,7 @@ export function EdgeShape({ path, mid, flow }: { path: string; mid: { x: number;
 }
 
 export function FlowEdge({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data }: EdgeProps<FlowEdgeType>) {
-  const [path, x, y] = getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition });
-  return <EdgeShape path={path} mid={{ x, y }} flow={data?.flow ?? 'idle'} />;
+  const run = data?.toJob ? NOTCH_RUN : 0;
+  const [curve, x, y] = getBezierPath({ sourceX, sourceY, sourcePosition, targetX: targetX - run, targetY, targetPosition });
+  return <EdgeShape path={run ? `${curve} H${targetX}` : curve} mid={{ x, y }} flow={data?.flow ?? 'idle'} />;
 }

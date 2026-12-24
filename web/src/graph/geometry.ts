@@ -35,9 +35,17 @@ export function chevron(x: number, y: number, w: number, h: number, flat = 0) {
   return `M${x},${y} H${shoulder} V${a} L${x + w},${c} L${shoulder},${b} V${y + h} H${x} V${b} L${x + NOTCH * (1 - flat)},${c} L${x},${a} Z`;
 }
 
-/** How far inside the card's left side an edge ends: at the deepest point
- *  of a job's notch, else on the side. */
-export const entryInset = (role: Role, flat: number) => (role === 'job' ? NOTCH * (1 - flat) : 0);
+/** Between the end of an edge and the deepest point of a job's notch: room
+ *  for the arrowhead's tip and the widest outline. */
+const NOTCH_GAP = 4;
+
+/** How far inside the card's left side an edge ends: in a job's notch,
+ *  short of its outline, else on the side. */
+export const entryInset = (role: Role, flat: number) => (role === 'job' ? (NOTCH - NOTCH_GAP) * (1 - flat) : 0);
+
+/** The straight run that ends every edge into a job: the edges meet outside
+ *  the notch and enter it as one line, longer than the arrowhead. */
+export const NOTCH_RUN = 12;
 
 /** A page with its top-right corner folded. */
 export const dogear = (x: number, y: number, w: number, h: number) =>

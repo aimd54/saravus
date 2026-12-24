@@ -74,7 +74,7 @@ describe('where an edge enters a job', () => {
   it('in the notch of a compact job', async () => {
     const { container } = draw();
     await settled('daily-revenue');
-    expect(entry(container, 'daily-revenue').style.left).toBe('9px');
+    expect(entry(container, 'daily-revenue').style.left).toBe('5px');
   });
   it('on the straight side of an unfolded job', async () => {
     const { container } = draw({ open: ['daily-revenue'] });

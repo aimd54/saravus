@@ -22,8 +22,8 @@ describe('silhouettes', () => {
     expect(flatness(UNFOLDED.height + 1)).toBe(1);
   });
   it('only a job has a side an edge enters inside the card', () => {
-    expect(entryInset('job', 0)).toBe(9);
-    expect(entryInset('job', 0.5)).toBe(4.5);
+    expect(entryInset('job', 0)).toBe(5);
+    expect(entryInset('job', 0.5)).toBe(2.5);
     expect(entryInset('job', 1)).toBe(0);
     expect(entryInset('dataset', 0)).toBe(0);
   });

@@ -115,7 +115,7 @@ export function Canvas(p: CanvasProps) {
     } satisfies HopNodeType;
   });
   const edges: FlowEdgeType[] = journey.edges.filter((e) => frame[e.from] && frame[e.to]).map((e) => ({
-    id: e.id, source: e.from, target: e.to, type: 'flow', data: { flow: e.flow }, focusable: false,
+    id: e.id, source: e.from, target: e.to, type: 'flow', data: { flow: e.flow, toJob: hopById.get(e.to)!.role === 'job' }, focusable: false,
     ariaLabel: edgeLabel(hopById.get(e.from)!, hopById.get(e.to)!),
   } satisfies FlowEdgeType));
 

@@ -60,6 +60,8 @@
 .sv-chip:disabled { cursor: default; border-style: dashed; }
 .sv-chip-up { left: -14px; }
 .sv-chip-down { right: -14px; }
+/* Under a job's lower left corner, clear of the notch where edges enter. */
+.sv-role-job .sv-chip-up { left: 10px; top: auto; bottom: -12px; translate: none; }
 
 /* Unfolded content: compact text fades out over the first third, the full
    text in over the last 40%. */

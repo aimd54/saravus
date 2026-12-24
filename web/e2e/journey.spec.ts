@@ -1,6 +1,7 @@
 // Copyright The saravus Authors
 // SPDX-License-Identifier: Apache-2.0
 
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 const INCIDENT = '/journey/daily-revenue-dashboard?direction=upstream&depth=5';
@@ -82,15 +83,48 @@ test('an edge enters a job in its notch, on its straight side when unfolded', as
   const inset = async () => {
     const node = await page.locator('.react-flow__node[data-id="daily-revenue"]').evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).e);
     const d = await page.locator('.react-flow__edge[data-id="sales-events-raw>daily-revenue"] .sv-edge-line').getAttribute('d');
-    return Math.round((Number(d!.trim().split(/[\s,]+/).at(-2)) - node) * 10) / 10;
+    return Math.round((Number(/H(-?[\d.]+)$/.exec(d!)![1]) - node) * 10) / 10;
   };
-  await expect.poll(inset).toBe(8.5);
+  await expect.poll(inset).toBe(4.5);
   await page.locator('[data-hop="daily-revenue"] .sv-name').click();
   await settled(page, 'daily-revenue');
   await expect.poll(inset).toBe(-0.5);
   await page.keyboard.press('Escape');
   await settled(page);
-  await expect.poll(inset).toBe(8.5);
+  await expect.poll(inset).toBe(4.5);
+});
+
+test("a job's arrow, outline and upstream count keep clear of each other where three edges meet", async ({ page }) => {
+  const journey = JSON.parse(readFileSync('../internal/demo/testdata/journey.json', 'utf8')) as { hops: { id: string; beyond?: object }[] };
+  journey.hops.find((h) => h.id === 'daily-revenue')!.beyond = { upstream: 12, downstream: 0 };
+  const body = JSON.stringify(journey);
+  await page.route(/\/api\/v1\/journeys\/[^?]+\?/, (r) => (r.request().url().includes('/live?')
+    ? r.fulfill({ contentType: 'text/event-stream', body: `event: journey\ndata: ${body}\n\n` })
+    : r.fulfill({ contentType: 'application/json', body })));
+  await page.goto(INCIDENT);
+  await settled(page);
+  await expect(page.locator('.react-flow__edge[data-id$=">daily-revenue"]')).toHaveCount(3);
+  const at = await page.locator('[data-hop="daily-revenue"]').evaluate((card) => {
+    const box = card.getBoundingClientRect();
+    const scale = box.width / 148;
+    const chip = card.querySelector('.sv-chip-up')!.getBoundingClientRect();
+    const words = card.querySelector('.sv-line')!.getBoundingClientRect();
+    const stroke = parseFloat(getComputedStyle(card.querySelector('.sv-body')!).strokeWidth);
+    const line = document.querySelector<SVGPathElement>('.react-flow__edge[data-id="ingest-orders>daily-revenue"] .sv-edge-line')!;
+    const end = new DOMPoint(line.getPointAtLength(line.getTotalLength()).x, 0).matrixTransform(line.getScreenCTM()!).x;
+    return {
+      // The arrowhead's tip lies a line's width past the end of its edge.
+      tip: (end - box.left) / scale + parseFloat(getComputedStyle(line).strokeWidth),
+      outline: 9 - stroke / 2,
+      // From the middle of the side, where edges enter, to the count.
+      chip: (chip.top - (box.top + box.height / 2)) / scale,
+      words: (chip.top - words.bottom) / scale,
+    };
+  });
+  expect(at.tip).toBeGreaterThan(0);
+  expect(at.tip).toBeLessThan(at.outline - 1);
+  expect(at.chip).toBeGreaterThan(5);
+  expect(at.words).toBeGreaterThanOrEqual(0);
 });
 
 test('unfold and fold with the keyboard', async ({ page }) => {
