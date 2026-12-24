@@ -5,10 +5,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import ELK from 'elkjs/lib/elk.bundled.js';
 import { beforeEach, expect, it } from 'vitest';
 import type { Transport } from '../api/useJourney';
-import { elkEngine } from '../graph/layout';
+import type { LayoutEngine } from '../graph/layout';
 import { MotionProvider } from '../motion/Motion';
 import { useLocation } from '../router';
 import { JourneyView } from './JourneyView';
@@ -39,7 +38,10 @@ const transport = transportOf(body);
 // dashboard's at-risk cause is outside the walk.
 const cut = transportOf(readFileSync(join(__dirname, '../../../internal/demo/testdata/journey-depth1.json'), 'utf8'));
 
-const engine = elkEngine(new ELK());
+// The cards in a row. No test here depends on where a card is, and ELK on the
+// test's own thread takes over a second on a busy machine.
+const engine: LayoutEngine = async (nodes) =>
+  Object.fromEntries(nodes.map((n, i) => [n.id, { x: i * 300, y: 0, width: n.width, height: n.height }]));
 
 // Reads the URL as the app does, so a navigation re-renders the view.
 function Routed({ over }: { over: Transport }) {
@@ -49,13 +51,21 @@ function Routed({ over }: { over: Transport }) {
 
 const view = (over: Transport = transport) => render(<MotionProvider><Routed over={over} /></MotionProvider>);
 const at = (search: string) => history.replaceState(null, '', `/journey/daily-revenue-dashboard?${search}`);
-const SLOW = { timeout: 8000 };
+
+/** Runs the page's pending work until its cards are drawn. It counts turns of
+ *  the event loop, not time, so a busy machine only makes it slower. */
+const drawn = async (container: HTMLElement) => {
+  while (container.querySelector('[data-hop]') === null) {
+    await act(() => new Promise<void>((next) => { setTimeout(next); }));
+  }
+};
 
 beforeEach(() => history.replaceState(null, '', '/journey/daily-revenue-dashboard?direction=upstream&depth=5'));
 
 it('shows the journey and drives the URL', async () => {
   const { container } = view();
-  await waitFor(() => expect(container.querySelectorAll('[data-hop]')).toHaveLength(9));
+  await drawn(container);
+  expect(container.querySelectorAll('[data-hop]')).toHaveLength(9);
   expect(screen.getByText('Daily revenue', { selector: 'b' })).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Both' }));
   expect(location.search).toContain('direction=both');
@@ -65,7 +75,7 @@ it('shows the journey and drives the URL', async () => {
 
 it('unfolds into the URL and folds on Esc', async () => {
   const { container } = view();
-  await waitFor(() => expect(container.querySelector('[data-hop="daily-revenue"]')).not.toBeNull());
+  await drawn(container);
   fireEvent.click(container.querySelector('[data-hop="daily-revenue"] .sv-name')!);
   expect(new URL(location.href).searchParams.get('open')).toBe('daily-revenue');
   fireEvent.keyDown(window, { key: 'Escape' });
@@ -74,7 +84,8 @@ it('unfolds into the URL and folds on Esc', async () => {
 
 it('keeps the journey on screen while reconnecting', async () => {
   const { container } = view();
-  await waitFor(() => expect(container.querySelectorAll('[data-hop]')).toHaveLength(9));
+  await drawn(container);
+  expect(container.querySelectorAll('[data-hop]')).toHaveLength(9);
   act(() => FakeSource.last.onerror?.());
   expect(screen.getByText(/Connection lost\. Showing the journey as observed at/)).toBeInTheDocument();
   expect(container.querySelectorAll('[data-hop]')).toHaveLength(9);
@@ -82,20 +93,22 @@ it('keeps the journey on screen while reconnecting', async () => {
 
 it('a chip widens the walk by one', async () => {
   at('direction=upstream&depth=1');
-  view(cut);
+  const { container } = view(cut);
+  await drawn(container);
   // fireEvent: the pane's d3 handlers read a window jsdom's mousedown lacks.
-  fireEvent.click(await screen.findByRole('button', { name: /more upstream/ }, SLOW));
+  fireEvent.click(screen.getByRole('button', { name: /more upstream/ }));
   expect(new URL(location.href).searchParams.get('depth')).toBe('2');
 });
 
 it('a chip at the greatest depth counts and offers nothing', async () => {
   at('direction=upstream&depth=10');
-  view(cut);
-  expect(await screen.findByRole('button', { name: /more upstream/ }, SLOW)).toBeDisabled();
+  const { container } = view(cut);
+  await drawn(container);
+  expect(screen.getByRole('button', { name: /more upstream/ })).toBeDisabled();
 });
 
 const riskTab = async (container: HTMLElement, hop: string) => {
-  await waitFor(() => expect(container.querySelector(`[data-hop="${hop}"] .sv-risk-tab`)).not.toBeNull(), SLOW);
+  await drawn(container);
   return container.querySelector<HTMLElement>(`[data-hop="${hop}"] .sv-risk-tab`)!;
 };
 
@@ -121,7 +134,8 @@ it.each(['direction=downstream&depth=3', 'direction=both&depth=3', 'direction=up
 it('replaces the history entry on a change, and remembers the journey for the rail', async () => {
   sessionStorage.removeItem('saravus.lastJourney');
   const { container } = view();
-  await waitFor(() => expect(container.querySelectorAll('[data-hop]')).toHaveLength(9), SLOW);
+  await drawn(container);
+  expect(container.querySelectorAll('[data-hop]')).toHaveLength(9);
   expect(sessionStorage.getItem('saravus.lastJourney')).toBe(location.pathname + location.search);
   const entries = history.length;
   await userEvent.click(screen.getByRole('button', { name: 'Both' }));
@@ -137,7 +151,8 @@ it('keeps the journey on screen while the store cannot be reached', async () => 
     EventSource: FakeSource as unknown as typeof EventSource,
   };
   const { container } = view(t);
-  await waitFor(() => expect(container.querySelectorAll('[data-hop]')).toHaveLength(9));
+  await drawn(container);
+  expect(container.querySelectorAll('[data-hop]')).toHaveLength(9);
   // The stream's failed event, as the server sends when the store goes.
   act(() => FakeSource.last.emit('failed', '{"error":"the store cannot be reached","status":503}'));
   expect(await screen.findByText(/The store cannot be reached\. Showing the journey as observed at/)).toBeInTheDocument();
@@ -169,7 +184,8 @@ it('offers to log in again when the session ends, to come back to the cards as t
     fetch: (async () => (n++ === 0 ? new Response(body) : new Response('{"error":"log in first"}', { status: 401 }))) as typeof fetch,
     EventSource: FakeSource as unknown as typeof EventSource,
   });
-  await waitFor(() => expect(container.querySelectorAll('[data-hop]')).toHaveLength(9), SLOW);
+  await drawn(container);
+  expect(container.querySelectorAll('[data-hop]')).toHaveLength(9);
   act(() => FakeSource.last.emit('failed', '{"error":"log in first","status":401}'));
   const link = await screen.findByRole('link', { name: 'Log in again' });
   expect(link.closest('.sv-banner')).toHaveTextContent(/^Your session has ended\. Showing the journey as observed at .+\. Log in again$/);
