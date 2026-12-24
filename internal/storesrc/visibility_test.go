@@ -309,6 +309,10 @@ func TestWhatATeamSeesOfTheOthers(t *testing.T) {
 	if b := hop["build"]; b.State != journey.StateFailed || b.Detail.Reason != "its run gave no error message" {
 		t.Errorf("build: %s, %q", b.State, b.Detail.Reason)
 	}
+	_, everyone := see(t, s, view.Viewer{Admin: true}, daily)
+	if got := everyone["build"].Detail.Reason; got != "dag-reason" {
+		t.Errorf("to an administrator, build failed for %q", got)
+	}
 	// build feeds b.shared through hidden hops only, so no risk gets there.
 	if n := hop["b.shared"]; n.State != journey.StateUnknown || n.AtRisk != nil || !strings.Contains(n.Detail.Reason, "was not read") ||
 		!slices.Equal(n.Detail.Outputs, []string{"build"}) || n.Detail.Inputs != nil || n.Evidence[0].Summary != "read by build" {
