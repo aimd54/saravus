@@ -281,9 +281,6 @@ func TestWhatIntakeRefusesIsLoggedAndLeft(t *testing.T) {
 		if !strings.Contains(log, `"reason":"this sender may not write to the job namespace"`) || strings.Contains(log, theToken) || !strings.Contains(log, `"level":"ERROR"`) || !strings.Contains(log, "alice/lake.sales.t1") {
 			t.Errorf("%d: log %s", status, log)
 		}
-		if status == 409 && !strings.Contains(log, "another sender may use this run's ID") {
-			t.Errorf("a conflict is logged as %s", log)
-		}
 		if c := r.status(t).Counts; c["refused"] != 1 || c["sent"] != 1 {
 			t.Errorf("%d: counts %v", status, c)
 		}

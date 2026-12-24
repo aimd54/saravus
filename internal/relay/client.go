@@ -164,9 +164,6 @@ func (c *client) send(ctx context.Context, r *run) (outcome, time.Duration) {
 	case a.code == http.StatusOK && a.status == "duplicate":
 		log.Error("intake already had a run that was never sent: another sender may use this run's ID", "run", r.id)
 		return refused, 0
-	case a.code == http.StatusConflict:
-		log.Error("intake has this run under another job: another sender may use this run's ID", "run", r.id, "reason", a.reason)
-		return refused, 0
 	case a.code == http.StatusTooManyRequests || a.code == http.StatusServiceUnavailable:
 		r.maybe = r.maybe || a.code == http.StatusServiceUnavailable
 		if a.retryAfter >= 0 {
