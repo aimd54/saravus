@@ -7,9 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
 
+	"github.com/aimd54/saravus/internal/config"
 	"github.com/aimd54/saravus/internal/lineage"
 	"github.com/aimd54/saravus/internal/owner"
 	"github.com/aimd54/saravus/internal/sender"
@@ -25,8 +25,6 @@ var (
 		"and not unowned; leave it out to name none")
 	errOutside = errors.New("this sender may not write to the job namespace")
 	errKept    = errors.New("the job namespace is kept for another sender")
-
-	teamName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
 )
 
 // statedTeam reads the team header: owner.Unowned without one. Any use of
@@ -38,7 +36,7 @@ func statedTeam(hd http.Header, listed bool) (string, error) {
 		return owner.Unowned, nil
 	case !listed:
 		return "", errNotListed
-	case len(teams) > 1 || !teamName.MatchString(teams[0]) || strings.EqualFold(teams[0], owner.Unowned):
+	case len(teams) > 1 || !config.StatableTeam(teams[0]):
 		return "", errBadTeam
 	}
 	return teams[0], nil

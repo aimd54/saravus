@@ -39,6 +39,9 @@ func TestTheExampleLoads(t *testing.T) {
 	if c.Health != (config.Health{TimeZone: "Europe/Paris", Deviations: 3, MinTolerance: 10 * time.Minute, FadeAfter: 7 * 24 * time.Hour}) {
 		t.Fatalf("health %+v", c.Health)
 	}
+	if r := c.Relay; r == nil || r.JobNamespace != "trino" || r.DatasetNamespace != "trino://trino.internal:8080" || r.Users["etl"] != "team-ingest" {
+		t.Fatalf("relay %+v", r)
+	}
 	if m := c.Metrics; m.URL == "" || m.Streams.CheckpointAge == "" || m.Streams.Alerts == "" || len(m.Streams.Numbers) != 2 || m.Topics.Lag == "" {
 		t.Fatalf("metrics %+v", c.Metrics)
 	}

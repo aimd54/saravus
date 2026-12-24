@@ -83,6 +83,35 @@ datasets:
       namespace: iceberg://lakehouse
       name: lake.$1.$2
 
+# What saravus relay, beside Trino, sends to intake. The relay reads
+# ownership.people too. Its file needs no other section, and intake and web
+# do not read this one.
+relay:
+  # Intake's base URL, over https unless it is on this machine.
+  target: https://saravus-intake.internal
+  # The authority of intake's certificate; the system's without it.
+  caFile: /etc/saravus/ca.crt
+  # A projected ServiceAccount token, read again for every event.
+  tokenFile: /var/run/secrets/saravus/intake-token
+  # Where writes are recorded: one per Trino, listed under actsFor.
+  jobNamespace: trino
+  # Trino's address, as in the alias for its tables above.
+  datasetNamespace: trino://trino.internal:8080
+  # The team of a Trino user. Anyone else's is the one team their groups
+  # name through ownership.people; with none or several, the job is
+  # unowned.
+  users:
+    etl: team-ingest
+  # Leave out the writes of Airflow tasks, when Airflow's own integration
+  # reports them already.
+  skipAirflow: false
+  # The largest event read, and how many queries may wait for intake; past
+  # that the oldest are dropped.
+  maxEventBytes: 33554432
+  queue: 10000
+  # How long to go on sending once asked to stop.
+  drain: 20s
+
 intake:
   maxEventBytes: 1048576
   rate:

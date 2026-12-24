@@ -20,7 +20,7 @@ import (
 
 // Unowned is nobody's team: a dataset no pattern names, or a job whose
 // sender acts for many teams and named none.
-const Unowned = "unowned"
+const Unowned = config.Unowned
 
 var (
 	// ErrNoTeam reports a sender or job no pattern names.
@@ -123,6 +123,16 @@ func (r Rules) PersonTeams(groups []string) []string {
 	}
 	slices.Sort(teams)
 	return slices.Compact(teams)
+}
+
+// GroupsTeam is the one team a person's groups name, or Unowned when they
+// name none or several.
+func (r Rules) GroupsTeam(groups []string) string {
+	teams := slices.DeleteFunc(r.PersonTeams(groups), func(t string) bool { return t == Unowned })
+	if len(teams) != 1 || !config.StatableTeam(teams[0]) {
+		return Unowned
+	}
+	return teams[0]
 }
 
 // DatasetTeam is the team a dataset's namespace names, or Unowned.

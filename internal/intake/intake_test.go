@@ -101,6 +101,14 @@ func (r *rig) post(t *testing.T, token string, body []byte) (int, http.Header, s
 	if err != nil {
 		t.Fatal(err)
 	}
+	var said struct{ Error string }
+	if err := json.Unmarshal(b, &said); err != nil {
+		t.Fatalf("%s: %v", b, err)
+	}
+	// Every refusal is one a sender can tell from a proxy's.
+	if res.StatusCode != http.StatusOK && intake.Reason(said.Error) == "" {
+		t.Errorf("intake does not know its own refusal %q", said.Error)
+	}
 	return res.StatusCode, res.Header, string(b)
 }
 

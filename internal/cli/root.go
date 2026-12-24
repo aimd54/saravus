@@ -46,5 +46,6 @@ func newRoot() *cobra.Command {
 	root.AddCommand(newIntakeCmd())
 	root.AddCommand(newWebCmd())
 	root.AddCommand(newReplayCmd())
+	root.AddCommand(newRelayCmd())
 	return root
 }

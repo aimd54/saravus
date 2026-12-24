@@ -4,11 +4,12 @@ saravus shows the journey of data through a lakehouse, live, from a
 dashboard or a table back to its sources. Each hop on that journey shows
 its current state and the evidence behind it. This document describes
 what exists today: one Go binary beside one Postgres database. The
-binary has three serving commands: `intake` receives OpenLineage events
+binary has four serving commands: `intake` receives OpenLineage events
 and records them, `web` serves the journey API and the interface over
-what was recorded, and `demo` serves the same interface over scripted
-journeys with no database. A fourth command, `replay`, sends events from
-files to intake.
+what was recorded, `demo` serves the same interface over scripted
+journeys with no database, and `relay`, beside Trino, sends its finished
+queries to intake. A fifth command, `replay`, sends events from files to
+intake.
 
 The decisions behind these parts are in [docs/adr](adr/README.md).
 
@@ -29,6 +30,8 @@ Its commands, the first two of which are the roles
   journeys recorded in Postgres.
 - `saravus demo` serves the interface and the API over scripted journeys,
   with no cluster and no database.
+- `saravus relay` takes finished queries from Trino's HTTP event listener
+  and sends them to intake (see "The Trino relay").
 - `saravus replay` sends OpenLineage events from files, or standard
   input, to intake.
 - `saravus version` prints the version, commit and build date.
@@ -39,7 +42,7 @@ team's names to whoever can reach it, so it listens on loopback by
 default, like the other serving commands. Each serving command answers
 `GET /healthz` with `ok` while the process runs, and `GET /readyz` with
 `ok`, or for `intake` and `web` with 503 while the store cannot be
-reached.
+reached. `relay` answers both with `ok`, on loopback like the rest of it.
 
 `saravus intake` takes these flags:
 
@@ -56,6 +59,13 @@ reached.
 | `--addr` | `127.0.0.1:8080` | address to listen on |
 | `--refresh` | `15s` | how often open views are refreshed when no event arrives |
 | `--alive-every` | `10s` | how often a live stream says it is still there |
+
+`saravus relay` takes these flags:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--config` | none, required | the configuration file, read for its `relay` and `ownership` sections |
+| `--addr` | `127.0.0.1:8082` | loopback address to listen on; any other is refused |
 
 `saravus replay` takes these flags, and the files to send as arguments:
 
@@ -270,6 +280,103 @@ unowned refuse it until an administrator hands them over:
     UPDATE jobs SET sender = 'https://k8s.internal system:serviceaccount:trino:saravus-relay'
     WHERE sender = 'https://k8s.internal system:serviceaccount:trino:relay' AND team = 'unowned';
 
+## The Trino relay
+
+`saravus relay` runs beside Trino's coordinator and is the listed sender
+for its queries ([ADR-0019](adr/0019-senders-for-many-teams.md)).
+`internal/relay` holds it.
+
+It takes the HTTP event listener's events at `POST /trino`, reads the
+few fields it needs from each, queues what is to be recorded and
+answers, so no query waits for intake. Two events are decoded at a time,
+each of at most `relay.maxEventBytes`. Whatever reaches the listener is
+believed, so the relay refuses to start on an address that is not
+loopback, and answers 421 to a request whose `Host` is neither
+`localhost` nor a loopback address, which a web page could have sent.
+Events that say a query was created are ignored. A query's ID is
+remembered for the next 65 536 recorded queries, so an event Trino sends
+again is recorded once.
+
+### What it records
+
+| Query | Recorded as |
+|---|---|
+| `INSERT`, `CREATE TABLE AS`, `MERGE`, `UPDATE`, `DELETE`, refreshing a materialized view | a run of the write's job |
+| `CREATE TABLE`, `CREATE VIEW`, `DROP`, `ALTER`, `TRUNCATE`, `OPTIMIZE` and other table procedures, `ANALYZE` | nothing: they bring no data from another table, and their success would pass for the load that a failed insert still owes |
+| A read | nothing |
+| A write its client canceled | nothing: the table is as it was, so the run before it still tells the job's state, and an `ABORT` would mark the table and all below it at risk |
+| A failure before Trino let the user in, or read the statement | nothing, and a log line |
+| A write whose table or job has a name that intake refuses for its length or its characters | nothing, and a log line |
+| A failed write with neither a task nor an output, such as one on a missing table | nothing, and a log line |
+
+A refused impersonation carries the name, the groups and the client info
+of the person claimed. Trino gives a query's type only once it has checked
+its user, so a failed query without a type is never recorded. Nor is one
+that ran as another user than its principal and names no table, whatever
+its type: nothing in it proves that Trino let the user in.
+
+A write's job is named `user/dag/task` when its client info names an
+Airflow task, and `user/catalog.schema.table` after the table written
+otherwise. The user is Trino's own, so copied client info stays under the
+name of whoever copied it. Inside a part, `%`, `/`, control characters
+and, in a table's, `.` are written as `%` and two hexadecimal digits, so
+no two jobs share a name. A task whose name is too long for intake counts
+as none, so the job is named after its table.
+
+The team is that of `relay.users` for the user, else the one team their
+groups name through `ownership.people`, sent in `Saravus-Team`. With no
+team or several the header is left out, and the job is `unowned`.
+
+Tables are named as Trino's OpenLineage listener names them, under
+`relay.datasetNamespace`, so the same aliases cover both. Trino's own
+tables are left out of the inputs: the `system` catalog, every
+`information_schema`, and hidden tables such as `daily$files`. Trino
+lists the table a `MERGE`, `UPDATE` or `DELETE` changes as an input; it is
+kept as one only if the statement also reads it as a source.
+
+An input whose name intake refuses is left out, and the query is recorded
+without it: a log line gives the query and how many were left out.
+
+Each query gives a START at its creation and a COMPLETE or FAIL at its
+end, for one run with a random UUID: an ID worked out from the query's
+could be sent first by someone else. They carry the rows written, except
+for a `DELETE`, and never the statement or its plan. A failure is
+described by Trino's error code and type, since its message can quote the
+query's values.
+
+### Sending
+
+One event is sent at a time, and each job's in the order its queries
+ended. While a query is tried again after an error that can be its own,
+the later ones of its job wait behind it and other jobs' go on. The
+token is read from its file for every event, and without one nothing is
+sent.
+
+| Intake | The relay |
+|---|---|
+| cannot be reached, or there is no token | sends nothing, and tries again after 1 second, then twice as long each time, up to a minute |
+| 429 or 503 | sends nothing until `Retry-After`, up to a minute, then tries again |
+| 502 or 504, or a connection that ends without an answer | tries this query again after the same waits, and sends other jobs' meanwhile |
+| another 5xx | the same, ten times in all, then drops the query |
+| any other refusal, a redirect included | logs it and drops the query |
+| 409, or `duplicate` for an event never sent before | the same, as a sign that another sender uses the run's ID |
+
+At most `relay.queue` queries wait, and 64 MiB of events. A full queue
+drops the queries being tried again first, then its oldest, never the
+one being sent. The log gives the status of a refusal and intake's own
+words for it, and quotes nothing else from an answer. When asked to
+stop, the relay goes on sending for at most `relay.drain`. What is
+dropped or waiting when it ends is lost.
+
+`GET /status`, on the same address, gives how many queries wait and the
+counts since the start, also logged every minute in which they changed:
+`queued`, `sent`, `refused` by intake and `dropped`, and what was not
+recorded: `created` events, `repeated` and `unreadable` ones, and the
+queries that were `unrecorded` (no data moved), `unproven`, `unnamed`,
+`unstorable` (its output or its job has a name intake refuses),
+`canceled` or left to `airflow`. `unstorableInputs` counts the inputs
+left out of recorded queries.
+
 ## Configuration
 
 `intake` reads one YAML file, given with `--config`, once at start
@@ -283,7 +390,8 @@ the `ownership` patterns, the
 a Secret. `web` needs only the URL; given the same file, it reads the
 `health` section (see "Health"), the `metrics` and `catalog` sections
 (see "Live state"), and the `login` section with `ownership.people` (see
-"Login and sessions").
+"Login and sessions"). `relay` needs only the `relay` section, and
+`ownership.people` to read groups by.
 
 Ownership patterns are regular expressions. A workload's namespace, a
 person's group and a person's job namespace must match a pattern whole; a
@@ -798,6 +906,9 @@ the last journey viewed in the tab.
   task and Superset, recorded by `make characterize-trino`; its README
   lists the cases and how to read the events. Tests tie it to its pins
   and check each case.
+- **The relay.** `internal/relay` posts those recordings to the relay, in
+  front of an intake that answers, refuses, waits or hangs up, and checks
+  every event it is sent.
 - **The identity provider.** `internal/fixtures/identity` holds what
   Keycloak answered to token exchanges, recorded by
   `make characterize-identity`; its README lists the cases. Tests tie it

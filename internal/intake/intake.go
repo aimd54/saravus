@@ -109,13 +109,13 @@ func (h *handler) ready(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) lineage(w http.ResponseWriter, r *http.Request) {
 	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
-		refuse(w, http.StatusUnsupportedMediaType, "send the event as application/json")
+		refuse(w, http.StatusUnsupportedMediaType, notJSON)
 		return
 	}
 	raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok || raw == "" {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="saravus"`)
-		refuse(w, http.StatusUnauthorized, "a bearer token is required")
+		refuse(w, http.StatusUnauthorized, noToken)
 		return
 	}
 	s, err := h.o.Verifier.Verify(r.Context(), raw)
@@ -123,12 +123,12 @@ func (h *handler) lineage(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, sender.ErrKeys):
 		h.o.Log.Warn("issuer keys unavailable", "err", err)
 		w.Header().Set("Retry-After", retryAfter)
-		refuse(w, http.StatusServiceUnavailable, "the sender's issuer cannot be reached")
+		refuse(w, http.StatusServiceUnavailable, noIssuer)
 		return
 	case err != nil:
 		h.o.Log.Info("token refused", "err", err)
 		w.Header().Set("WWW-Authenticate", `Bearer realm="saravus", error="invalid_token"`)
-		refuse(w, http.StatusUnauthorized, "the token is not valid")
+		refuse(w, http.StatusUnauthorized, badToken)
 		return
 	}
 	log := h.o.Log.With("sender", s.String())
@@ -140,7 +140,7 @@ func (h *handler) lineage(w http.ResponseWriter, r *http.Request) {
 	if wait, ok := h.limits.allow(s.String(), per, burst); !ok {
 		log.Warn("event refused", "reason", "rate")
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
-		refuse(w, http.StatusTooManyRequests, "too many events from this sender")
+		refuse(w, http.StatusTooManyRequests, overRate)
 		return
 	}
 	stated, err := statedTeam(r.Header, listed)
@@ -160,15 +160,15 @@ func (h *handler) lineage(w http.ResponseWriter, r *http.Request) {
 		var timeout net.Error
 		if errors.As(err, &timeout) && timeout.Timeout() {
 			log.Warn("event refused", "reason", "body read timeout")
-			refuse(w, http.StatusRequestTimeout, "the body did not arrive in time")
+			refuse(w, http.StatusRequestTimeout, lateBody)
 			return
 		}
 		if errors.As(err, &tooBig) {
 			log.Warn("event refused", "reason", "size")
-			refuse(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("an event may hold at most %d bytes", h.o.MaxBytes))
+			refuse(w, http.StatusRequestEntityTooLarge, fmt.Sprintf(tooLarge+" %d bytes", h.o.MaxBytes))
 			return
 		}
-		refuse(w, http.StatusBadRequest, "the body could not be read")
+		refuse(w, http.StatusBadRequest, badBody)
 		return
 	}
 	e, err := lineage.Parse(body)
@@ -210,7 +210,7 @@ func (h *handler) lineage(w http.ResponseWriter, r *http.Request) {
 		return
 	case err != nil:
 		log.Error("event not stored", "err", err)
-		refuse(w, http.StatusInternalServerError, "the event could not be stored")
+		refuse(w, http.StatusInternalServerError, notStored)
 		return
 	}
 	if len(e.Dropped) > 0 {

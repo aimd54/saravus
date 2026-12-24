@@ -40,6 +40,8 @@ type Config struct {
 	Catalog   Catalog   `yaml:"catalog"`
 	// Login is nil when web has no login.
 	Login *Login `yaml:"login"`
+	// Relay is nil in a file that configures no relay.
+	Relay *Relay `yaml:"relay"`
 }
 
 // Exchange names what, beside a login, a person's token is exchanged for
@@ -334,6 +336,9 @@ func Parse(b []byte) (Config, error) {
 	if c.Catalog.Timeout == 0 {
 		c.Catalog.Timeout = 5 * time.Second
 	}
+	if c.Relay != nil {
+		c.Relay.defaults()
+	}
 	if c.Login == nil {
 		// A login section left empty decodes as none, and web would show
 		// everything to everyone.
@@ -452,6 +457,7 @@ func (c Config) validate() error {
 	errs = append(errs, c.Metrics.validate()...)
 	errs = append(errs, c.Catalog.validate()...)
 	errs = append(errs, c.validateLogin()...)
+	errs = append(errs, c.Relay.validate()...)
 	errs = append(errs, c.validateExchanges()...)
 	// The patterns come from a map, so sort for a stable message.
 	slices.SortStableFunc(errs, func(a, b error) int { return cmp.Compare(a.Error(), b.Error()) })
