@@ -266,16 +266,75 @@ func (s *Store) graph(named func(store.HopRef) bool) store.Graph {
 	return g
 }
 
+func (s *Store) Owners(context.Context) (map[store.HopRef]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	owners := make(map[store.HopRef]string, len(s.datasets)+len(s.jobs))
+	for r, d := range s.datasets {
+		owners[store.HopRef{Kind: store.DatasetHop, Ref: r}] = d.Team
+	}
+	for r, j := range s.jobs {
+		owners[store.HopRef{Kind: store.JobHop, Ref: r}] = j.Team
+	}
+	return owners, nil
+}
+
 func (s *Store) Hops(_ context.Context, refs []store.HopRef, limit int) (store.Hops, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	h := store.Hops{Graph: s.graph(func(r store.HopRef) bool { return slices.Contains(refs, r) }), Runs: map[lineage.Ref][]store.JobRun{}}
-	for _, j := range h.Jobs {
-		if rs := s.jobRuns(j.Ref, limit); len(rs) > 0 {
-			h.Runs[j.Ref] = rs
+	return s.hops(refs, limit), nil
+}
+
+func (s *Store) hops(refs []store.HopRef, limit int) store.Hops {
+	named := make(map[store.HopRef]bool, len(refs))
+	for _, r := range refs {
+		named[r] = true
+	}
+	g := s.graph(func(r store.HopRef) bool { return named[r] })
+	h := store.Hops{Graph: g, Runs: s.runsOf(func(r lineage.Ref) bool { return named[store.HopRef{Kind: store.JobHop, Ref: r}] }, limit)}
+	h.Teams = s.teams(h.Others())
+	return h
+}
+
+func (s *Store) Teams(_ context.Context, refs []store.HopRef) (map[store.HopRef]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.teams(refs), nil
+}
+
+func (s *Store) teams(refs []store.HopRef) map[store.HopRef]string {
+	out := make(map[store.HopRef]string, len(refs))
+	for _, r := range refs {
+		if r.Kind == store.JobHop {
+			if j, ok := s.jobs[r.Ref]; ok {
+				out[r] = j.Team
+			}
+		} else if d, ok := s.datasets[r.Ref]; ok {
+			out[r] = d.Team
 		}
 	}
-	return h, nil
+	return out
+}
+
+// reader reads a store that is locked meanwhile.
+type reader struct{ s *Store }
+
+func (r reader) JobRuns(_ context.Context, job lineage.Ref, limit int) ([]store.JobRun, error) {
+	return r.s.jobRuns(job, limit), nil
+}
+
+func (r reader) Hops(_ context.Context, refs []store.HopRef, limit int) (store.Hops, error) {
+	return r.s.hops(refs, limit), nil
+}
+
+func (r reader) Teams(_ context.Context, refs []store.HopRef) (map[store.HopRef]string, error) {
+	return r.s.teams(refs), nil
+}
+
+func (s *Store) Read(ctx context.Context, f func(context.Context, store.Reader) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return f(ctx, reader{s})
 }
 
 // latest is the time a run is ordered and pruned by.
@@ -323,39 +382,42 @@ func (s *Store) JobRuns(_ context.Context, job lineage.Ref, limit int) ([]store.
 }
 
 func (s *Store) jobRuns(job lineage.Ref, limit int) []store.JobRun {
-	out := []store.JobRun{}
+	if rs, ok := s.runsOf(func(r lineage.Ref) bool { return r == job }, limit)[job]; ok {
+		return rs
+	}
+	return []store.JobRun{}
+}
+
+// runsOf is the outermost runs of the jobs that wanted accepts, in one pass
+// over the runs.
+func (s *Store) runsOf(wanted func(lineage.Ref) bool, limit int) map[lineage.Ref][]store.JobRun {
+	out := map[lineage.Ref][]store.JobRun{}
 	for _, r := range s.runs {
-		if r.Job != job {
+		if !wanted(r.Job) {
 			continue
 		}
 		if jr, outermost := s.climb(r.Run); outermost {
-			out = append(out, jr)
+			out[r.Job] = append(out[r.Job], jr)
 		}
 	}
-	slices.SortFunc(out, func(a, b store.JobRun) int {
-		return cmp.Or(started(b.Run).Compare(started(a.Run)), cmp.Compare(b.ID, a.ID))
-	})
-	return out[:min(limit, len(out))]
+	for job, rs := range out {
+		slices.SortFunc(rs, func(a, b store.JobRun) int {
+			return cmp.Or(started(b.Run).Compare(started(a.Run)), cmp.Compare(b.ID, a.ID))
+		})
+		out[job] = rs[:min(limit, len(rs))]
+		for i, r := range out[job] {
+			if r.Reason != "" {
+				out[job][i].ReasonTeam = s.jobs[r.ReasonJob].Team
+			}
+		}
+	}
+	return out
 }
 
-func (s *Store) AllJobRuns(ctx context.Context, limit int) (map[lineage.Ref][]store.JobRun, error) {
+func (s *Store) AllJobRuns(_ context.Context, limit int) (map[lineage.Ref][]store.JobRun, error) {
 	s.mu.Lock()
-	jobs := map[lineage.Ref]bool{}
-	for _, r := range s.runs {
-		jobs[r.Job] = true
-	}
-	s.mu.Unlock()
-	out := map[lineage.Ref][]store.JobRun{}
-	for job := range jobs {
-		rs, err := s.JobRuns(ctx, job, limit)
-		if err != nil {
-			return nil, err
-		}
-		if len(rs) > 0 {
-			out[job] = rs
-		}
-	}
-	return out, nil
+	defer s.mu.Unlock()
+	return s.runsOf(func(lineage.Ref) bool { return true }, limit), nil
 }
 
 // above is the key of r's parent, and false when r names none with its job.

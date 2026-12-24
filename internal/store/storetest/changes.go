@@ -4,10 +4,13 @@
 package storetest
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/aimd54/saravus/internal/lineage"
 	"github.com/aimd54/saravus/internal/store"
@@ -183,7 +186,7 @@ func hopsReadsTheSameAsEverything(t *testing.T, s store.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	unknown := lineage.Ref{Namespace: "team-sales", Name: "nothing"}
+	unknown, schedulers := lineage.Ref{Namespace: "team-sales", Name: "nothing"}, 0
 	// The dataset named like a job is not that job.
 	for name, refs := range map[string][]store.HopRef{
 		"none":              {},
@@ -199,13 +202,16 @@ func hopsReadsTheSameAsEverything(t *testing.T, s store.Store) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := store.Hops{Graph: store.Graph{Datasets: []store.Dataset{}, Jobs: []store.Job{}, Edges: []store.Edge{}}, Runs: map[lineage.Ref][]store.JobRun{}}
+			want := store.Hops{Graph: store.Graph{Datasets: []store.Dataset{}, Jobs: []store.Job{}, Edges: []store.Edge{}}, Runs: map[lineage.Ref][]store.JobRun{}, Teams: map[store.HopRef]string{}}
+			teams := map[store.HopRef]string{}
 			for _, d := range g.Datasets {
+				teams[datasetHop(d.Ref)] = d.Team
 				if slices.Contains(refs, datasetHop(d.Ref)) {
 					want.Datasets = append(want.Datasets, d)
 				}
 			}
 			for _, j := range g.Jobs {
+				teams[jobHop(j.Ref)] = j.Team
 				if slices.Contains(refs, jobHop(j.Ref)) {
 					want.Jobs = append(want.Jobs, j)
 					if rs := all[j.Ref]; rs != nil {
@@ -216,8 +222,27 @@ func hopsReadsTheSameAsEverything(t *testing.T, s store.Store) {
 			for _, e := range g.Edges {
 				if slices.Contains(refs, jobHop(e.Job)) || slices.Contains(refs, datasetHop(e.Dataset)) {
 					want.Edges = append(want.Edges, e)
+					want.Teams[jobHop(e.Job)], want.Teams[datasetHop(e.Dataset)] = teams[jobHop(e.Job)], teams[datasetHop(e.Dataset)]
 				}
 			}
+			for _, rs := range want.Runs {
+				for _, r := range rs {
+					if by := jobHop(r.ScheduledJob); r.Scheduled != nil {
+						want.Teams[by] = teams[by]
+						schedulers++
+					}
+				}
+			}
+			owners, err := s.Teams(ctx, refs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for r := range teams {
+				if !slices.Contains(refs, r) {
+					delete(teams, r)
+				}
+			}
+			equal(t, name+", the teams", owners, teams)
 			got, err := s.Hops(ctx, refs, limit)
 			if err != nil {
 				t.Fatal(err)
@@ -225,7 +250,96 @@ func hopsReadsTheSameAsEverything(t *testing.T, s store.Store) {
 			equal(t, name, got, want)
 		}
 	}
+	if schedulers == 0 {
+		t.Error("no run has a schedule")
+	}
 	if got, err := s.Hops(ctx, []store.HopRef{datasetHop(Ingest)}, 1); err != nil || len(got.Edges) != 2 {
 		t.Fatalf("the edges of a table one job writes and one reads: %+v, %v", got.Edges, err)
+	}
+}
+
+// ownersNameEveryHop wants Owners to give the hops of Graph and their teams.
+func ownersNameEveryHop(t *testing.T, s store.Store) {
+	same := func(what string, hops int) {
+		t.Helper()
+		g, err := s.Graph(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[store.HopRef]string{}
+		for _, d := range g.Datasets {
+			want[datasetHop(d.Ref)] = d.Team
+		}
+		for _, j := range g.Jobs {
+			want[jobHop(j.Ref)] = j.Team
+		}
+		got, err := s.Owners(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(want) != hops || !maps.Equal(got, want) {
+			t.Fatalf("%s: %v, want the %d of %v", what, got, hops, want)
+		}
+	}
+	same("nothing recorded", 0)
+	recordAll(t, s, Sales())
+	// A job and a dataset of one name are two hops.
+	twin := store.Record{Key: "twin", ReceivedAt: At(5, 0, 0, 0), Time: At(5, 0, 0, 0), Sender: "s", Team: "team-sales", Raw: []byte("{}"),
+		Datasets: []store.Dataset{{Ref: Spark, Team: "team-elsewhere"}}}
+	recordAll(t, s, []store.Record{twin})
+	same("a small history", 7)
+	if _, err := s.Prune(ctx, At(3, 12, 0, 1).Add(store.RunRetention)); err != nil {
+		t.Fatal(err)
+	}
+	same("the stream job pruned", 5)
+}
+
+// aReadSeesOneMoment records an event between two reads of one Read.
+func aReadSeesOneMoment(t *testing.T, s store.Store) {
+	recordAll(t, s, Sales())
+	late := rec("late", At(9, 1, 0, 0), "team-sales", spark, run(77, lineage.Complete), nil, nil)
+	done := make(chan error, 1)
+	ref := []store.HopRef{jobHop(Spark)}
+	count := func(ctx context.Context, r store.Reader) (hops, runs int) {
+		h, err := r.Hops(ctx, ref, 100)
+		if err != nil {
+			t.Error(err)
+		}
+		rs, err := r.JobRuns(ctx, Spark, 100)
+		if err != nil {
+			t.Error(err)
+		}
+		teams, err := r.Teams(ctx, ref)
+		if err != nil || teams[ref[0]] != "team-sales" {
+			t.Errorf("teams %v, %v", teams, err)
+		}
+		return len(h.Runs[Spark]), len(rs)
+	}
+	var before, after [2]int
+	if err := s.Read(ctx, func(ctx context.Context, r store.Reader) error {
+		before[0], before[1] = count(ctx, r)
+		go func() { _, err := s.Record(context.WithoutCancel(ctx), late); done <- err }()
+		select {
+		case err := <-done:
+			done <- err
+		case <-time.After(200 * time.Millisecond): // the store may hold it back
+		}
+		after[0], after[1] = count(ctx, r)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if before != after {
+		t.Errorf("one Read saw %v runs, then %v", before, after)
+	}
+	if _, runs := count(ctx, s); runs != before[1]+1 {
+		t.Errorf("%d runs afterwards, want one more than %d", runs, before[1])
+	}
+	stop := errors.New("stop")
+	if err := s.Read(ctx, func(context.Context, store.Reader) error { return stop }); !errors.Is(err, stop) {
+		t.Errorf("the error of f: %v", err)
 	}
 }

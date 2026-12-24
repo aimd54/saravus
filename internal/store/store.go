@@ -268,8 +268,10 @@ type JobRun struct {
 	// above it that has one. It is empty for a run that did not fail.
 	Reason string
 	// ReasonJob is the job whose run gave Reason, which another team may
-	// own; zero without a reason.
-	ReasonJob lineage.Ref
+	// own; zero without a reason. ReasonTeam is the team that owned it when
+	// the reason was read.
+	ReasonJob  lineage.Ref
+	ReasonTeam string
 }
 
 // Graph is every recorded dataset, job and edge.
@@ -303,6 +305,33 @@ func CompareHops(a, b HopRef) int {
 type Hops struct {
 	Graph
 	Runs map[lineage.Ref][]JobRun
+	// Teams are the owners of the hops at both ends of Edges, and of the jobs
+	// that gave Runs a schedule.
+	Teams map[HopRef]string
+}
+
+// Others are the hops that h.Teams gives the owners of, each once.
+func (h Hops) Others() []HopRef {
+	var refs []HopRef
+	seen := make(map[HopRef]bool, len(h.Edges))
+	add := func(r HopRef) {
+		if !seen[r] {
+			seen[r] = true
+			refs = append(refs, r)
+		}
+	}
+	for _, e := range h.Edges {
+		add(HopRef{JobHop, e.Job})
+		add(HopRef{DatasetHop, e.Dataset})
+	}
+	for _, runs := range h.Runs {
+		for _, r := range runs {
+			if r.Scheduled != nil {
+				add(HopRef{JobHop, r.ScheduledJob})
+			}
+		}
+	}
+	return refs
 }
 
 // Cursor is a place in a store's list of changes. Only the store that gave
@@ -324,8 +353,28 @@ type Pruned struct {
 	Events, Runs, Edges, Jobs, Datasets int64
 }
 
+// Reader reads parts of what is recorded.
+type Reader interface {
+	// JobRuns returns a job's outermost runs, newest first, at most limit:
+	// a run below another run of the same job is a part of that run, and
+	// is left out.
+	JobRuns(ctx context.Context, job lineage.Ref, limit int) ([]JobRun, error)
+	// Hops returns the named hops, the edges at either end of them, and
+	// what AllJobRuns returns for the named jobs, in one read. A hop that
+	// is not recorded is absent.
+	Hops(ctx context.Context, refs []HopRef, limit int) (Hops, error)
+	// Teams returns the owners of the named hops. A hop that is not
+	// recorded is absent.
+	Teams(ctx context.Context, refs []HopRef) (map[HopRef]string, error)
+}
+
 // Store is where lineage is recorded.
 type Store interface {
+	Reader
+	// Read calls f with a Reader whose reads all see the store at one
+	// moment. The Reader is not used after f returns, and f does not use the
+	// Store.
+	Read(ctx context.Context, f func(ctx context.Context, r Reader) error) error
 	// Record applies one accepted event. It reports false, changing
 	// nothing, for an event whose Key is already recorded, ErrInvalid
 	// for one Record.Check refuses, and ErrClaimed before anything else
@@ -336,10 +385,6 @@ type Store interface {
 	Graph(ctx context.Context) (Graph, error)
 	// Runs returns a job's runs, newest first, at most limit.
 	Runs(ctx context.Context, job lineage.Ref, limit int) ([]Run, error)
-	// JobRuns returns a job's outermost runs, newest first, at most limit:
-	// a run below another run of the same job is a part of that run, and
-	// is left out.
-	JobRuns(ctx context.Context, job lineage.Ref, limit int) ([]JobRun, error)
 	// AllJobRuns returns what JobRuns returns for every job that has a
 	// run, in one read. A job without runs is absent.
 	AllJobRuns(ctx context.Context, limit int) (map[lineage.Ref][]JobRun, error)
@@ -354,10 +399,8 @@ type Store interface {
 	// another store, or too much happened after it. The caller then loads
 	// everything, after this call, and goes on from next.
 	Changed(ctx context.Context, since Cursor) (hops []HopRef, next Cursor, whole bool, err error)
-	// Hops returns the named hops, the edges at either end of them, and
-	// what AllJobRuns returns for the named jobs, in one read. A hop that
-	// is not recorded is absent.
-	Hops(ctx context.Context, refs []HopRef, limit int) (Hops, error)
+	// Owners returns every recorded hop with the team that owns it.
+	Owners(ctx context.Context) (map[HopRef]string, error)
 	// Prune removes what is past retention at now.
 	Prune(ctx context.Context, now time.Time) (Pruned, error)
 	Ping(ctx context.Context) error

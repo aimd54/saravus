@@ -295,10 +295,67 @@ type source struct {
 	args []any
 }
 
-func (s *Store) Hops(ctx context.Context, refs []store.HopRef, limit int) (store.Hops, error) {
+func (s *Store) Owners(ctx context.Context) (map[store.HopRef]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	jobs, datasets := []any{[]string{}, []string{}}, []any{[]string{}, []string{}}
+	rows, err := s.pool.Query(ctx, "SELECT 'dataset', namespace, name, team FROM datasets UNION ALL SELECT 'job', namespace, name, team FROM jobs")
+	if err != nil {
+		return nil, classify(err)
+	}
+	owners, err := teamsOf(rows)
+	return owners, classify(err)
+}
+
+// teamsOf reads rows of a hop's kind, namespace, name and team.
+func teamsOf(rows pgx.Rows) (map[store.HopRef]string, error) {
+	out := map[store.HopRef]string{}
+	var kind, team string
+	var ref lineage.Ref
+	_, err := pgx.ForEachRow(rows, []any{&kind, &ref.Namespace, &ref.Name, &team}, func() error {
+		out[store.HopRef{Kind: store.HopKind(kind), Ref: ref}] = team
+		return nil
+	})
+	return out, err
+}
+
+func (s *Store) Hops(ctx context.Context, refs []store.HopRef, limit int) (h store.Hops, err error) {
+	err = s.Read(ctx, func(ctx context.Context, r store.Reader) (err error) {
+		h, err = r.Hops(ctx, refs, limit)
+		return err
+	})
+	return h, err
+}
+
+func (s *Store) Teams(ctx context.Context, refs []store.HopRef) (map[store.HopRef]string, error) {
+	var out map[store.HopRef]string
+	err := s.Read(ctx, func(ctx context.Context, r store.Reader) (err error) {
+		out, err = r.Teams(ctx, refs)
+		return err
+	})
+	return out, err
+}
+
+func (s *Store) Read(ctx context.Context, f func(context.Context, store.Reader) error) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return classify(pgx.BeginTxFunc(ctx, s.pool, oneRead, func(tx pgx.Tx) error {
+		if err := byIndex(ctx, tx); err != nil {
+			return err
+		}
+		return f(ctx, reader{tx})
+	}))
+}
+
+// reader reads within one transaction, which byIndex was called for.
+type reader struct{ tx pgx.Tx }
+
+func (r reader) JobRuns(ctx context.Context, job lineage.Ref, limit int) ([]store.JobRun, error) {
+	return jobRuns(ctx, r.tx, job, limit)
+}
+
+// lists are the namespaces and the names of refs, the jobs apart.
+func lists(refs []store.HopRef) (jobs, datasets []any) {
+	jobs, datasets = []any{[]string{}, []string{}}, []any{[]string{}, []string{}}
 	for _, r := range refs {
 		of := datasets
 		if r.Kind == store.JobHop {
@@ -306,19 +363,37 @@ func (s *Store) Hops(ctx context.Context, refs []store.HopRef, limit int) (store
 		}
 		of[0], of[1] = append(of[0].([]string), r.Namespace), append(of[1].([]string), r.Name)
 	}
+	return jobs, datasets
+}
+
+func (r reader) Teams(ctx context.Context, refs []store.HopRef) (map[store.HopRef]string, error) {
+	jobs, datasets := lists(refs)
+	rows, err := r.tx.Query(ctx, `SELECT 'job', namespace, name, team FROM jobs WHERE (namespace, name) IN (SELECT * FROM unnest($1::text[], $2::text[]))
+UNION ALL SELECT 'dataset', namespace, name, team FROM datasets WHERE (namespace, name) IN (SELECT * FROM unnest($3::text[], $4::text[]))`,
+		slices.Concat(jobs, datasets)...)
+	if err != nil {
+		return nil, err
+	}
+	return teamsOf(rows)
+}
+
+func (r reader) Hops(ctx context.Context, refs []store.HopRef, limit int) (store.Hops, error) {
+	jobs, datasets := lists(refs)
 	const named = "(namespace, name) IN (SELECT * FROM unnest($1::text[], $2::text[]))"
 	someJobs := source{"(SELECT * FROM jobs WHERE " + named + ") j", jobs}
 	var h store.Hops
-	err := pgx.BeginTxFunc(ctx, s.pool, oneRead, func(tx pgx.Tx) (err error) {
-		h.Graph, err = readGraph(ctx, tx, source{"(SELECT * FROM datasets WHERE " + named + ") d", datasets}, someJobs,
-			source{`(SELECT * FROM edges WHERE (job_namespace, job_name) IN (SELECT * FROM unnest($1::text[], $2::text[]))
+	var err error
+	h.Graph, err = readGraph(ctx, r.tx, source{"(SELECT * FROM datasets WHERE " + named + ") d", datasets}, someJobs,
+		source{`(SELECT * FROM edges WHERE (job_namespace, job_name) IN (SELECT * FROM unnest($1::text[], $2::text[]))
 UNION SELECT * FROM edges WHERE (dataset_namespace, dataset_name) IN (SELECT * FROM unnest($3::text[], $4::text[]))) e`, slices.Concat(jobs, datasets)})
-		if err == nil {
-			h.Runs, err = allJobRuns(ctx, tx, someJobs, limit)
-		}
-		return err
-	})
-	return h, classify(err)
+	if err != nil {
+		return h, err
+	}
+	if h.Runs, err = allJobRuns(ctx, r.tx, someJobs, limit); err != nil {
+		return h, err
+	}
+	h.Teams, err = r.Teams(ctx, h.Others())
+	return h, err
 }
 
 func readGraph(ctx context.Context, tx pgx.Tx, datasets, jobs, edges source) (store.Graph, error) {
@@ -408,7 +483,10 @@ var jobRunsSQL = `SELECT r.id::text, r.parent, r.parent_namespace, r.parent_name
   CASE WHEN r.nominal_start IS NOT NULL THEN r.job_name ELSE coalesce(above.scheduled_name, '') END,
   CASE WHEN r.error = '' AND r.outcome = 'fail' THEN coalesce(above.reason, '') ELSE r.error END,
   CASE WHEN r.error <> '' THEN r.job_namespace WHEN r.outcome = 'fail' THEN coalesce(above.reason_namespace, '') ELSE '' END,
-  CASE WHEN r.error <> '' THEN r.job_name WHEN r.outcome = 'fail' THEN coalesce(above.reason_name, '') ELSE '' END
+  CASE WHEN r.error <> '' THEN r.job_name WHEN r.outcome = 'fail' THEN coalesce(above.reason_name, '') ELSE '' END,
+  CASE WHEN r.error <> '' OR r.outcome = 'fail' AND above.reason IS NOT NULL THEN coalesce((SELECT team FROM jobs WHERE
+    namespace = CASE WHEN r.error <> '' THEN r.job_namespace ELSE above.reason_namespace END AND
+    name = CASE WHEN r.error <> '' THEN r.job_name ELSE above.reason_name END), '') ELSE '' END
 FROM runs r CROSS JOIN LATERAL (
   WITH RECURSIVE up AS (
     SELECT 0 AS depth, r.parent, r.parent_namespace, r.parent_name, NULL::timestamptz AS nominal_start, '' AS error,
@@ -434,10 +512,12 @@ WHERE r.job_namespace = $1 AND r.job_name = $2 AND NOT above.inner_run
 ORDER BY coalesce(r.started_at, r.ended_at) DESC NULLS LAST, r.id DESC LIMIT $3`
 
 func (s *Store) JobRuns(ctx context.Context, job lineage.Ref, limit int) ([]store.JobRun, error) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	out, err := jobRuns(ctx, s.pool, job, limit)
-	return out, classify(err)
+	var out []store.JobRun
+	err := s.Read(ctx, func(ctx context.Context, r store.Reader) (err error) {
+		out, err = r.JobRuns(ctx, job, limit)
+		return err
+	})
+	return out, err
 }
 
 func jobRuns(ctx context.Context, q querier, job lineage.Ref, limit int) ([]store.JobRun, error) {
@@ -449,7 +529,7 @@ func jobRuns(ctx context.Context, q querier, job lineage.Ref, limit int) ([]stor
 		run := store.JobRun{Run: store.Run{Job: job}}
 		var outcome string
 		err := r.Scan(&run.ID, &run.Parent, &run.ParentJob.Namespace, &run.ParentJob.Name, &run.Start, &run.End, &outcome, &run.Error, &run.NominalStart, &run.Rows,
-			&run.EngineID, &run.Scheduled, &run.ScheduledJob.Namespace, &run.ScheduledJob.Name, &run.Reason, &run.ReasonJob.Namespace, &run.ReasonJob.Name)
+			&run.EngineID, &run.Scheduled, &run.ScheduledJob.Namespace, &run.ScheduledJob.Name, &run.Reason, &run.ReasonJob.Namespace, &run.ReasonJob.Name, &run.ReasonTeam)
 		run.Outcome, run.Start, run.End = store.Outcome(outcome), utcp(run.Start), utcp(run.End)
 		run.NominalStart, run.Scheduled = utcp(run.NominalStart), utcp(run.Scheduled)
 		return run, err
@@ -500,7 +580,10 @@ SELECT c.namespace, c.name, c.id::text, c.parent, c.parent_namespace, c.parent_n
   CASE WHEN c.nominal_start IS NOT NULL THEN c.name ELSE coalesce(a.scheduled_name, '') END,
   CASE WHEN c.error = '' AND c.outcome = 'fail' THEN coalesce(a.reason, '') ELSE c.error END,
   CASE WHEN c.error <> '' THEN c.namespace WHEN c.outcome = 'fail' THEN coalesce(a.reason_namespace, '') ELSE '' END,
-  CASE WHEN c.error <> '' THEN c.name WHEN c.outcome = 'fail' THEN coalesce(a.reason_name, '') ELSE '' END
+  CASE WHEN c.error <> '' THEN c.name WHEN c.outcome = 'fail' THEN coalesce(a.reason_name, '') ELSE '' END,
+  CASE WHEN c.error <> '' OR c.outcome = 'fail' AND a.reason IS NOT NULL THEN coalesce((SELECT team FROM jobs WHERE
+    namespace = CASE WHEN c.error <> '' THEN c.namespace ELSE a.reason_namespace END AND
+    name = CASE WHEN c.error <> '' THEN c.name ELSE a.reason_name END), '') ELSE '' END
 FROM cand c LEFT JOIN above a ON a.n = c.n`, jobs, read, parentSQL, climb)
 }
 
@@ -530,6 +613,9 @@ func (s *Store) AllJobRuns(ctx context.Context, limit int) (map[lineage.Ref][]st
 	defer cancel()
 	var out map[lineage.Ref][]store.JobRun
 	err := pgx.BeginTxFunc(ctx, s.pool, oneRead, func(tx pgx.Tx) (err error) {
+		if err = byIndex(ctx, tx); err != nil {
+			return err
+		}
 		out, err = allJobRuns(ctx, tx, source{sql: "jobs j"}, limit)
 		return err
 	})
@@ -551,9 +637,6 @@ func byIndex(ctx context.Context, tx pgx.Tx) error {
 }
 
 func allJobRuns(ctx context.Context, tx pgx.Tx, jobs source, limit int) (map[lineage.Ref][]store.JobRun, error) {
-	if err := byIndex(ctx, tx); err != nil {
-		return nil, err
-	}
 	read, n := candidates*limit, len(jobs.args)
 	rows, err := tx.Query(ctx, allJobRunsSQL(jobs.sql, n+1, n+2), slices.Concat(jobs.args, []any{read, store.MaxParents})...)
 	if err != nil {
@@ -566,7 +649,7 @@ func allJobRuns(ctx context.Context, tx pgx.Tx, jobs source, limit int) (map[lin
 	var inner bool
 	_, err = pgx.ForEachRow(rows, []any{&run.Job.Namespace, &run.Job.Name, &run.ID, &run.Parent, &run.ParentJob.Namespace, &run.ParentJob.Name,
 		&run.Start, &run.End, &outcome, &run.Error, &run.NominalStart, &run.Rows, &run.EngineID, &inner, &run.Scheduled,
-		&run.ScheduledJob.Namespace, &run.ScheduledJob.Name, &run.Reason, &run.ReasonJob.Namespace, &run.ReasonJob.Name}, func() error {
+		&run.ScheduledJob.Namespace, &run.ScheduledJob.Name, &run.Reason, &run.ReasonJob.Namespace, &run.ReasonJob.Name, &run.ReasonTeam}, func() error {
 		seen[run.Job]++
 		if inner {
 			return nil

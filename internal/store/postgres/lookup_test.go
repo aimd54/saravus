@@ -14,15 +14,21 @@ import (
 	"github.com/aimd54/saravus/internal/store"
 )
 
-// runsRead is how many rows of runs f reads, whatever plan it reads them by.
-// s has one connection, which writes its counts out after each statement.
+// runsRead is how many rows of runs f reads.
 func runsRead(t *testing.T, s *Store, f func() error) int {
+	t.Helper()
+	return rowsRead(t, s, "runs", f)
+}
+
+// rowsRead is how many rows of a table f reads, whatever plan it reads them by.
+// s has one connection, which writes its counts out after each statement.
+func rowsRead(t *testing.T, s *Store, table string, f func() error) int {
 	t.Helper()
 	ctx := context.Background()
 	count := func() (n int) {
 		t.Helper()
 		exec(t, s.pool, "SELECT pg_stat_force_next_flush()")
-		if err := s.pool.QueryRow(ctx, "SELECT seq_tup_read + idx_tup_fetch FROM pg_stat_user_tables WHERE relname = 'runs'").Scan(&n); err != nil {
+		if err := s.pool.QueryRow(ctx, "SELECT seq_tup_read + idx_tup_fetch FROM pg_stat_user_tables WHERE relname = $1", table).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n
@@ -116,6 +122,17 @@ func TestALookupReadsOneRun(t *testing.T) {
 						}
 						return err
 					}},
+					{"Hops of nine jobs", (store.MaxParents + 1) * (8 + ofOne), func() error {
+						refs := make([]store.HopRef, 0, 9)
+						for i := range 9 {
+							refs = append(refs, store.HopRef{Kind: store.JobHop, Ref: hop(fmt.Sprintf("j%d", i+1))})
+						}
+						h, err := s.Hops(ctx, refs, 42)
+						if err == nil && len(h.Runs[hop("j1")]) == 0 {
+							err = fmt.Errorf("no run of j1")
+						}
+						return err
+					}},
 					{"JobRuns", (store.MaxParents + 1) * ofOne, func() error { _, err := s.JobRuns(ctx, hop("j1"), many); return err }},
 					{"Changed", most, func() (err error) {
 						read, _, whole, err := s.Changed(ctx, before)
@@ -138,6 +155,53 @@ func TestALookupReadsOneRun(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The team that owns a reason's job is looked up by the job's key, for each
+// run that has a reason.
+func TestAReasonsTeamIsLookedUpByKey(t *testing.T) {
+	const many = 600
+	for _, statistics := range []string{"of these", "of others", "never taken"} {
+		t.Run(statistics, func(t *testing.T) {
+			s := open(t, newDB(t)+"&pool_max_conns=1")
+			defer s.Close()
+			recordMany(t, s, "all below one run", statistics, many)
+			exec(t, s.pool, "UPDATE runs SET error = 'disk full' WHERE job_name = 'j0'")
+			refs := make([]store.HopRef, 0, many+1)
+			for i := range many + 1 {
+				refs = append(refs, store.HopRef{Kind: store.JobHop, Ref: hop(fmt.Sprintf("j%d", i))})
+			}
+			teams := func(rs []store.JobRun) error {
+				if len(rs) != 1 || rs[0].Reason != "disk full" || rs[0].ReasonTeam != "team-sales" {
+					return fmt.Errorf("runs of j9: %+v", rs)
+				}
+				return nil
+			}
+			// All jobs may be read for each statement, and not for each run.
+			var held int
+			if err := s.pool.QueryRow(context.Background(), "SELECT count(*) FROM jobs").Scan(&held); err != nil || held <= many {
+				t.Fatal(held, err)
+			}
+			if got := rowsRead(t, s, "jobs", func() error {
+				h, err := s.Hops(context.Background(), refs, 42)
+				if err != nil {
+					return err
+				}
+				return teams(h.Runs[hop("j9")])
+			}); got > 5*held {
+				t.Errorf("Hops read %d jobs of %d", got, held)
+			}
+			if got := rowsRead(t, s, "jobs", func() error {
+				rs, err := s.JobRuns(context.Background(), hop("j9"), 42)
+				if err != nil {
+					return err
+				}
+				return teams(rs)
+			}); got > 1 {
+				t.Errorf("JobRuns read %d jobs for one run", got)
+			}
+		})
 	}
 }
 

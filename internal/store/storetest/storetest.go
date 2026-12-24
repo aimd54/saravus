@@ -54,6 +54,8 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"PruneNotesTheJobsBelowADeletedRun", pruneNotesTheJobsBelowADeletedRun},
 		{"ACursorIsReadAgain", aCursorIsReadAgain},
 		{"HopsReadsTheSameAsEverything", hopsReadsTheSameAsEverything},
+		{"OwnersNameEveryHop", ownersNameEveryHop},
+		{"AReadSeesOneMoment", aReadSeesOneMoment},
 		{"PruneRemovesWhatIsPastRetention", pruneRemovesWhatIsPastRetention},
 		{"RunsAreNewestFirstAndLimited", runsAreNewestFirstAndLimited},
 		{"APartOfARunOfTheSameJobIsLeftOut", aPartOfARunOfTheSameJobIsLeftOut},
@@ -532,6 +534,9 @@ func twoJobsEachRecordARunUnderOneID(t *testing.T, s store.Store) {
 					t.Errorf("%s: %s of %s: %+v", what, from, ref, rs)
 					continue
 				}
+				if want := map[bool]string{true: "team-sales"}[w.Reason != ""]; rs[0].ReasonTeam != want {
+					t.Errorf("%s: %s of %s: a reason of team %q, want %q", what, from, ref, rs[0].ReasonTeam, want)
+				}
 				equal(t, what+": "+from+" of "+ref.String(), said{rs[0].ID, rs[0].Error, rs[0].Reason, rs[0].ReasonJob, rs[0].Scheduled, rs[0].ScheduledJob}, w)
 			}
 		}
@@ -816,6 +821,19 @@ func aRunTakesItsScheduleAndReasonFromAbove(t *testing.T, s store.Store) {
 	equal(t, "the job of the DAG's own schedule", dag.ScheduledJob, dagJob.Ref)
 	equal(t, "the DAG's own reason", dag.Reason, "task_failure")
 	equal(t, "the job of the DAG's own reason", dag.ReasonJob, dagJob.Ref)
+	// The reason's team is that of the job it comes from.
+	theirs := store.JobClaim{Ref: lineage.Ref{Namespace: "team-other", Name: "below"}, Kind: store.Batch}
+	recordAll(t, s, []store.Record{rec("theirs", At(3, 2, 0, 50), "team-other", theirs, under(25, lineage.Fail, 22, dagJob.Ref), nil, nil)})
+	h, err := s.Hops(ctx, []store.HopRef{jobHop(theirs.Ref)}, 1)
+	if err != nil || len(h.Runs[theirs.Ref]) != 1 {
+		t.Fatalf("their runs: %+v, %v", h.Runs, err)
+	}
+	for _, r := range []store.JobRun{jobRuns(t, s, theirs.Ref, 1)[0], h.Runs[theirs.Ref][0]} {
+		if r.Reason == "" || r.ReasonTeam != "team-sales" {
+			t.Errorf("a reason %q of %q, want one of team-sales", r.Reason, r.ReasonTeam)
+		}
+	}
+	equal(t, "the teams of the reasons", []string{got[0].ReasonTeam, got[1].ReasonTeam, dag.ReasonTeam}, []string{"team-sales", "", "team-sales"})
 }
 
 func aParentThatNamesNoRunEndsTheClimb(t *testing.T, s store.Store) {
