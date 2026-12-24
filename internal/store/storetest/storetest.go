@@ -617,8 +617,9 @@ func aParentThatNamesNoRunEndsTheClimb(t *testing.T, s store.Store) {
 }
 
 // AllJobRuns answers what JobRuns answers for each job, including a job
-// whose newest runs are all parts of an older run, and parents that name
-// no run or name one in another spelling.
+// whose newest runs are all parts of an older run, parents that name no run
+// or name one in another spelling, and runs that share a start, have only
+// an end, or have neither.
 func everyJobsRunsAreReadAtOnce(t *testing.T, s store.Store) {
 	night(t, s, 1, 2, lineage.Complete)
 	night(t, s, 2, 3, lineage.Fail)
@@ -639,6 +640,15 @@ func everyJobsRunsAreReadAtOnce(t *testing.T, s store.Store) {
 		u := run(50+i, lineage.Start)
 		u.Parent = parent
 		recordAll(t, s, []store.Record{rec(RunID(50+i), At(6, 2, i, 0), "team-sales", odd, u, nil, nil)})
+	}
+	tied := spark
+	tied.Name = "daily_revenue.tied"
+	for i, typ := range []lineage.Type{lineage.Running, lineage.Start, lineage.Complete, lineage.Start, lineage.Running, lineage.Start} {
+		at := At(7, 2, 0, 0)
+		if i == 5 {
+			at = At(7, 1, 0, 0)
+		}
+		recordAll(t, s, []store.Record{rec(RunID(60+i), at, "team-sales", tied, run(60+i, typ), nil, nil)})
 	}
 	g, err := s.Graph(ctx)
 	if err != nil {
@@ -662,6 +672,11 @@ func everyJobsRunsAreReadAtOnce(t *testing.T, s store.Store) {
 			t.Fatalf("limit %d: no runs read", limit)
 		}
 	}
+	var order []string
+	for _, r := range jobRuns(t, s, tied.Ref, 10) {
+		order = append(order, r.ID)
+	}
+	equal(t, "tied runs", order, []string{RunID(63), RunID(62), RunID(61), RunID(65), RunID(64), RunID(60)})
 	// The newest five runs of parts are parts of the first.
 	if got := jobRuns(t, s, parts.Ref, 1); len(got) != 1 || got[0].ID != RunID(40) {
 		t.Fatalf("parts: %+v", got)

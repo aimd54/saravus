@@ -455,7 +455,8 @@ func (s *Store) JobRuns(ctx context.Context, job lineage.Ref, limit int) ([]stor
 
 // allJobRunsSQL reads each job's newest runs, $1 a job, and climbs from
 // all of them at once. Each row says whether its run is a part of a run of
-// the same job; that run is left out by the caller.
+// the same job; that run is left out by the caller, which orders each job's
+// runs, since Go does so in less time than Postgres orders all the rows.
 const allJobRunsSQL = `WITH RECURSIVE cand AS (
   SELECT j.namespace, j.name, c.* FROM jobs j CROSS JOIN LATERAL (
     SELECT r.id, r.parent, r.started_at, r.ended_at, r.outcome, r.error, r.nominal_start, r.output_rows, r.engine_id
@@ -487,8 +488,24 @@ SELECT c.namespace, c.name, c.id::text, c.parent, c.started_at, c.ended_at, c.ou
   CASE WHEN c.error = '' AND c.outcome = 'fail' THEN coalesce(a.reason, '') ELSE c.error END,
   CASE WHEN c.error <> '' THEN c.namespace WHEN c.outcome = 'fail' THEN coalesce(a.reason_namespace, '') ELSE '' END,
   CASE WHEN c.error <> '' THEN c.name WHEN c.outcome = 'fail' THEN coalesce(a.reason_name, '') ELSE '' END
-FROM cand c LEFT JOIN above a ON a.start = c.id
-ORDER BY c.namespace COLLATE "C", c.name COLLATE "C", coalesce(c.started_at, c.ended_at) DESC NULLS LAST, c.id DESC`
+FROM cand c LEFT JOIN above a ON a.start = c.id`
+
+// newestFirst orders runs as the statements above do: by start, or by end
+// without one, the runs with neither last, then by ID.
+func newestFirst(a, b store.JobRun) int {
+	at, bt := cmp.Or(a.Start, a.End), cmp.Or(b.Start, b.End)
+	switch {
+	case at == nil && bt != nil:
+		return 1
+	case at != nil && bt == nil:
+		return -1
+	case at != nil:
+		if c := bt.Compare(*at); c != 0 {
+			return c
+		}
+	}
+	return cmp.Compare(b.ID, a.ID)
+}
 
 // candidates is how many of a job's newest runs AllJobRuns reads for each
 // run it returns. A job with more parts than that is read by JobRuns.
@@ -511,7 +528,7 @@ func (s *Store) AllJobRuns(ctx context.Context, limit int) (map[lineage.Ref][]st
 		&outcome, &run.Error, &run.NominalStart, &run.Rows, &run.EngineID, &inner, &run.Scheduled, &run.Reason,
 		&run.ReasonJob.Namespace, &run.ReasonJob.Name}, func() error {
 		seen[run.Job]++
-		if inner || len(out[run.Job]) == limit {
+		if inner {
 			return nil
 		}
 		r := run
@@ -522,6 +539,10 @@ func (s *Store) AllJobRuns(ctx context.Context, limit int) (map[lineage.Ref][]st
 	})
 	if err != nil {
 		return nil, classify(err)
+	}
+	for job, rs := range out {
+		slices.SortFunc(rs, newestFirst)
+		out[job] = slices.Clip(rs[:min(len(rs), limit)])
 	}
 	for job, n := range seen {
 		if n < read || len(out[job]) == limit {

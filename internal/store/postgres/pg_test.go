@@ -8,6 +8,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -156,5 +157,33 @@ func TestJobsKeepListedSendersOnly(t *testing.T) {
 		if err := s.pool.QueryRow(context.Background(), "SELECT sender FROM jobs WHERE name = $1", name).Scan(&got); err != nil || got != want {
 			t.Errorf("%s: sender %q, %v; want %q", name, got, err, want)
 		}
+	}
+}
+
+// A plan that joins each run to what lies above it in the order of their
+// IDs still leaves each job's runs newest first.
+func TestJobRunsAreNewestFirstUnderAnyPlan(t *testing.T) {
+	s := open(t, newDB(t)+"&enable_hashjoin=off&enable_nestloop=off")
+	job := lineage.Ref{Namespace: "team-sales", Name: "daily"}
+	var want []string
+	for i := range 5 {
+		id := storetest.RunID(i)
+		r := store.Record{Key: id, Time: storetest.At(1, 2, i, 0), ReceivedAt: storetest.At(1, 2, i, 0), Sender: "s", Team: "team-sales",
+			Raw: []byte("{}"), Job: &store.JobClaim{Ref: job, Kind: store.Batch}, Run: &store.RunUpdate{ID: id, Type: lineage.Start, Parent: storetest.RunID(99)}}
+		if ok, err := s.Record(context.Background(), r); err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		want = append([]string{id}, want...)
+	}
+	all, err := s.AllJobRuns(context.Background(), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range all[job] {
+		got = append(got, r.ID)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("runs %v, want %v", got, want)
 	}
 }

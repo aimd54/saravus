@@ -1101,4 +1101,13 @@ hops upstream from a table, 21 hops in all:
 | 100 | a year | 54.2, 53.5, 53.3 |
 | 400 | a year | 227.8, 226.0, 226.0 |
 
+Nearly all of it is that one query. With 100 jobs and a year of runs, on
+2026-12-24, a journey took 65 ms: 60 in reading the runs, of which about
+7 were Go receiving 8400 rows, 2 in reading the graph and 3 in judging
+and walking it. Postgres spent about 16 ms on ordering the rows by job and
+time. Go orders each job's own runs instead, and the benchmark takes
+14 to 20% less than it did with the rows ordered by Postgres, over three
+alternating rounds on a machine doing other work. The table above predates
+that.
+
 A year is the most a store keeps.
