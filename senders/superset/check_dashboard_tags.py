@@ -41,6 +41,12 @@ with app.test_request_context(json=chart(12)):
         assert tags() is None
 with app.test_request_context(method="POST", data={"form_data": '{"form_data": {"dashboardId": "12"}}'}):
     assert tags() == ["superset.dashboard=12"]
+# The log says that a tag is missing, and nothing of what was sent.
+with app.test_request_context(json=chart("hunter2")), mock.patch.object(logging.Logger, "handle") as handle:
+    assert tags() is None
+    (record,) = handle.call_args.args
+    logged = logging.Formatter().format(record)
+    assert "without its dashboard's tag: ValueError" in logged and "hunter2" not in logged, logged
 for body in (chart(None), chart(0), chart(-1), chart(True), chart("12,other"), chart([12]), chart({}), {}, [], None, "x", {"form_data": []}):
     with app.test_request_context(json=body):
         assert tags() is None, body

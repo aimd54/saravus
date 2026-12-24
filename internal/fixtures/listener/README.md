@@ -74,10 +74,10 @@ carry a client info whose values are all empty strings.
 
 ## Superset's tags
 
-`hack/characterize/listener/superset/dashboard_tags.py` is the
-`DB_CONNECTION_MUTATOR` used, and `check_dashboard_tags.py` its checks.
-The pages were opened in a browser, so the requests are the interface's
-own; SQL Lab's query was sent from its page by a script.
+`senders/superset/dashboard_tags.py` is the `DB_CONNECTION_MUTATOR` used,
+and `check_dashboard_tags.py` its checks. The pages were opened in a
+browser, so the requests are the interface's own; SQL Lab's query was sent
+from its page by a script.
 
 - The dashboard's ID is `form_data.dashboardId` in the body of the
   chart's request. The browser sends it, so it can be forged.

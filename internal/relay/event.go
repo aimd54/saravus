@@ -86,8 +86,10 @@ type query struct {
 	inputs []table
 	// leftOut is how many more were read, whose names cannot be recorded.
 	leftOut int
-	output  *table
-	failed  bool
+	// metadataOnly is set when every table read was Trino's own.
+	metadataOnly bool
+	output       *table
+	failed       bool
 	// code and codeType name the error of a failed query. Its message can
 	// quote the query's literals and is not read.
 	code, codeType string
@@ -146,6 +148,7 @@ func read(r io.Reader) (q query, ok bool, err error) {
 		seen[t] = true
 		q.inputs = append(q.inputs, t)
 	}
+	q.metadataOnly = len(e.IO.Inputs) > 0 && len(q.inputs) == 0
 	return q, true, nil
 }
 

@@ -41,6 +41,8 @@ func TestTheExampleLoads(t *testing.T) {
 	}
 	if r := c.Relay; r == nil || r.JobNamespace != "trino" || r.DatasetNamespace != "trino://trino.internal:8080" || r.Users["etl"] != "team-ingest" {
 		t.Fatalf("relay %+v", r)
+	} else if d := r.Dashboards; d == nil || d.JobNamespace != "dashboards" || !slices.Equal(d.Principals, []string{"superset"}) || len(d.List) != 1 || d.MaxOthers != 1000 {
+		t.Fatalf("dashboards %+v", d)
 	}
 	if m := c.Metrics; m.URL == "" || m.Streams.CheckpointAge == "" || m.Streams.Alerts == "" || len(m.Streams.Numbers) != 2 || m.Topics.Lag == "" {
 		t.Fatalf("metrics %+v", c.Metrics)

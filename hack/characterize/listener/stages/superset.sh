@@ -3,11 +3,11 @@
 # shellcheck shell=bash
 #
 # A dashboard with two charts, a chart outside it and SQL Lab, each opened
-# in a browser. The mutator is superset/dashboard_tags.py, except where a
-# case has it raise.
+# in a browser. The mutator is senders/superset/dashboard_tags.py, except
+# where a case has it raise.
 dc build superset worker browser > "$RUN/build-superset.log" 2>&1 || die "Superset's images (see $RUN/build-superset.log)"
 superset_run() { dc run --rm --no-deps -T superset "$@"; }
-superset_run python /app/pythonpath/check_dashboard_tags.py > "$RUN/check-tags.log" 2>&1 ||
+superset_run python /snippet/check_dashboard_tags.py > "$RUN/check-tags.log" 2>&1 ||
   die "the snippet's own checks (see $RUN/check-tags.log)"
 grep -q 'every check passed' "$RUN/check-tags.log" || die "the snippet's checks did not run"
 

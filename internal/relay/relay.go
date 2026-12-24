@@ -66,8 +66,12 @@ func New(cfg config.Relay, owners owner.Rules, log *slog.Logger) (*Relay, error)
 	r := &Relay{cfg: cfg, class: classer{cfg: cfg, owners: owners}, client: c, queue: newQueue(cfg.Queue), log: log,
 		slots: make(chan struct{}, readers), seen: newRecent(remembered), counts: map[string]int64{}}
 	for _, name := range []string{"created", "repeated", "unreadable", "dropped", "sent", "refused", unstorableInputs,
-		string(record), string(unrecorded), string(unproven), string(cancelled), string(unnamed), string(byAirflow), string(unstorable)} {
+		string(record), string(unrecorded), string(unproven), string(cancelled), string(unnamed), string(byAirflow), string(unstorable),
+		string(throttled), string(mistagged), string(crowded)} {
 		r.counts[name] = 0
+	}
+	if cfg.Dashboards != nil {
+		r.class.dashboards = newDashboards(*cfg.Dashboards)
 	}
 	return r, nil
 }
@@ -196,7 +200,11 @@ func (r *Relay) accept(q query) {
 	case unproven:
 		log.Info("query not recorded: Trino refused it before its user was proven", "error", q.failure())
 	case unstorable:
-		log.Warn("query not recorded: its output or its job has a name intake cannot hold")
+		log.Warn("query not recorded: its output, its job or all it reads has a name intake cannot hold")
+	case crowded:
+		if r.counts[string(crowded)] == 0 {
+			log.Warn("a dashboard is not recorded: relay.dashboards.maxOthers others are already", "limit", r.cfg.Dashboards.MaxOthers)
+		}
 	case unnamed:
 		log.Info("write not recorded: it names neither a task nor a table", "error", q.failure())
 	}

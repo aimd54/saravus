@@ -111,6 +111,22 @@ relay:
   queue: 10000
   # How long to go on sending once asked to stop.
   drain: 20s
+  # Reads tagged superset.dashboard=<id>, recorded as views of that
+  # dashboard. Without this section no read is recorded.
+  dashboards:
+    # Not that of the writes; listed under actsFor too.
+    jobNamespace: dashboards
+    # Who Superset authenticates to Trino as. Anyone else's tag is ignored.
+    principals: [superset]
+    # A dashboard's team and the name to show, by its ID in Superset; the
+    # others are unowned and shown as their ID. A new name is a new job.
+    list:
+      - id: 12
+        team: team-sales
+        name: Revenue
+    # How many dashboards that are not listed may be recorded, from the
+    # relay's start.
+    maxOthers: 1000
 
 intake:
   maxEventBytes: 1048576

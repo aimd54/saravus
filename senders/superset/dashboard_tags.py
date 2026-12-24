@@ -54,7 +54,8 @@ def tag_dashboard(uri, params, username, security_manager, source):
         connect = dict(params.get("connect_args") or {})
         connect["client_tags"] = [*(connect.get("client_tags") or []), f"{PREFIX}{dashboard}"]
         return uri, {**params, "connect_args": connect}
-    except Exception:  # pylint: disable=broad-except
+    except Exception as err:  # pylint: disable=broad-except
+        # The error's message can quote the request, so its type is logged.
         with suppress(Exception):
-            logging.getLogger(__name__).warning("a query goes out without its dashboard's tag", exc_info=True)
+            logging.getLogger(__name__).warning("a query goes out without its dashboard's tag: %s", type(err).__name__)
         return uri, params

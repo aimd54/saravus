@@ -30,3 +30,5 @@ func openPostgres(t *testing.T) store.Store {
 func TestATableIsNoLongerAtRiskOnceAFailedInsertSucceedsInPostgres(t *testing.T) {
 	failedThenSucceeded(t, openPostgres(t))
 }
+
+func TestADashboardEndsAJourneyInPostgres(t *testing.T) { dashboardEndsAJourney(t, openPostgres(t)) }

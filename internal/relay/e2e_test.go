@@ -30,7 +30,7 @@ type whole struct {
 	store store.Store
 }
 
-func newWhole(t *testing.T, st store.Store) whole {
+func newWhole(t *testing.T, st store.Store, change func(*config.Relay)) whole {
 	t.Helper()
 	iss := sendertest.NewIssuer(t)
 	senders := []config.Sender{{Issuer: iss.URL, Audience: "saravus", Kind: "workload", ActsFor: []config.ActsFor{
@@ -43,7 +43,7 @@ func newWhole(t *testing.T, st store.Store) whole {
 	srv := httptest.NewServer(intake.New(intake.Options{Verifier: v, Listed: owner.List(senders), Store: st,
 		Log: slog.New(slog.NewJSONHandler(log, nil)), MaxBytes: 1 << 20, Rate: 1, Burst: 1}))
 	t.Cleanup(srv.Close)
-	r := newRigTo(t, srv.URL, nil)
+	r := newRigTo(t, srv.URL, change)
 	writeToken(t, r.tokenFile, iss.Workload(t, "trino", "saravus"))
 	t.Cleanup(func() {
 		if t.Failed() {
@@ -62,10 +62,20 @@ func (w whole) settled(t *testing.T, n int) {
 // hop is a hop of the table's upstream journey, as the interface gets it.
 func (w whole) hop(t *testing.T, name string) journey.Hop {
 	t.Helper()
+	return w.upstream(t, storesrc.DatasetID(lineage.Ref{Namespace: "trino://trino.internal:8080", Name: "lake.sales.daily"}), name)
+}
+
+// hopFrom is a hop of a job's upstream journey.
+func (w whole) hopFrom(t *testing.T, job lineage.Ref, name string) journey.Hop {
+	t.Helper()
+	return w.upstream(t, storesrc.JobID(job), name)
+}
+
+func (w whole) upstream(t *testing.T, id, name string) journey.Hop {
+	t.Helper()
 	now := time.Date(2026, 12, 23, 23, 30, 0, 0, time.UTC)
 	src := storesrc.New(w.store, health.Defaults(), time.Hour, func() time.Time { return now })
-	j, err := src.Journey(context.Background(), view.Everything(),
-		storesrc.DatasetID(lineage.Ref{Namespace: "trino://trino.internal:8080", Name: "lake.sales.daily"}), journey.Upstream, 3)
+	j, err := src.Journey(context.Background(), view.Everything(), id, journey.Upstream, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +94,7 @@ func TestATableIsNoLongerAtRiskOnceAFailedInsertSucceeds(t *testing.T) {
 
 func failedThenSucceeded(t *testing.T, st store.Store) {
 	const job, table = "alice/lake.sales.daily", "lake.sales.daily"
-	w := newWhole(t, st)
+	w := newWhole(t, st, nil)
 	queries := bodies(t, "insert-fails-then-succeeds")
 	w.post(t, queries[:2]...)
 	w.settled(t, 1)

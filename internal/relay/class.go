@@ -34,13 +34,18 @@ const (
 	cancelled  verdict = "canceled"
 	unnamed    verdict = "unnamed"    // a write with neither a task nor an output
 	byAirflow  verdict = "airflow"    // left to Airflow's own integration
-	unstorable verdict = "unstorable" // the output or the job has a name intake would refuse
+	unstorable verdict = "unstorable" // the output, the job or all a dashboard reads has a name intake would refuse
+	throttled  verdict = "throttled"  // a view of a dashboard sent a moment ago
+	mistagged  verdict = "mistagged"  // a dashboard's tag that is malformed, or not Superset's
+	crowded    verdict = "crowded"    // one dashboard too many
 )
 
 // classer decides what each query is recorded as.
 type classer struct {
 	cfg    config.Relay
 	owners owner.Rules
+	// dashboards is nil when no read is recorded.
+	dashboards *dashboards
 }
 
 // writes are the query types that change a table's rows. CREATE TABLE AS
@@ -54,6 +59,9 @@ var writes = map[string]bool{"INSERT": true, "UPDATE": true, "DELETE": true, "ME
 func (c *classer) class(q query) (job, verdict) {
 	if !q.letIn() {
 		return job{}, unproven
+	}
+	if q.kind == "SELECT" && c.dashboards != nil {
+		return c.dashboards.class(q)
 	}
 	if !writes[q.kind] {
 		return job{}, unrecorded

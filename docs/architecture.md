@@ -303,7 +303,8 @@ again is recorded once.
 |---|---|
 | `INSERT`, `CREATE TABLE AS`, `MERGE`, `UPDATE`, `DELETE`, refreshing a materialized view | a run of the write's job |
 | `CREATE TABLE`, `CREATE VIEW`, `DROP`, `ALTER`, `TRUNCATE`, `OPTIMIZE` and other table procedures, `ANALYZE` | nothing: they bring no data from another table, and their success would pass for the load that a failed insert still owes |
-| A read | nothing |
+| A read tagged with a Superset dashboard | a view of the dashboard's job (see "Dashboards") |
+| Any other read | nothing |
 | A write its client canceled | nothing: the table is as it was, so the run before it still tells the job's state, and an `ABORT` would mark the table and all below it at risk |
 | A failure before Trino let the user in, or read the statement | nothing, and a log line |
 | A write whose table or job has a name that intake refuses for its length or its characters | nothing, and a log line |
@@ -344,6 +345,34 @@ for a `DELETE`, and never the statement or its plan. A failure is
 described by Trino's error code and type, since its message can quote the
 query's values.
 
+### Dashboards
+
+With `relay.dashboards`, a `SELECT` with the client tag
+`superset.dashboard=<id>` is recorded as a run of the dashboard's job, of
+kind dashboard, in a job namespace apart from the writes'. All the charts
+of a dashboard feed that one job. The tag is set by
+`senders/superset/dashboard_tags.py` from an ID the browser sends, so it is
+a label: the team comes from `relay.dashboards.list` alone, and otherwise
+the job is `unowned`. The job is named by the ID, or `name (id)` when the
+list gives a name.
+
+The tag counts only from one of `relay.dashboards.principals`, who
+authenticated, and only as a whole number from 1 to 2 147 483 647. One that
+is malformed, from anyone else, or beside a different one is counted as
+`mistagged` and not recorded. At most `relay.dashboards.maxOthers`
+dashboards that are not listed are recorded from the relay's start, so
+forged IDs make at most that many jobs each time it starts; the others are
+counted as `crowded`. A failed query that names no table does not make an
+unlisted dashboard one of them, and is not recorded until another query
+has.
+
+A dashboard load is one query for each chart, and pages refresh
+themselves, so a successful view is sent only if it reads a table not sent
+for that dashboard in the last five minutes, and is counted as `throttled`
+otherwise. Every other failure is sent, and every success after it until one that
+began later than the failed query, which is then the job's newest run. A
+canceled read is left out, and so is one of Trino's own tables alone.
+
 ### Sending
 
 One event is sent at a time, and each job's in the order its queries
@@ -373,9 +402,10 @@ counts since the start, also logged every minute in which they changed:
 `queued`, `sent`, `refused` by intake and `dropped`, and what was not
 recorded: `created` events, `repeated` and `unreadable` ones, and the
 queries that were `unrecorded` (no data moved), `unproven`, `unnamed`,
-`unstorable` (its output or its job has a name intake refuses),
-`canceled` or left to `airflow`. `unstorableInputs` counts the inputs
-left out of recorded queries.
+`unstorable` (a write's table or its job, or every table a dashboard
+read, has a name intake refuses), `canceled` or left to `airflow`, or the
+reads that were `throttled`, `mistagged` or `crowded`.
+`unstorableInputs` counts the inputs left out of recorded queries.
 
 ## Configuration
 
