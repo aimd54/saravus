@@ -8,8 +8,9 @@ import { logIn } from './session';
  *  accepts. */
 export type FailureCause = 'network' | 'server' | 'decode';
 
+/** at is the server's time when it answered. */
 export type Fetched<T> =
-  | { status: 'ok'; value: T }
+  | { status: 'ok'; value: T; at?: Date }
   | { status: 'missing' }
   | { status: 'unavailable'; message: string }
   | { status: 'failed'; message: string; cause: FailureCause };
@@ -24,6 +25,7 @@ const left = () => new Promise<never>(() => {});
  *  never settles: nothing of that person's may stay on screen. */
 export async function ask<T>(url: string, decode: (v: unknown) => T, f: typeof fetch = fetch): Promise<Fetched<T> | { status: 'expired' }> {
   let text: string;
+  let at: Date | undefined;
   try {
     const res = await f(url, { headers: { Accept: 'application/json' } });
     if (res.status === 401) {
@@ -47,11 +49,13 @@ export async function ask<T>(url: string, decode: (v: unknown) => T, f: typeof f
     // Read whole before it is parsed: a body cut off on the way is a
     // lost answer, not a wrong one.
     text = await res.text();
+    const date = res.headers.get('Date');
+    if (date) at = new Date(date);
   } catch (e) {
     return failed('network', e);
   }
   try {
-    return { status: 'ok', value: decode(JSON.parse(text)) };
+    return { status: 'ok', value: decode(JSON.parse(text)), at };
   } catch (e) {
     return failed('decode', e);
   }

@@ -55,8 +55,9 @@ type Options struct {
 	// Login, when set, says who is asking in place of Viewer, and every page
 	// and API request needs a session.
 	Login *session.Manager
-	// Now is the clock that tells one view from the next in the log; the
-	// real one when nil.
+	// Now is the clock journeys are observed by. An alive event and the
+	// answer with the list say its time, and the log tells one view from the
+	// next by it. The real one when nil.
 	Now func() time.Time
 }
 
@@ -74,6 +75,7 @@ type server struct {
 	ui     fs.FS
 	log    *slog.Logger
 	alive  time.Duration
+	now    func() time.Time
 	login  *session.Manager
 	audit  *audit
 	viewer func(ctx context.Context) (view.Viewer, error)
@@ -84,7 +86,7 @@ func New(src Source, ui fs.FS, log *slog.Logger, o Options) http.Handler {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	s := &server{src: src, ui: ui, log: log, alive: o.Alive, login: o.Login, audit: newAudit(o.Now)}
+	s := &server{src: src, ui: ui, log: log, alive: o.Alive, now: o.Now, login: o.Login, audit: newAudit(o.Now)}
 	switch {
 	case o.Login != nil:
 		s.viewer = o.Login.Viewer
@@ -272,6 +274,8 @@ func (s *server) summaries(w http.ResponseWriter, r *http.Request, v view.Viewer
 		writeError(w, http.StatusInternalServerError, "the journeys could not be listed")
 		return
 	}
+	// The page with the list has no stream to tell it the server's time.
+	w.Header().Set("Date", s.now().UTC().Format(http.TimeFormat))
 	writeJSON(w, http.StatusOK, sum)
 }
 

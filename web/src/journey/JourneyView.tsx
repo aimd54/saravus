@@ -10,7 +10,7 @@ import { Canvas } from '../graph/Canvas';
 import { leadsOn, nothingPast, throughOf } from '../graph/label';
 import type { LayoutEngine } from '../graph/layout';
 import { historyHref, journeyHref, MAX_DEPTH, navigate, parseJourneyParams, type JourneyParams } from '../router';
-import { clock } from '../time';
+import { clock, isOld, oldText } from '../time';
 import { Toolbar } from './Toolbar';
 
 /** The server's message as the start of a sentence. */
@@ -39,6 +39,10 @@ export function JourneyView({ id, search, engine, transport }: { id: string; sea
   if (held && held.walk !== walk) setHeld(undefined);
   const frozen = held?.walk === walk;
   const live: Live = frozen ? { ...latest, journey: held.journey, refreshes: held.refreshes } : latest;
+  // Said of the journey the server sends now, which a frozen view does not
+  // show.
+  const old = latest.status === 'live' && latest.journey && latest.serverAt && isOld(latest.journey.observedAt, latest.serverAt)
+    ? latest.journey.observedAt : undefined;
   const [resumed, setResumed] = useState(false);
   useEffect(() => {
     if (!resumed) return;
@@ -104,7 +108,8 @@ export function JourneyView({ id, search, engine, transport }: { id: string; sea
               {/* Always there, so that a change of its words is announced. */}
               <div role="status">
                 {frozen && <p className="sv-banner">Frozen. Showing the journey as observed at {clock(j.observedAt)}; updates are not drawn.</p>}
-                {resumed && live.status === 'live' && <p className="sv-banner">Resumed. The view is current again.</p>}
+                {old && <p className="sv-banner">{oldText(old)}</p>}
+                {resumed && live.status === 'live' && !old && <p className="sv-banner">Resumed. The view is current again.</p>}
               </div>
               {live.status === 'missing' && <p className="sv-banner" role="status">No hop is named “{id}” any more.</p>}
               {live.status === 'failed' && <p className="sv-banner" role="status">The journey could not be loaded: {live.message}</p>}

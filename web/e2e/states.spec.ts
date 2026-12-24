@@ -3,16 +3,16 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 // A demo of the lost-connection test's own, which it stops and starts
 // again. Chromium's offline mode refuses new requests but leaves an open
 // EventSource streaming, so only a server that goes away drops the stream.
 const LOST = 'http://127.0.0.1:8097';
 
-async function startDemo(): Promise<ChildProcess> {
+async function startDemo(...more: string[]): Promise<ChildProcess> {
   // No refreshes, which would move the observed time the test reads.
-  const p = spawn('../bin/saravus', ['demo', '--addr', '127.0.0.1:8097', '--step', '1', '--advance=false', '--refresh', '1h'], { stdio: 'ignore' });
+  const p = spawn('../bin/saravus', ['demo', '--addr', '127.0.0.1:8097', '--step', '1', '--advance=false', '--refresh', '1h', ...more], { stdio: 'ignore' });
   await expect.poll(() => fetch(`${LOST}/healthz`).then((r) => r.status, () => 0), { timeout: 20_000 }).toBe(200);
   return p;
 }
@@ -261,3 +261,67 @@ for (const file of ['replay/testdata/journey-recorded.json', 'storesrc/testdata/
     expect.soft(await cut('.sv-unfolded .sv-reason')).toEqual([]);
   });
 }
+
+// Moves the alive events of a stream on, as a server says the time whose store
+// has been away.
+const away = (page: Page) => page.addInitScript(() => {
+  const listen = EventSource.prototype.addEventListener;
+  EventSource.prototype.addEventListener = function (this: EventSource, type: string, heard: unknown) {
+    listen.call(this, type, (e: Event) => {
+      const alive = JSON.parse((e as MessageEvent<string>).data) as { at: string };
+      if (type === 'alive') alive.at = new Date(Date.parse(alive.at) + 301_000).toISOString();
+      (heard as (e: Event) => void)(new MessageEvent(type, { data: JSON.stringify(alive) }));
+    });
+  };
+});
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`old data says since when it may miss something, in the ${theme} theme`, async ({ page }) => {
+    const p = await startDemo('--alive-every', '1s');
+    try {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.addInitScript((t) => localStorage.setItem('saravus.theme', t), theme);
+      await away(page);
+      await page.goto(`${LOST}/journey/daily-revenue-dashboard?depth=5`);
+      await expect(page.getByRole('status').filter({ hasText: 'This may be out of date: what was recorded after 02:40:00 may be missing.' })).toBeVisible();
+      await expect(page.locator('[data-hop]')).toHaveCount(9);
+      await expect(page.getByTestId('canvas')).toHaveAttribute('data-tween', 'idle');
+      await expect(page).toHaveScreenshot(`old-${theme}.png`, { mask: [page.locator('.sv-live')] });
+    } finally {
+      await stopDemo(p);
+    }
+  });
+}
+
+test('the link of a hop past a box is followed under the banner of old data, which the next journey has too', async ({ page }) => {
+  const p = await startDemo('--alive-every', '1s');
+  try {
+    await away(page);
+    await page.goto(`${LOST}/journey/delivery-performance?direction=upstream&depth=7&through=upstream:team-finance`);
+    const old = page.getByRole('status').filter({ hasText: /^This may be out of date/ });
+    await expect(old).toBeVisible();
+    await page.getByRole('link', { name: 'journey of logistics.parcel_scans' }).click();
+    await expect(page).toHaveURL(/\/journey\/logistics-parcel-scans\?direction=upstream&depth=7$/);
+    await expect(page.locator('[data-hop="logistics-parcel-scans"]')).toBeVisible();
+    await expect(old).toBeVisible();
+  } finally {
+    await stopDemo(p);
+  }
+});
+
+test('a demo does not say that its data is old', async ({ page }) => {
+  const p = await startDemo('--alive-every', '1s');
+  try {
+    await page.goto(LOST);
+    await expect(page.getByRole('listitem').first()).toBeVisible();
+    await expect(page.getByText(/may be out of date/)).toHaveCount(0);
+    const alive = page.waitForResponse(/live/);
+    await page.goto(`${LOST}/journey/daily-revenue-dashboard?depth=5`);
+    await alive;
+    await page.waitForTimeout(2500);
+    await expect(page.locator('.sv-live')).toContainText('live');
+    await expect(page.getByText(/may be out of date/)).toHaveCount(0);
+  } finally {
+    await stopDemo(p);
+  }
+});

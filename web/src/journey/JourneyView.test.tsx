@@ -455,3 +455,45 @@ describe('a frozen view', () => {
     expect(screen.getByRole('button', { name: 'freeze' })).toBeDisabled();
   });
 });
+
+it('keeps the link of a hop past a box while its data is old, and the next journey says so of its own', async () => {
+  at('direction=upstream&depth=5&through=upstream:team-finance');
+  const { container } = view(across);
+  await drawn(container);
+  const seen = Date.parse((JSON.parse(opened) as { observedAt: string }).observedAt);
+  const old = () => screen.queryByText(/^This may be out of date/);
+  const alive = () => act(() => FakeSource.last.emit('alive', JSON.stringify({ at: new Date(seen + 301_000).toISOString(), everySeconds: 10 })));
+  alive();
+  expect(old()).toBeInTheDocument();
+  const before = FakeSource.last;
+  fireEvent.click(screen.getByRole('link', { name: 'journey of logistics.parcel_scans' }));
+  expect(location.pathname).toBe('/journey/logistics-parcel-scans');
+  await waitFor(() => expect(FakeSource.last).not.toBe(before));
+  await drawn(container);
+  expect(old()).toBeNull();
+  alive();
+  expect(old()).toBeInTheDocument();
+});
+
+it('says that its data is old, frozen or not, until a level journey comes', async () => {
+  const { container } = view();
+  await drawn(container);
+  const sent = JSON.parse(body) as { observedAt: string };
+  const seen = Date.parse(sent.observedAt);
+  const words = `This may be out of date: what was recorded after ${clock(new Date(seen))} may be missing.`;
+  const alive = (s: number) => act(() => FakeSource.last.emit('alive', JSON.stringify({ at: new Date(seen + s * 1000).toISOString(), everySeconds: 10 })));
+  const journey = (s: number) => act(() => FakeSource.last.emit('journey', JSON.stringify({ ...sent, observedAt: new Date(seen + s * 1000).toISOString() })));
+  journey(0);
+  alive(300);
+  expect(screen.queryByText(words)).toBeNull();
+  alive(301);
+  expect(screen.getByText(words).closest('[role="status"]')).not.toBeNull();
+  // The same journey again, at a refresh.
+  journey(0);
+  expect(screen.getByText(words)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: /freeze/i }));
+  expect(screen.getByText(words)).toBeInTheDocument();
+  expect(screen.getByText(/^Frozen\./)).toBeInTheDocument();
+  journey(302);
+  expect(screen.queryByText(words)).toBeNull();
+});

@@ -7,6 +7,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { isGlyph } from '../test/shapes';
+import { clock } from '../time';
 import { Home } from './Home';
 
 const body = readFileSync(join(__dirname, '../../../internal/demo/testdata/summaries.json'), 'utf8');
@@ -78,4 +79,14 @@ it('says why someone in no team sees nothing', async () => {
   expect(screen.queryByText(/none of your groups/)).toBeNull();
   rerender(<Home fetcher={none} me={{ name: 'alice', teams: [], admin: true }} />);
   expect(screen.queryByText(/none of your groups/)).toBeNull();
+});
+
+it('says that its data is old by the server\'s time', async () => {
+  const seen = Date.parse((JSON.parse(body) as { observedAt: string }).observedAt);
+  const at = (s: number) => (async () => new Response(body, { headers: { Date: new Date(seen + s * 1000).toUTCString() } })) as typeof fetch;
+  const { rerender } = render(<Home fetcher={at(300)} />);
+  await screen.findAllByRole('listitem');
+  expect(screen.queryByText(/^This may be out of date/)).toBeNull();
+  rerender(<Home fetcher={at(301)} />);
+  expect(await screen.findByText(`This may be out of date: what was recorded after ${clock(new Date(seen))} may be missing.`)).toHaveAttribute('role', 'status');
 });

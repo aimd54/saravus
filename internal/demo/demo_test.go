@@ -476,3 +476,13 @@ func TestGolden(t *testing.T) {
 		}
 	}
 }
+
+func TestNowIsWhenJourneysAreObserved(t *testing.T) {
+	d := newDemo(t, Options{Step: 1, AdvanceEvery: 2, Refresh: time.Minute})
+	for range 3 {
+		if got := summaries(t, d).ObservedAt; !got.Equal(d.Now()) {
+			t.Errorf("observed at %v, want %v", got, d.Now())
+		}
+		d.refresh()
+	}
+}

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { expect, it } from 'vitest';
-import { ago, figureText } from './time';
+import { ago, figureText, isOld } from './time';
 
 const now = new Date('2026-10-16T02:40:00Z');
 const before = (s: number) => new Date(now.getTime() - s * 1000);
@@ -17,4 +17,10 @@ it('a figure with a time appends it', () => {
   expect(figureText({ text: '', since: before(9) }, now)).toBe('9 s ago');
   expect(figureText({ text: 'lag 120' }, now)).toBe('lag 120');
   expect(figureText(undefined, now)).toBe('');
+});
+
+it('data is old once it is more than five minutes behind', () => {
+  expect(isOld(before(300), now)).toBe(false);
+  expect(isOld(before(301), now)).toBe(true);
+  expect(isOld(before(-301), now)).toBe(false);
 });

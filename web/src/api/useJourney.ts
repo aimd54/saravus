@@ -17,6 +17,8 @@ export interface Live {
   /** When the last event arrived, by the browser's clock. */
   receivedAt?: Date;
   message?: string;
+  /** The server's time, from its last alive event. */
+  serverAt?: Date;
 }
 
 export interface Transport { fetch: typeof fetch; EventSource: typeof EventSource }
@@ -105,7 +107,7 @@ export function useJourney(id: string, direction: Direction, depth: number, tran
           return;
         }
         shown = true;
-        set((l) => ({ status: refused > 0 ? 'reconnecting' : 'live', journey: r.value, refreshes: l.refreshes, receivedAt: new Date() }));
+        set((l) => ({ status: refused > 0 ? 'reconnecting' : 'live', journey: r.value, refreshes: l.refreshes, receivedAt: new Date(), serverAt: l.serverAt }));
         follow();
       });
     };
@@ -155,15 +157,17 @@ export function useJourney(id: string, direction: Direction, depth: number, tran
           refused = 0;
           shown = true;
           heard();
-          set((l) => ({ status: 'live', journey: next, refreshes: l.refreshes + 1, receivedAt: new Date() }));
+          set((l) => ({ status: 'live', journey: next, refreshes: l.refreshes + 1, receivedAt: new Date(), serverAt: l.serverAt }));
         } catch (e) {
           fail(s, e);
         }
       });
       s.addEventListener('alive', (ev) => {
         try {
-          aliveS = decodeAlive(JSON.parse((ev as MessageEvent<string>).data)).everySeconds;
+          const alive = decodeAlive(JSON.parse((ev as MessageEvent<string>).data));
+          aliveS = alive.everySeconds;
           heard();
+          set((l) => ({ ...l, serverAt: alive.at }));
         } catch (e) {
           fail(s, e);
         }

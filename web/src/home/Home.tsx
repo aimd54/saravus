@@ -9,14 +9,18 @@ import type { Me, Summaries } from '../api/types';
 import { Glyph, STATE_WORD } from '../graph/Glyph';
 import { KindIcon } from '../graph/KindIcon';
 import { journeyHref, navigate } from '../router';
-import { figureText } from '../time';
+import { figureText, isOld, oldText } from '../time';
 
 /** The team's dashboards and end tables, worst first, with search. */
 export function Home({ fetcher = fetch, focusSearch = false, me }: { fetcher?: typeof fetch; focusSearch?: boolean; me?: Me }) {
   const [list, setList] = useState<Summaries | 'loading' | string>('loading');
+  const [serverAt, setServerAt] = useState<Date>();
   const [q, setQ] = useState('');
   useEffect(() => {
-    void fetchJSON('/api/v1/journeys', decodeSummaries, fetcher).then((r) => setList(r.status === 'ok' ? r.value : r.status === 'failed' || r.status === 'unavailable' ? r.message : 'missing'));
+    void fetchJSON('/api/v1/journeys', decodeSummaries, fetcher).then((r) => {
+      if (r.status === 'ok') setServerAt(r.at);
+      setList(r.status === 'ok' ? r.value : r.status === 'failed' || r.status === 'unavailable' ? r.message : 'missing');
+    });
   }, [fetcher]);
 
   if (list === 'loading') return <p className="sv-status" role="status">Loading the journeys…</p>;
@@ -36,6 +40,7 @@ export function Home({ fetcher = fetch, focusSearch = false, me }: { fetcher?: t
   return (
     <section className="sv-home">
       <h1>Journeys</h1>
+      {serverAt && isOld(list.observedAt, serverAt) && <p className="sv-banner" role="status">{oldText(list.observedAt)}</p>}
       <input type="search" aria-label="Search journeys" placeholder="Search dashboards and tables" value={q}
         autoFocus={focusSearch} onChange={(e) => setQ(e.target.value)} />
       {shown.length === 0 ? (

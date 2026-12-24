@@ -23,7 +23,15 @@ export function figureText(f: Figure | undefined, now: Date): string {
 const clockFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const dayFormat = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 
+const OLD_MS = 5 * 60 * 1000;
+
+/** Whether what was observed is over five minutes behind the server's time. */
+export const isOld = (observed: Date, now: Date) => now.getTime() - observed.getTime() > OLD_MS;
+
 /** A time of day, for "observed at". */
 export const clock = (d: Date) => clockFormat.format(d);
 /** A date and time, for the history table. */
 export const stamp = (d: Date) => dayFormat.format(d);
+
+/** What a view says of data that is old. */
+export const oldText = (observed: Date) => `This may be out of date: what was recorded after ${clock(observed)} may be missing.`;

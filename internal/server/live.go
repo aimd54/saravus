@@ -54,7 +54,7 @@ func (s *server) live(w http.ResponseWriter, r *http.Request, v view.Viewer) {
 	}
 	every := int(math.Ceil(s.alive.Seconds()))
 	alive := func() error {
-		b, err := json.Marshal(journey.Alive{At: time.Now().UTC(), EverySeconds: every})
+		b, err := json.Marshal(journey.Alive{At: s.now().UTC(), EverySeconds: every})
 		if err != nil {
 			return err
 		}

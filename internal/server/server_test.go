@@ -729,3 +729,22 @@ func TestTheSourceIsAskedAsTheViewer(t *testing.T) {
 		t.Fatalf("asked as %+v without a Viewer", v)
 	}
 }
+
+// The time a page compares its data with is that of the clock journeys are
+// observed by.
+func TestTheServersTimeIsToldByItsClock(t *testing.T) {
+	now := time.Date(2026, 11, 5, 2, 40, 0, 0, time.UTC)
+	srv := httptest.NewServer(New(liveFake(oneHop()), fstest.MapFS{}, slog.New(slog.DiscardHandler),
+		Options{Alive: 20 * time.Millisecond, Now: func() time.Time { return now }}))
+	t.Cleanup(srv.Close)
+	res, _ := get(t, srv.URL+"/api/v1/journeys")
+	if got := res.Header.Get("Date"); res.StatusCode != http.StatusOK || got != "Thu, 05 Nov 2026 02:40:00 GMT" {
+		t.Errorf("the list: %d, at %q", res.StatusCode, got)
+	}
+	in := lines(openLive(t, srv.URL+"/api/v1/journeys/dash/live").Body)
+	block(t, in, "the retry hint")
+	journeyEvent(t, in, "on connect")
+	if b := block(t, in, "an alive event"); len(b) != 2 || !strings.Contains(b[1], `"at":"2026-11-05T02:40:00Z"`) {
+		t.Errorf("an alive event says %q", b)
+	}
+}

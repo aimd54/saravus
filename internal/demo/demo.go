@@ -122,12 +122,22 @@ func box(_ string, side journey.Direction, team string) journey.Hop {
 	return view.Box(team, team)
 }
 
+// now is the current step, and the time the demo is at.
+func (d *Demo) now() (int, time.Time) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.cur, steps[d.cur].Add(time.Duration(d.tick) * d.opts.Refresh)
+}
+
+// Now is the time the demo is at, which its journeys are observed at.
+func (d *Demo) Now() time.Time {
+	_, now := d.now()
+	return now
+}
+
 // graph is every scenario as observed now.
 func (d *Demo) graph() (journey.Graph, time.Time) {
-	d.mu.Lock()
-	step, tick := d.cur, d.tick
-	d.mu.Unlock()
-	now := steps[step].Add(time.Duration(tick) * d.opts.Refresh)
+	step, now := d.now()
 	g := journey.Graph{Box: box}
 	add := func(h []journey.Hop, e []journey.Edge) {
 		g.Hops = append(g.Hops, h...)
