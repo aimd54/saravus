@@ -36,8 +36,9 @@ export function HistoryView({ id, from, fetcher = fetch }: { id: string; from: s
             <table>
               <thead><tr><th>Started</th><th>State</th><th>Duration</th><th>Rows</th><th>Reason</th></tr></thead>
               <tbody>
-                {r.value.runs.map((run) => (
-                  <tr key={run.id} className={`sv-st-${run.state}`}>
+                {/* Runs of two jobs may have one ID. */}
+                {r.value.runs.map((run, i) => (
+                  <tr key={i} className={`sv-st-${run.state}`}>
                     <td className="sv-num">{stamp(run.start)}</td>
                     <td><Glyph state={run.state} /> <b className="sv-word">{STATE_WORD[run.state]}</b></td>
                     <td className="sv-num">{duration(Math.round((run.end.getTime() - run.start.getTime()) / 1000))}</td>
