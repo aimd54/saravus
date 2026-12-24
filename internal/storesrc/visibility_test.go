@@ -220,7 +220,7 @@ func TestNothingHiddenIsServed(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// A stream sends its second journey at the refresh.
-			src := storesrc.New(shared(t), health.Defaults(), 20*time.Millisecond, func() time.Time { return boardNow })
+			src := storesrc.NewLevel(shared(t), health.Defaults(), 20*time.Millisecond, func() time.Time { return boardNow })
 			h := httptest.NewServer(server.New(src, fstest.MapFS{}, slog.New(slog.DiscardHandler),
 				server.Options{Viewer: func(context.Context) view.Viewer { return c.viewer }}))
 			defer h.Close()
@@ -292,7 +292,7 @@ func TestNothingHiddenIsServed(t *testing.T) {
 
 // see draws the board from a hop for a viewer, by hop name; a box is named
 // by its team.
-func see(t *testing.T, s *storesrc.Source, v view.Viewer, root string) (journey.Journey, map[string]journey.Hop) {
+func see(t *testing.T, s *storesrc.Level, v view.Viewer, root string) (journey.Journey, map[string]journey.Hop) {
 	t.Helper()
 	j, err := s.Journey(ctx, v, root, journey.Both, 10)
 	if err != nil {
@@ -310,7 +310,7 @@ func see(t *testing.T, s *storesrc.Source, v view.Viewer, root string) (journey.
 
 func TestWhatATeamSeesOfTheOthers(t *testing.T) {
 	a := view.Viewer{Teams: []string{"team-a"}}
-	s := storesrc.New(shared(t), health.Defaults(), time.Hour, func() time.Time { return boardNow })
+	s := storesrc.NewLevel(shared(t), health.Defaults(), time.Hour, func() time.Time { return boardNow })
 	daily := storesrc.DatasetID(tableRef("a.daily"))
 	j, hop := see(t, s, a, daily)
 
@@ -404,7 +404,7 @@ func TestHiddenRunsOfOneIDAreTwoRuns(t *testing.T) {
 	for i, job := range []string{"first", "second"} {
 		b.run("team-b", job, store.Batch, storetest.RunID(1), at.Add(time.Duration(i)*time.Minute), nil, []string{"a.daily"}, lineage.Complete, "", "")
 	}
-	s := storesrc.New(b.st, health.Defaults(), time.Hour, func() time.Time { return boardNow })
+	s := storesrc.NewLevel(b.st, health.Defaults(), time.Hour, func() time.Time { return boardNow })
 	read := func() []string {
 		h, err := s.History(ctx, view.Viewer{Teams: []string{"team-a"}}, storesrc.DatasetID(tableRef("a.daily")))
 		if err != nil {
@@ -462,7 +462,7 @@ func checkSchedules(t *testing.T, open func(t *testing.T) store.Store) {
 			b := weekOfNights(t, open(t), tc.above)
 			// By itself the job is due at half past two and late 15 minutes
 			// after, as by its schedule: only the words may differ.
-			s := storesrc.New(b.st, health.Defaults(), time.Hour, func() time.Time { return storetest.At(26, 12, 0, 0) })
+			s := storesrc.NewLevel(b.st, health.Defaults(), time.Hour, func() time.Time { return storetest.At(26, 12, 0, 0) })
 			job := storesrc.JobID(jobRef("team-a", "night"))
 			_, drawn := see(t, s, tc.viewer, job)
 			h, err := s.History(ctx, tc.viewer, job)
@@ -508,8 +508,8 @@ func TestLiveAnswersAboutOtherTeams(t *testing.T) {
 	for i := range 9 {
 		log = append(log, boardNow.Add(-time.Duration(9-i)*time.Hour))
 	}
-	live := func(l answering) *storesrc.Source {
-		return storesrc.New(shared(t), health.Defaults(), time.Hour, func() time.Time { return boardNow }).Reading(l, time.Second)
+	live := func(l answering) *storesrc.Level {
+		return storesrc.NewLevel(shared(t), health.Defaults(), time.Hour, func() time.Time { return boardNow }).Reading(l, time.Second)
 	}
 	s := live(answering{table: health.Snapshots{Asked: true, Found: true, Last: &log[8], Engine: "spark", Log: log}})
 	_, hop := see(t, s, a, storesrc.DatasetID(tableRef("a.daily")))
@@ -548,7 +548,7 @@ func TestOnlyWhatAViewerSeesChangesTheirJourney(t *testing.T) {
 	at := boardNow.Add(-30 * time.Minute)
 	b.run("team-a", "pump", store.Stream, storetest.RunID(20), at, []string{"a.daily"}, []string{"a.events"}, lineage.Start, "", "")
 	now := boardNow
-	s := storesrc.New(b.st, health.Defaults(), time.Hour, func() time.Time { return now }).Reading(drifting{n: new(atomic.Int64)}, time.Second)
+	s := storesrc.NewLevel(b.st, health.Defaults(), time.Hour, func() time.Time { return now }).Reading(drifting{n: new(atomic.Int64)}, time.Second)
 	root := storesrc.DatasetID(tableRef("a.daily"))
 	follow := func(v view.Viewer) (journey.Journey, server.Same) {
 		t.Helper()
@@ -657,7 +657,7 @@ func unboxed(t *testing.T, v any) []byte {
 func TestHiddenHopsChangeNothingServed(t *testing.T) {
 	a := view.Viewer{Teams: []string{"team-a"}}
 	answers := func(fixed, hidden uint64) map[string][]byte {
-		s := storesrc.New(varied(t, fixed, hidden), health.Defaults(), time.Hour, func() time.Time { return boardNow })
+		s := storesrc.NewLevel(varied(t, fixed, hidden), health.Defaults(), time.Hour, func() time.Time { return boardNow })
 		out := map[string][]byte{}
 		sum, err := s.Summaries(ctx, a)
 		if err != nil {
@@ -726,7 +726,7 @@ func TestAnUnownedJobIsNobodys(t *testing.T) {
 	if ok, err := b.st.Record(ctx, r); err != nil || !ok {
 		t.Fatal(ok, err)
 	}
-	s := storesrc.New(b.st, health.Defaults(), time.Hour, func() time.Time { return boardNow })
+	s := storesrc.NewLevel(b.st, health.Defaults(), time.Hour, func() time.Time { return boardNow })
 	daily, query := storesrc.DatasetID(tableRef("a.daily")), storesrc.JobID(jobRef("trino", "alice"))
 
 	j, hop := see(t, s, view.Viewer{Teams: []string{"team-a", "unowned"}}, daily)

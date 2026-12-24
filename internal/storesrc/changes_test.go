@@ -4,87 +4,71 @@
 package storesrc_test
 
 import (
-	"context"
-	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
-	"github.com/aimd54/saravus/internal/health"
+	"github.com/aimd54/saravus/internal/journey"
 	"github.com/aimd54/saravus/internal/store"
 	"github.com/aimd54/saravus/internal/store/memory"
 	"github.com/aimd54/saravus/internal/store/storetest"
 	"github.com/aimd54/saravus/internal/storesrc"
+	"github.com/aimd54/saravus/internal/view"
 )
 
-// counted counts the reads of the list of changes, and fails them while
-// lost is set.
-type counted struct {
-	store.Store
-	reads atomic.Int64
-	lost  atomic.Bool
-}
-
-func (c *counted) Changed(ctx context.Context, since store.Cursor) ([]store.HopRef, store.Cursor, bool, error) {
-	c.reads.Add(1)
-	if c.lost.Load() {
-		return nil, "", false, store.ErrUnavailable
-	}
-	return c.Store.Changed(ctx, since)
-}
-
-func signalled(t *testing.T, what string, ch <-chan struct{}) {
-	t.Helper()
-	select {
-	case <-ch:
-	case <-time.After(5 * time.Second):
-		t.Fatalf("not told of %s", what)
-	}
-}
-
-func notSignalled(t *testing.T, what string, ch <-chan struct{}) {
-	t.Helper()
-	select {
-	case <-ch:
-		t.Fatalf("told of %s", what)
-	case <-time.After(2500 * time.Millisecond):
-	}
-}
-
+// The list is read once a second for everyone, and each subscriber is told
+// once the change can be drawn.
 func TestSubscribersShareOneReaderOfChanges(t *testing.T) {
-	st := &counted{Store: memory.New()}
-	s := storesrc.New(st, health.Defaults(), time.Hour, time.Now)
-	_, a, stopA := s.Subscribe()
-	signalled(t, "the first read", a)
-	_, b, stopB := s.Subscribe()
-	notSignalled(t, "nothing", a)
-	rs := storetest.Sales()
-	if _, err := st.Record(ctx, rs[0]); err != nil {
-		t.Fatal(err)
-	}
-	signalled(t, "an event", a)
-	signalled(t, "an event", b)
-	notSignalled(t, "an event already told", a)
-	// Seven seconds or so of two subscribers.
-	if n := st.reads.Load(); n < 5 || n > 9 {
-		t.Errorf("%d reads, want about one a second", n)
-	}
-	st.lost.Store(true)
-	signalled(t, "a store that is lost", a)
-	st.lost.Store(false)
-	stopA()
-	stopA()
-	if _, err := st.Record(ctx, rs[2]); err != nil {
-		t.Fatal(err)
-	}
-	signalled(t, "an event after another left", b)
-	stopB()
-	time.Sleep(100 * time.Millisecond) // a read may be under way
-	n := st.reads.Load()
-	time.Sleep(2500 * time.Millisecond)
-	if got := st.reads.Load(); got != n {
-		t.Errorf("%d reads with nobody subscribed", got-n)
-	}
-	_, c, stopC := s.Subscribe()
-	defer stopC()
-	signalled(t, "the first read of a later subscriber", c)
+	synctest.Test(t, func(t *testing.T) {
+		st := &lab{Store: memory.New()}
+		// A slow read leaves time between a change read and one drawn.
+		st.hops = func([]storeHop) error { time.Sleep(300 * time.Millisecond); return nil }
+		// A hop to load, so that the load ends after both subscribed.
+		old := storetest.Sales()[0]
+		old.Key, old.Datasets, old.Edges, old.Run = "old", nil, nil, nil
+		old.Job = &store.JobClaim{Ref: storeRef{Namespace: "airflow", Name: "old"}, Kind: store.Batch, Integration: "AIRFLOW"}
+		if _, err := st.Record(ctx, old); err != nil {
+			t.Fatal(err)
+		}
+		s := keep(t, st, time.Hour)
+		_, a, stopA := s.Subscribe()
+		_, b, stopB := s.Subscribe()
+		defer stopB()
+		told := func(what string, ch <-chan struct{}, want bool) {
+			t.Helper()
+			select {
+			case <-ch:
+				if !want {
+					t.Fatalf("told of %s", what)
+				}
+			case <-time.After(5 * time.Second):
+				if want {
+					t.Fatalf("not told of %s", what)
+				}
+			}
+		}
+		told("the first load", a, true)
+		told("the first load", b, true)
+		told("nothing", a, false)
+		before := st.reads.Load()
+		time.Sleep(10 * time.Second)
+		if n := st.reads.Load() - before; n < 9 || n > 11 {
+			t.Errorf("%d reads in 10 s, want one a second", n)
+		}
+		rs := storetest.Sales()
+		for i, r := range []int{0, 2} {
+			if _, err := st.Record(ctx, rs[r]); err != nil {
+				t.Fatal(err)
+			}
+			told("an event", b, true)
+			id := storesrc.JobID([]storeRef{storetest.Flink, storetest.Spark}[i])
+			if _, err := s.Journey(ctx, view.Everything(), id, journey.Upstream, 1); err != nil {
+				t.Errorf("told of a job that is not drawn: %v", err)
+			}
+			told("an event", a, i == 0)
+			told("an event already told", b, false)
+			stopA()
+			stopA()
+		}
+	})
 }

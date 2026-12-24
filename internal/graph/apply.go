@@ -15,16 +15,82 @@ import (
 // Apply replaces each hop named by refs, its edges and what is known of its
 // runs by what h, the store's answer for refs, holds of it. A hop absent
 // from h is removed. An edge to a hop not held yet is dropped: that hop
-// brings it when it is applied.
+// brings it when it is applied. So is an edge to a hop that h gives to
+// another team than the one held: what is held of that hop is old, and would
+// let the wrong people see the edge.
 func (g *Graph) Apply(refs []store.HopRef, h store.Hops) {
 	nodes := make([]*node, 0, len(h.Datasets)+len(h.Jobs))
 	for i := range h.Datasets {
 		nodes = append(nodes, datasetNode(h.Datasets[i]))
 	}
 	for i := range h.Jobs {
-		nodes = append(nodes, jobNode(g.rules, h.Jobs[i], h.Runs[h.Jobs[i].Ref]))
+		nodes = append(nodes, jobNode(g.rules, h.Jobs[i], h.Runs[h.Jobs[i].Ref], h.Teams))
 	}
+	g.replace(refs, nodes, h.Edges, h.Teams)
+}
 
+// Copy takes the hops named by refs, with their edges, from another graph.
+// One that g holds already, or that from does not, is left alone.
+func (g *Graph) Copy(from *Graph, refs []store.HopRef) {
+	var missing []store.HopRef
+	g.mu.RLock()
+	for _, r := range refs {
+		if _, ok := g.refs[r]; !ok {
+			missing = append(missing, r)
+		}
+	}
+	g.mu.RUnlock()
+	var nodes []*node
+	var edges []store.Edge
+	teams := map[store.HopRef]string{}
+	seen := map[pair]bool{}
+	from.mu.RLock()
+	for _, r := range missing {
+		i, ok := from.refs[r]
+		if !ok {
+			continue
+		}
+		nodes = append(nodes, from.slots[i].node)
+		for p, e := range from.edges(i) {
+			if !seen[p] {
+				seen[p] = true
+				edges = append(edges, e)
+				for _, k := range [2]int32{p.from, p.to} {
+					teams[from.slots[k].ref] = from.slots[k].team
+				}
+			}
+		}
+	}
+	from.mu.RUnlock()
+	g.replace(missing, nodes, edges, teams)
+}
+
+// pair is an edge by its two ends, each one's place among the slots.
+type pair struct{ from, to int32 }
+
+// edges are those of the hop at i, as the store gives them.
+func (g *Graph) edges(i int32) map[pair]store.Edge {
+	s := &g.slots[i]
+	out := make(map[pair]store.Edge, len(s.in)+len(s.out))
+	add := func(from, to int32, e end) {
+		edge := store.Edge{Job: g.slots[to].ref.Ref, Dataset: g.slots[from].ref.Ref, Access: store.Reads, FirstSeen: e.first, LastSeen: e.last}
+		if g.slots[from].job != nil {
+			edge.Job, edge.Dataset, edge.Access = edge.Dataset, edge.Job, store.Writes
+		}
+		out[pair{from, to}] = edge
+	}
+	for _, e := range s.in {
+		add(e.to, i, e)
+	}
+	for _, e := range s.out {
+		add(i, e.to, e)
+	}
+	return out
+}
+
+// replace puts nodes and edges in the place of the hops named by refs. teams
+// are the owners of the edges' ends when they were read.
+func (g *Graph) replace(refs []store.HopRef, nodes []*node, edges []store.Edge, teams map[store.HopRef]string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.applied++
@@ -44,7 +110,32 @@ func (g *Graph) Apply(refs []store.HopRef, h store.Hops) {
 			g.remove(i)
 		}
 	}
-	g.attach(h.Edges)
+	g.attach(edges, teams)
+}
+
+// NotOf returns the hops held that owners does not name, or gives another
+// team.
+func (g *Graph) NotOf(owners map[store.HopRef]string) []store.HopRef {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	var refs []store.HopRef
+	for r, i := range g.refs {
+		if team, ok := owners[r]; !ok || team != g.slots[i].team {
+			refs = append(refs, r)
+		}
+	}
+	return refs
+}
+
+// Remove removes the hops named, and reports whether one was held.
+func (g *Graph) Remove(refs []store.HopRef) bool {
+	g.mu.RLock()
+	held := slices.ContainsFunc(refs, func(r store.HopRef) bool { _, ok := g.refs[r]; return ok })
+	g.mu.RUnlock()
+	if held {
+		g.Apply(refs, store.Hops{})
+	}
+	return held
 }
 
 func datasetNode(d store.Dataset) *node {
@@ -52,7 +143,7 @@ func datasetNode(d store.Dataset) *node {
 	return &node{id: idOf(r), ref: r, team: d.Team, first: d.FirstSeen, dataset: &d, judged: judged{late: never, due: never}}
 }
 
-func jobNode(rules health.Rules, j store.Job, runs []store.JobRun) *node {
+func jobNode(rules health.Rules, j store.Job, runs []store.JobRun, teams map[store.HopRef]string) *node {
 	r := jobRef(j.Ref)
 	n := &node{id: idOf(r), ref: r, team: j.Team, first: j.FirstSeen, job: &j, judged: judge(rules, j.Kind, runs)}
 	var own []store.JobRun
@@ -64,8 +155,8 @@ func jobNode(rules health.Rules, j store.Job, runs []store.JobRun) *node {
 			own = slices.Clone(runs)
 		}
 		own[i].Scheduled, own[i].ScheduledJob = nil, lineage.Ref{}
-		if !slices.Contains(n.schedulers, run.ScheduledJob) {
-			n.schedulers = append(n.schedulers, run.ScheduledJob)
+		if by := (scheduler{run.ScheduledJob, teams[jobRef(run.ScheduledJob)]}); !slices.Contains(n.schedulers, by) {
+			n.schedulers = append(n.schedulers, by)
 		}
 	}
 	if own != nil {
@@ -133,8 +224,11 @@ func (g *Graph) remove(i int32) {
 }
 
 // attach adds the edges with an end named by this Apply to both their ends.
-func (g *Graph) attach(edges []store.Edge) {
-	type pair struct{ from, to int32 }
+func (g *Graph) attach(edges []store.Edge, teams map[store.HopRef]string) {
+	other := func(i int32) bool {
+		team, known := teams[g.slots[i].ref]
+		return known && team != g.slots[i].team
+	}
 	pairs := make([]pair, 0, len(edges))
 	kept := make([]store.Edge, 0, len(edges))
 	var grown []int32
@@ -148,7 +242,7 @@ func (g *Graph) attach(edges []store.Edge) {
 	for _, e := range edges {
 		j, held := g.refs[jobRef(e.Job)]
 		d, known := g.refs[datasetRef(e.Dataset)]
-		if !held || !known || g.slots[j].named != g.applied && g.slots[d].named != g.applied {
+		if !held || !known || g.slots[j].named != g.applied && g.slots[d].named != g.applied || other(j) || other(d) {
 			continue
 		}
 		p := pair{d, j}

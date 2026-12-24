@@ -62,6 +62,7 @@ func TestWebServesRecordedJourneysAndSaysWhenTheStoreGoes(t *testing.T) {
 		t.Fatal(err)
 	}
 	url := start(t, "web", "--addr", "127.0.0.1:0", "--config", cfgPath)
+	ready(t, url)
 	dash := storesrc.JobID(storetest.Dash)
 	if code, body := fetch(t, url+"/api/v1/journeys"); code != http.StatusOK || !strings.Contains(body, `"id":"`+dash+`"`) {
 		t.Fatalf("summaries: %d %s", code, body)
@@ -73,9 +74,6 @@ func TestWebServesRecordedJourneysAndSaysWhenTheStoreGoes(t *testing.T) {
 	if code, body := fetch(t, url+"/api/v1/hops/"+daily+"/history"); code != http.StatusOK || !strings.Contains(body, `"runs":`) {
 		t.Fatalf("history: %d %s", code, body)
 	}
-	if code, _ := fetch(t, url+"/readyz"); code != http.StatusOK {
-		t.Fatalf("readyz: %d", code)
-	}
 	cfg, err := pgx.ParseConfig(db)
 	if err != nil {
 		t.Fatal(err)
@@ -83,20 +81,99 @@ func TestWebServesRecordedJourneysAndSaysWhenTheStoreGoes(t *testing.T) {
 	if _, err := pgtest.Admin(t).Exec(context.Background(), "DROP DATABASE "+cfg.Database+" WITH (FORCE)"); err != nil {
 		t.Fatal(err)
 	}
-	// Every read path answers 503 once the store is gone, none from an
-	// earlier answer.
-	for _, path := range []string{"/api/v1/journeys", "/api/v1/journeys/" + dash, "/api/v1/hops/" + daily + "/history"} {
-		if code, body := fetch(t, url+path); code != http.StatusServiceUnavailable || !strings.Contains(body, "the store cannot be reached") {
-			t.Fatalf("%s with the store gone: %d %s", path, code, body)
-		}
+	// What is held in memory goes on being shown, as observed when the store
+	// was last read. The runs of a history are read from the store.
+	time.Sleep(1500 * time.Millisecond)
+	path := "/api/v1/journeys/" + dash + "?depth=5"
+	code, last := fetch(t, url+path)
+	if code != http.StatusOK || strings.Count(last, `"role":`) != 6 {
+		t.Fatalf("journey with the store gone: %d %s", code, last)
 	}
-	if code, _ := fetch(t, url+"/readyz"); code != http.StatusServiceUnavailable {
+	time.Sleep(2500 * time.Millisecond)
+	if code, body := fetch(t, url+path); code != http.StatusOK || body != last {
+		t.Fatalf("journey with the store gone: %d %s, want it as before: %s", code, body, last)
+	}
+	if code, body := fetch(t, url+"/api/v1/journeys"); code != http.StatusOK || !strings.Contains(body, `"id":"`+dash+`"`) {
+		t.Fatalf("summaries with the store gone: %d %s", code, body)
+	}
+	if code, body := fetch(t, url+"/api/v1/hops/"+daily+"/history"); code != http.StatusServiceUnavailable || !strings.Contains(body, "the store cannot be reached") {
+		t.Fatalf("history with the store gone: %d %s", code, body)
+	}
+	if code, _ := fetch(t, url+"/readyz"); code != http.StatusOK {
 		t.Fatalf("readyz with the store gone: %d", code)
 	}
 }
 
-// An open journey follows what another process records, and ends saying so
-// when the store goes, both well before the next refresh.
+// ready waits until the server at url is.
+func ready(t *testing.T, url string) {
+	t.Helper()
+	for range 200 {
+		if code, _ := fetch(t, url+"/readyz"); code == http.StatusOK {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("not ready after 10 s")
+}
+
+// A web started before its database waits for it.
+func TestWebWaitsForItsDatabase(t *testing.T) {
+	db := pgtest.NewDB(t)
+	cfg, err := pgx.ParseConfig(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drop, create := "DROP DATABASE "+cfg.Database, "CREATE DATABASE "+cfg.Database
+	if _, err := pgtest.Admin(t).Exec(context.Background(), drop); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SARAVUS_DATABASE_URL", db)
+	url := start(t, "web", "--addr", "127.0.0.1:0")
+	time.Sleep(1500 * time.Millisecond)
+	if code, _ := fetch(t, url+"/readyz"); code != http.StatusServiceUnavailable {
+		t.Fatalf("readyz without a database: %d", code)
+	}
+	if code, _ := fetch(t, url+"/healthz"); code != http.StatusOK {
+		t.Fatalf("healthz without a database: %d", code)
+	}
+	if code, body := fetch(t, url+"/api/v1/journeys"); code != http.StatusServiceUnavailable {
+		t.Fatalf("journeys without a database: %d %s", code, body)
+	}
+	if _, err := pgtest.Admin(t).Exec(context.Background(), create); err != nil {
+		t.Fatal(err)
+	}
+	ready(t, url)
+	if code, body := fetch(t, url+"/api/v1/journeys"); code != http.StatusOK {
+		t.Fatalf("journeys: %d %s", code, body)
+	}
+}
+
+func TestWebRefusesANewerDatabase(t *testing.T) {
+	db := pgtest.NewDB(t)
+	st, err := openStore(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	c, err := pgx.Connect(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Exec(context.Background(), "INSERT INTO schema_migrations (version, name) VALUES (9999, 'later')"); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Close(context.Background())
+	t.Setenv("SARAVUS_DATABASE_URL", db)
+	ctx, stop := context.WithTimeout(context.Background(), 20*time.Second)
+	defer stop()
+	var errb syncBuf
+	if code := Execute(ctx, []string{"web", "--addr", "127.0.0.1:0"}, io.Discard, &errb); code == 0 || ctx.Err() != nil || !strings.Contains(errb.String(), "newer than this binary") {
+		t.Fatalf("exited %d: %s", code, errb.String())
+	}
+}
+
+// An open journey follows what another process records well before the next
+// refresh.
 func TestAnOpenJourneyFollowsWhatIsRecorded(t *testing.T) {
 	db := pgtest.NewDB(t)
 	t.Setenv("SARAVUS_DATABASE_URL", db)
@@ -110,6 +187,7 @@ func TestAnOpenJourneyFollowsWhatIsRecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 	url := start(t, "web", "--addr", "127.0.0.1:0", "--refresh", "1h", "--config", writeConfig(t, "health: {fadeAfter: 876000h}\n"))
+	ready(t, url)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url+"/api/v1/journeys/"+storesrc.DatasetID(storetest.Ingest)+"/live?direction=both", nil)
@@ -139,16 +217,6 @@ func TestAnOpenJourneyFollowsWhatIsRecorded(t *testing.T) {
 	}
 	if j := next("journey"); !strings.Contains(j, daily) {
 		t.Fatalf("the recorded job is not drawn: %s", j)
-	}
-	cfg, err := pgx.ParseConfig(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pgtest.Admin(t).Exec(ctx, "DROP DATABASE "+cfg.Database+" WITH (FORCE)"); err != nil {
-		t.Fatal(err)
-	}
-	if f := next("failed"); !strings.Contains(f, `"status":503`) {
-		t.Fatalf("the stream ended with %s", f)
 	}
 }
 

@@ -91,9 +91,9 @@ func yearOfJob(job, days int) []store.Record {
 	return rs
 }
 
-// BenchmarkJourneyYear draws a journey from a Postgres store holding the
+// BenchmarkJourneyYear loads the graph from a Postgres store holding the
 // most a store keeps, a year of daily runs, for a growing number of jobs,
-// and for comparison from a week of runs.
+// and for comparison a week of runs, then draws a journey from it.
 // Run it with make test-postgres's database:
 //
 //	go test -tags postgres -run '^$' -bench JourneyYear ./internal/storesrc
@@ -151,7 +151,10 @@ func BenchmarkJourneyYear(b *testing.B) {
 			_ = c.Close(ctx)
 			b.Logf("%d jobs, %d runs recorded in %s", jobs, jobs*size.days*2, time.Since(start).Round(time.Second))
 
-			src := storesrc.New(st, health.Defaults(), 15*time.Second, func() time.Time { return now })
+			src := storesrc.NewLevel(st, health.Defaults(), 15*time.Second, func() time.Time { return now })
+			start = time.Now()
+			src.Level(ctx)
+			loaded := time.Since(start)
 			root := storesrc.DatasetID(lineage.Ref{Namespace: "s3://lake", Name: fmt.Sprintf("c000.t%02d", chain)})
 			j, err := src.Journey(ctx, view.Everything(), root, journey.Upstream, 2*chain)
 			if err != nil {
@@ -167,10 +170,11 @@ func BenchmarkJourneyYear(b *testing.B) {
 				}
 			}
 			for b.Loop() {
-				if _, err := src.Journey(ctx, view.Everything(), root, journey.Upstream, 2*chain); err != nil {
+				if _, err := src.Source.Journey(ctx, view.Everything(), root, journey.Upstream, 2*chain); err != nil {
 					b.Fatal(err)
 				}
 			}
+			b.ReportMetric(float64(loaded.Microseconds())/1000, "ms/load")
 		})
 	}
 }

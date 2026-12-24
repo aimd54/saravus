@@ -13,9 +13,9 @@ import (
 
 // Hop is one hop alone, whose links hold every job that wrote it, those of
 // faded edges included. It gives journey.ErrNotFound for a hop the viewer
-// does not see.
-func (g *Graph) Hop(v view.Viewer, now time.Time, id string) (*Drawing, error) {
-	s, done := g.look(v, now)
+// does not see. now and clock are those of a Query.
+func (g *Graph) Hop(v view.Viewer, now, clock time.Time, id string) (*Drawing, error) {
+	s, done := g.look(v, now, clock)
 	defer done()
 	i, err := s.find(id)
 	if err != nil {
@@ -26,8 +26,8 @@ func (g *Graph) Hop(v view.Viewer, now time.Time, id string) (*Drawing, error) {
 
 // Ends are the dashboards the viewer sees, and the datasets nobody reads,
 // hidden jobs included.
-func (g *Graph) Ends(v view.Viewer, now time.Time) *Drawing {
-	s, done := g.look(v, now)
+func (g *Graph) Ends(v view.Viewer, now, clock time.Time) *Drawing {
+	s, done := g.look(v, now, clock)
 	defer done()
 	var hops []int32
 	for k := range g.slots {

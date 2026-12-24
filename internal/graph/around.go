@@ -17,12 +17,15 @@ import (
 
 // Query asks for a journey, as journey.Graph.Walk does.
 type Query struct {
-	Viewer    view.Viewer
-	Now       time.Time
-	Root      string
-	Direction journey.Direction
-	Depth     int
-	Through   []journey.Through
+	Viewer view.Viewer
+	// Now is when the hops are judged. Clock is the time it is, when that is
+	// later: what the viewer sees through an edge goes once it has faded by
+	// either.
+	Now, Clock time.Time
+	Root       string
+	Direction  journey.Direction
+	Depth      int
+	Through    []journey.Through
 }
 
 // Drawing is a part of the graph as a viewer sees it. It is a copy, which
@@ -54,7 +57,7 @@ type Box struct {
 // Around draws the journey that journey.Graph.Walk describes. It gives
 // journey.ErrNotFound for a root the viewer does not see.
 func (g *Graph) Around(q Query) (*Drawing, error) {
-	s, done := g.look(q.Viewer, q.Now)
+	s, done := g.look(q.Viewer, q.Now, q.Clock)
 	defer done()
 	root, err := s.find(q.Root)
 	if err != nil {
@@ -204,7 +207,7 @@ func (h *half) reach(root int32, depth int) {
 		for _, i := range frontier {
 			for _, e := range h.next(i) {
 				switch {
-				case h.faded(e):
+				case h.gone(e):
 				case h.hidden(e.to):
 					if team := h.at(e.to).team; h.boxes[team] == nil {
 						h.boxes[team] = &box{half: h, team: team}
@@ -226,7 +229,7 @@ func (h *half) join(hops []int32) []*box {
 			continue
 		}
 		for _, e := range h.next(i) {
-			if h.faded(e) || !h.hidden(e.to) {
+			if h.gone(e) || !h.hidden(e.to) {
 				continue
 			}
 			b := h.boxes[h.at(e.to).team]
@@ -259,7 +262,7 @@ func (h *half) left(i int32) int {
 	var teams map[string]bool
 	for _, e := range h.next(i) {
 		switch {
-		case h.faded(e):
+		case h.gone(e):
 		case !h.hidden(e.to):
 			if !h.kept.has(e.to) {
 				n++
@@ -296,7 +299,7 @@ func (b *box) search(most int) (found []int32, stopped bool) {
 			}
 			searched++
 			for _, e := range h.next(i) {
-				if h.faded(e) || !h.searched.add(e.to) {
+				if h.expired(e) || !h.searched.add(e.to) {
 					continue
 				}
 				if !h.hidden(e.to) {

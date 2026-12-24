@@ -58,13 +58,37 @@ func (l *lake) join(j lineage.Ref, access store.Access, d lineage.Ref, at time.T
 	l.edges = append(l.edges, store.Edge{Job: j, Dataset: d, Access: access, FirstSeen: at, LastSeen: at})
 }
 
+// owner is a job's team. One that is not held had the team its namespace says.
+func (l *lake) owner(r lineage.Ref) string {
+	if j, ok := l.jobs[r]; ok {
+		return j.Team
+	}
+	return r.Namespace
+}
+
+// hand gives a job to another team, and returns the jobs that took a reason or
+// a schedule from it, which are read again too.
+func (l *lake) hand(r lineage.Ref, team string) (below []store.HopRef) {
+	j := l.jobs[r]
+	j.Team = team
+	l.jobs[r] = j
+	for of, runs := range l.runs {
+		if _, ok := l.jobs[of]; ok && of != r && slices.ContainsFunc(runs, func(run store.JobRun) bool {
+			return run.Reason != "" && run.ReasonJob == r || run.Scheduled != nil && run.ScheduledJob == r
+		}) {
+			below = append(below, jobRef(of))
+		}
+	}
+	return below
+}
+
 // hops is what store.Hops answers for refs.
 func (l *lake) hops(refs []store.HopRef) store.Hops {
 	named := map[store.HopRef]bool{}
 	for _, r := range refs {
 		named[r] = true
 	}
-	h := store.Hops{Runs: map[lineage.Ref][]store.JobRun{}}
+	h := store.Hops{Runs: map[lineage.Ref][]store.JobRun{}, Teams: map[store.HopRef]string{}}
 	for _, d := range l.datasets {
 		if named[datasetRef(d.Ref)] {
 			h.Datasets = append(h.Datasets, d)
@@ -73,12 +97,25 @@ func (l *lake) hops(refs []store.HopRef) store.Hops {
 	for _, j := range l.jobs {
 		if named[jobRef(j.Ref)] {
 			h.Jobs = append(h.Jobs, j)
-			h.Runs[j.Ref] = l.runs[j.Ref]
+			h.Runs[j.Ref] = slices.Clone(l.runs[j.Ref])
+			for i := range h.Runs[j.Ref] {
+				if run := &h.Runs[j.Ref][i]; run.Reason != "" && run.ReasonTeam == "" {
+					run.ReasonTeam = l.owner(run.ReasonJob)
+				}
+			}
 		}
 	}
 	for _, e := range l.edges {
 		if named[jobRef(e.Job)] || named[datasetRef(e.Dataset)] {
 			h.Edges = append(h.Edges, e)
+			h.Teams[jobRef(e.Job)], h.Teams[datasetRef(e.Dataset)] = l.jobs[e.Job].Team, l.datasets[e.Dataset].Team
+		}
+	}
+	for _, rs := range h.Runs {
+		for _, r := range rs {
+			if r.Scheduled != nil {
+				h.Teams[jobRef(r.ScheduledJob)] = l.owner(r.ScheduledJob)
+			}
 		}
 	}
 	slices.SortFunc(h.Edges, store.CompareEdges)
@@ -155,7 +192,7 @@ func sound(t *testing.T, g *Graph) {
 // joined lists a hop's edges as an admin sees them.
 func joined(t *testing.T, g *Graph, r store.HopRef) []string {
 	t.Helper()
-	d, err := g.Hop(view.Everything(), noon, ID(r))
+	d, err := g.Hop(view.Everything(), noon, noon, ID(r))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +233,7 @@ func TestApplyReplacesWhatItNames(t *testing.T) {
 	sound(t, g)
 	equal(t, "a", joined(t, g, datasetRef(a)), []string{"copy writes a", "load writes a"})
 	equal(t, "copy", joined(t, g, jobRef(copied)), []string{"copy writes a", "copy writes b"})
-	if h, err := g.Hop(view.Everything(), noon, ID(datasetRef(a))); err != nil || h.Hops[0].Dataset.Team != "team-b" {
+	if h, err := g.Hop(view.Everything(), noon, noon, ID(datasetRef(a))); err != nil || h.Hops[0].Dataset.Team != "team-b" {
 		t.Errorf("a keeps its old team: %v", err)
 	}
 
@@ -206,7 +243,7 @@ func TestApplyReplacesWhatItNames(t *testing.T) {
 	l.edges = slices.DeleteFunc(l.edges, func(e store.Edge) bool { return e.Job == copied })
 	g.Apply([]store.HopRef{jobRef(copied)}, l.hops([]store.HopRef{jobRef(copied)}))
 	sound(t, g)
-	if _, err := g.Hop(view.Everything(), noon, ID(jobRef(copied))); err == nil {
+	if _, err := g.Hop(view.Everything(), noon, noon, ID(jobRef(copied))); err == nil {
 		t.Error("copy is still held")
 	}
 	equal(t, "b", joined(t, g, datasetRef(b)), []string(nil))
@@ -236,6 +273,49 @@ func TestAnEdgeWaitsForBothItsHops(t *testing.T) {
 }
 
 // The text of two names is compared, so a slash in a namespace counts.
+// A hop is read after the one at the other end of its edge went to another
+// team, which is held as it was. The edge waits for that one to be read.
+func TestAnEdgeToAHopOfAnotherTeamThanItsOwnWaits(t *testing.T) {
+	for _, moved := range []store.HopKind{store.DatasetHop, store.JobHop} {
+		l := newLake()
+		d, j := l.table("team-a", "d", noon), l.job("team-a", "j", store.Completed)
+		l.join(j, store.Reads, d, noon)
+		g := l.graph()
+		dataset, reader := l.datasets[d], l.jobs[j]
+		old, other := datasetRef(d), jobRef(j)
+		if moved == store.DatasetHop {
+			dataset.Team = "team-b"
+		} else {
+			reader.Team = "team-b"
+			old, other = other, old
+		}
+		l.datasets[d], l.jobs[j] = dataset, reader
+		g.Apply([]store.HopRef{other}, l.hops([]store.HopRef{other}))
+		sound(t, g)
+		for _, r := range l.all() {
+			if got := joined(t, g, r); got != nil {
+				t.Errorf("a moved %s: %v holds %v", moved, r, got)
+			}
+		}
+		g.Apply([]store.HopRef{old}, l.hops([]store.HopRef{old}))
+		if got := joined(t, g, old); len(got) != 1 {
+			t.Errorf("a moved %s, once read, holds %v", moved, got)
+		}
+
+		// The same of a hop copied from an older graph.
+		before := newLake()
+		before.table("team-a", "d", noon)
+		before.job("team-a", "j", store.Completed)
+		before.join(j, store.Reads, d, noon)
+		fresh := New(health.Defaults())
+		fresh.Apply([]store.HopRef{old}, l.hops([]store.HopRef{old}))
+		fresh.Copy(before.graph(), []store.HopRef{other})
+		if got := joined(t, fresh, other); got != nil {
+			t.Errorf("a moved %s: the copy at its other end holds %v", moved, got)
+		}
+	}
+}
+
 func TestEdgesFollowTheStoresOrder(t *testing.T) {
 	l := newLake()
 	a := l.table("team-a", "a", noon)
@@ -262,7 +342,7 @@ func TestIDs(t *testing.T) {
 		if got, ok := parseID(s); ok {
 			t.Errorf("%q reads as %v", s, got)
 		}
-		if _, err := New(health.Defaults()).Hop(view.Everything(), noon, s); err == nil {
+		if _, err := New(health.Defaults()).Hop(view.Everything(), noon, noon, s); err == nil {
 			t.Errorf("%q names a hop", s)
 		}
 	}
@@ -301,6 +381,7 @@ func (l *lake) change(r *rand.Rand, i int) []store.HopRef {
 	}
 	l.edges = slices.DeleteFunc(l.edges, func(e store.Edge) bool { return e.Job == ref })
 	outcome := []store.Outcome{store.Completed, store.Failed, store.Aborted, store.Running}[r.IntN(4)]
+	owner := l.owner(ref)
 	l.job(team, name, outcome)
 	run := &l.runs[ref][0]
 	switch outcome {
@@ -317,7 +398,21 @@ func (l *lake) change(r *rand.Rand, i int) []store.HopRef {
 		rows := int64(3)
 		run.Rows = &rows
 	}
+	if others := slices.SortedFunc(maps.Keys(l.jobs), store.CompareText); r.IntN(3) == 0 {
+		// It ran every day, by the schedule of another job every two months.
+		by := others[r.IntN(len(others))]
+		for i := range 8 {
+			past := *run
+			end, scheduled := noon.Add(-time.Hour-time.Duration(i)*24*time.Hour), noon.Add(-time.Duration(i)*60*24*time.Hour)
+			if past.ID, past.End = fmt.Sprintf("%s %d", past.ID, i), &end; i == 0 && outcome == store.Running {
+				past.End = nil
+			}
+			past.Scheduled, past.ScheduledJob = &scheduled, by
+			l.runs[ref] = append(l.runs[ref][:i:i], past)
+		}
+	}
 	j := l.jobs[ref]
+	j.Team = owner
 	j.Kind = []store.JobKind{store.Batch, store.Batch, store.Stream, store.Dashboard}[r.IntN(4)]
 	l.jobs[ref] = j
 	tables := slices.SortedFunc(maps.Keys(l.datasets), store.CompareText)
@@ -330,7 +425,11 @@ func (l *lake) change(r *rand.Rand, i int) []store.HopRef {
 		}
 		e.FirstSeen = noon.Add(-time.Duration(r.IntN(3)) * time.Hour)
 		e.LastSeen = e.FirstSeen
-		if r.IntN(5) == 0 {
+		switch r.IntN(8) {
+		case 0, 1:
+			e.FirstSeen = e.FirstSeen.Add(-10 * 24 * time.Hour)
+			e.LastSeen = e.FirstSeen
+		case 2:
 			e.FirstSeen = e.FirstSeen.Add(-100 * 24 * time.Hour)
 			e.LastSeen = e.FirstSeen
 		}
@@ -354,6 +453,7 @@ func (l *lake) remove(ref store.HopRef) []store.HopRef {
 		return true
 	})
 	if ref.Kind == store.JobHop {
+		noted = append(noted, l.hand(ref.Ref, "")...)
 		delete(l.jobs, ref.Ref)
 	} else {
 		delete(l.datasets, ref.Ref)
@@ -376,9 +476,9 @@ func drawings(t *testing.T, g *Graph, refs []store.HopRef, v view.Viewer, throug
 		}
 		out = append(out, d.Hops, d.Edges, d.Boxes, d.Risk(states))
 	}
-	add(g.Ends(v, noon))
+	add(g.Ends(v, noon, noon))
 	for _, r := range refs {
-		d, err := g.Hop(v, noon, ID(r))
+		d, err := g.Hop(v, noon, noon, ID(r))
 		if out = append(out, fmt.Sprint(err)); err == nil {
 			add(d)
 		}
@@ -392,7 +492,7 @@ func drawings(t *testing.T, g *Graph, refs []store.HopRef, v view.Viewer, throug
 
 // A graph brought level change by change draws what one made at once does.
 func TestAGraphKeptUpEqualsOneMadeAtOnce(t *testing.T) {
-	removed := 0
+	removed, handed := 0, 0
 	for seed := range uint64(60) {
 		r := rand.New(rand.NewPCG(seed, 3))
 		l := randomLake(r)
@@ -408,6 +508,24 @@ func TestAGraphKeptUpEqualsOneMadeAtOnce(t *testing.T) {
 				}
 			}
 			g.Apply(noted, l.hops(noted))
+			if jobs := slices.SortedFunc(maps.Keys(l.jobs), store.CompareText); len(jobs) > 0 {
+				by := jobs[r.IntN(len(jobs))]
+				before := l.jobs[by].Team
+				parts := [][]store.HopRef{l.hand(by, teams[r.IntN(len(teams))]), {jobRef(by)}}
+				if r.IntN(3) == 0 {
+					slices.Reverse(parts)
+					// A job that gains its first team changes no other.
+					if before == "unowned" {
+						parts = parts[:1]
+					}
+				}
+				if len(parts[0]) > 0 && before != l.jobs[by].Team {
+					handed++
+				}
+				for _, refs := range parts {
+					g.Apply(refs, l.hops(refs))
+				}
+			}
 			sound(t, g)
 			fresh := l.graph()
 			for _, v := range viewers {
@@ -418,8 +536,8 @@ func TestAGraphKeptUpEqualsOneMadeAtOnce(t *testing.T) {
 			}
 		}
 	}
-	if removed < 100 {
-		t.Errorf("only %d hops removed", removed)
+	if removed < 100 || handed < 100 {
+		t.Errorf("only %d hops removed, and %d jobs above others handed over", removed, handed)
 	}
 }
 

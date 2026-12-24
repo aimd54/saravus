@@ -64,14 +64,25 @@ func (answered) Table(context.Context, view.Credential, lineage.Ref) health.Snap
 	return health.Snapshots{Asked: true, Err: errors.New("the catalog is down")}
 }
 
+// teams is a store that knows only who owns what.
+type teams struct {
+	store.Store
+	of map[store.HopRef]string
+}
+
+func (t teams) Teams(context.Context, []store.HopRef) (map[store.HopRef]string, error) {
+	return t.of, nil
+}
+
 // Live answers go into a drawing of their own: the one they were asked
 // about, and a journey made of it, say what they did.
 func TestLiveAnswersLeaveTheDrawingAsItWas(t *testing.T) {
 	now := time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)
 	stream, topic, table := lineage.Ref{Namespace: "a", Name: "pump"}, lineage.Ref{Namespace: "kafka://k", Name: "topic"}, lineage.Ref{Namespace: "iceberg://l", Name: "table"}
 	started, rows := now.Add(-time.Hour), int64(3)
+	refs := []store.HopRef{{Kind: store.JobHop, Ref: stream}, {Kind: store.DatasetHop, Ref: topic}, {Kind: store.DatasetHop, Ref: table}}
 	g := graph.New(health.Defaults())
-	g.Apply([]store.HopRef{{Kind: store.JobHop, Ref: stream}, {Kind: store.DatasetHop, Ref: topic}, {Kind: store.DatasetHop, Ref: table}}, store.Hops{
+	g.Apply(refs, store.Hops{
 		Graph: store.Graph{
 			Datasets: []store.Dataset{{Ref: topic, Team: "a", Topic: true, FirstSeen: started}, {Ref: table, Team: "a", FirstSeen: started}},
 			Jobs:     []store.Job{{Ref: stream, Team: "a", Kind: store.Stream, FirstSeen: started, LastSeen: now}},
@@ -80,7 +91,7 @@ func TestLiveAnswersLeaveTheDrawingAsItWas(t *testing.T) {
 		},
 		Runs: map[lineage.Ref][]store.JobRun{stream: {{Run: store.Run{ID: "r", Job: stream, Start: &started, Rows: &rows}}}},
 	})
-	s := New(nil, health.Defaults(), time.Hour, func() time.Time { return now }).Reading(answered{}, time.Second)
+	s := New(teams{of: map[store.HopRef]string{refs[0]: "a", refs[1]: "a", refs[2]: "a"}}, health.Defaults(), time.Hour, func() time.Time { return now }).Reading(answered{}, time.Second)
 	q := graph.Query{Viewer: view.Everything(), Now: now, Root: JobID(stream), Direction: journey.Both, Depth: 3}
 	d, err := g.Around(q)
 	if err != nil {
@@ -108,5 +119,30 @@ func TestLiveAnswersLeaveTheDrawingAsItWas(t *testing.T) {
 	}
 	if live[0] == before || live[0] != live[1] || strings.Count(live[0], `"lag"`) != 1 {
 		t.Errorf("read twice:\n %s\n %s", live[0], live[1])
+	}
+}
+
+// A table goes to another team, and loses its edge, between two reads of one
+// turn. The older one's edge must not show it to its old reader's team.
+func TestReadsOfTwoMomentsAreJoinedOnTheTeamsBothGive(t *testing.T) {
+	at := time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)
+	reader, table := store.HopRef{Kind: store.JobHop, Ref: lineage.Ref{Namespace: "a", Name: "reader"}}, store.HopRef{Kind: store.DatasetHop, Ref: lineage.Ref{Name: "table"}}
+	other := store.HopRef{Kind: store.JobHop, Ref: lineage.Ref{Namespace: "b", Name: "other"}}
+	job := func(r store.HopRef, team string) store.Job {
+		return store.Job{Ref: r.Ref, Team: team, Kind: store.Batch, FirstSeen: at, LastSeen: at}
+	}
+	edge := func(j store.HopRef) store.Edge {
+		return store.Edge{Job: j.Ref, Dataset: table.Ref, Access: store.Reads, FirstSeen: at, LastSeen: at}
+	}
+	before := store.Hops{Graph: store.Graph{Jobs: []store.Job{job(reader, "a")}, Edges: []store.Edge{edge(reader)}},
+		Teams: map[store.HopRef]string{reader: "a", table: "a"}}
+	after := store.Hops{Graph: store.Graph{Datasets: []store.Dataset{{Ref: table.Ref, Team: "b", FirstSeen: at, LastSeen: at}},
+		Jobs: []store.Job{job(other, "b")}, Edges: []store.Edge{edge(other)}}, Teams: map[store.HopRef]string{other: "b", table: "b"}}
+	for _, answers := range [][]store.Hops{{before, after}, {after, before}} {
+		g := graph.New(health.Defaults())
+		g.Apply([]store.HopRef{reader, table, other}, merge(answers))
+		if _, err := g.Hop(view.Viewer{Teams: []string{"a"}}, at, at, graph.ID(table)); !errors.Is(err, journey.ErrNotFound) {
+			t.Errorf("its old team sees the table: %v", err)
+		}
 	}
 }

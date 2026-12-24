@@ -455,3 +455,8 @@ func (s Reference) History(ctx context.Context, v view.Viewer, hopID string) (jo
 	}
 	return h, nil
 }
+
+// At is the reference with its clock at now.
+func (s Reference) At(now time.Time) Reference {
+	return Reference{&Source{st: s.st, rules: s.rules, refresh: s.refresh, live: s.live, within: s.within, key: s.key, now: func() time.Time { return now }}}
+}

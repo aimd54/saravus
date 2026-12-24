@@ -55,7 +55,7 @@ func TestANeighbourIsHiddenOnceItsEdgeFades(t *testing.T) {
 	l.join(l.job("team-a", "mine", store.Completed), store.Reads, theirs, seen)
 	g := l.graph()
 	fades := seen.Add(health.Defaults().FadeAfter)
-	d, err := g.Hop(teamA, fades, ID(datasetRef(theirs)))
+	d, err := g.Hop(teamA, fades, fades, ID(datasetRef(theirs)))
 	if err != nil || d.Hops[0].Class != view.Neighbour || len(d.Hops[0].Links) != 1 {
 		t.Fatalf("at the instant it fades: %v %+v", err, d)
 	}
@@ -63,14 +63,96 @@ func TestANeighbourIsHiddenOnceItsEdgeFades(t *testing.T) {
 		t.Errorf("at the instant it fades the journey holds %v", got)
 	}
 	fades = fades.Add(1)
-	if _, err := g.Hop(teamA, fades, ID(datasetRef(theirs))); !errors.Is(err, journey.ErrNotFound) {
+	if _, err := g.Hop(teamA, fades, fades, ID(datasetRef(theirs))); !errors.Is(err, journey.ErrNotFound) {
 		t.Errorf("a nanosecond later: %v, want ErrNotFound", err)
 	}
 	if got := names(around(t, g, teamA, fades, jobRef(job("team-a", "mine")), 1)); len(got) != 1 {
 		t.Errorf("a nanosecond later the journey holds %v", got)
 	}
-	if got := names(g.Ends(teamA, fades)); got != nil {
+	if got := names(g.Ends(teamA, fades, fades)); got != nil {
 		t.Errorf("a nanosecond later the list holds %v", got)
+	}
+}
+
+// Judged at noon while the clock runs on, a drawing shows no hop that one
+// judged by the clock hides, and none that one judged at noon hides.
+func TestTheClockOnlyTakesAway(t *testing.T) {
+	taken, kept := 0, 0
+	clock := noon.Add(health.Defaults().FadeAfter - time.Hour)
+	for seed := range uint64(150) {
+		l := randomLake(rand.New(rand.NewPCG(seed, 6)))
+		g := l.graph()
+		for _, v := range viewers {
+			sees := func(now, clock time.Time) map[store.HopRef]bool {
+				out := map[store.HopRef]bool{}
+				for _, r := range l.all() {
+					_, err := g.Hop(v, now, clock, ID(r))
+					out[r] = err == nil
+				}
+				return out
+			}
+			before, after, got := sees(noon, noon), sees(clock, clock), sees(noon, clock)
+			var parts []any
+			for r, seen := range got {
+				if want := before[r] && after[r]; seen != want {
+					t.Fatalf("seed %d: %v is seen %v by %v, want %v", seed, r, seen, v.Teams, want)
+				}
+				if !seen {
+					if before[r] {
+						taken++
+					}
+					continue
+				}
+				kept++
+				d, err := g.Around(Query{Viewer: v, Now: noon, Clock: clock, Root: ID(r), Direction: journey.Both, Depth: 3})
+				if err != nil {
+					t.Fatal(err)
+				}
+				hop, err := g.Hop(v, noon, clock, ID(r))
+				if err != nil {
+					t.Fatal(err)
+				}
+				parts = append(parts, d.Hops, d.Edges, d.Boxes, hop.Hops)
+			}
+			parts = append(parts, g.Ends(v, noon, clock).Hops)
+			body, err := json.Marshal(parts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for r, seen := range got {
+				if !seen && (strings.Contains(string(body), r.Name) || strings.Contains(string(body), ID(r))) {
+					t.Fatalf("seed %d: a drawing for %v holds %v", seed, v.Teams, r)
+				}
+			}
+		}
+	}
+	if taken < 50 || kept < 1000 {
+		t.Errorf("%d hops taken away, %d kept: too few to say anything", taken, kept)
+	}
+}
+
+// Behind a box, the hops of the viewer's own that hidden ones lead to are
+// looked for along the edges the clock leaves.
+func TestTheSearchBehindABoxFollowsTheClock(t *testing.T) {
+	l := newLake()
+	fresh, old := noon.Add(-time.Hour), noon.Add(-48*time.Hour)
+	shared, private, far := l.table("team-b", "shared", fresh), l.table("team-b", "private", fresh), l.table("team-a", "far", fresh)
+	mine, near, away := l.job("team-a", "mine", store.Completed), l.job("team-b", "near", store.Completed), l.job("team-b", "away", store.Completed)
+	l.join(mine, store.Reads, shared, fresh)
+	l.join(near, store.Writes, shared, fresh)
+	l.join(near, store.Reads, private, old)
+	l.join(away, store.Writes, private, fresh)
+	l.join(away, store.Reads, far, fresh)
+	g := l.graph()
+	for clock, want := range map[time.Time]bool{noon: true, old.Add(health.Defaults().FadeAfter + time.Second): false} {
+		d, err := g.Around(Query{Viewer: teamA, Now: noon, Clock: clock, Root: ID(jobRef(mine)), Direction: journey.Upstream, Depth: 9,
+			Through: []journey.Through{{Side: journey.Upstream, Team: "team-b"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.Contains(names(d), "far"); got != want || len(d.Boxes) != 1 {
+			t.Errorf("at %v: %v with %d boxes, far drawn %v, want %v", clock, names(d), len(d.Boxes), got, want)
+		}
 	}
 }
 
@@ -86,11 +168,11 @@ func TestFadedLinks(t *testing.T) {
 	l.join(load, store.Reads, mine, long)
 	l.join(hidden, store.Writes, mine, long)
 	g := l.graph()
-	d, err := g.Hop(teamA, noon, ID(jobRef(load)))
+	d, err := g.Hop(teamA, noon, noon, ID(jobRef(load)))
 	if err != nil || len(d.Hops[0].Links) != 0 {
 		t.Errorf("load, whose edges have all faded: %v %+v", err, d.Hops)
 	}
-	d, err = g.Hop(teamA, noon, ID(datasetRef(mine)))
+	d, err = g.Hop(teamA, noon, noon, ID(datasetRef(mine)))
 	if err != nil || len(d.Hops[0].Links) != 2 {
 		t.Fatalf("mine: %v %+v", err, d.Hops)
 	}
@@ -110,7 +192,7 @@ func TestAHiddenReaderCounts(t *testing.T) {
 	read, end := l.table("team-a", "read", noon), l.table("team-a", "end", noon)
 	l.join(l.job("team-b", "hidden", store.Completed), store.Reads, read, noon)
 	l.join(l.job("team-a", "load", store.Completed), store.Writes, end, noon)
-	equal(t, "the ends", names(l.graph().Ends(teamA, noon)), []string{"end"})
+	equal(t, "the ends", names(l.graph().Ends(teamA, noon, noon)), []string{"end"})
 }
 
 // risky judges the jobs drawn by their runs, and other hops by states.
@@ -180,6 +262,87 @@ func TestANeighbourAsACause(t *testing.T) {
 	}
 }
 
+// The job a reason came from has another team where it is held than it had
+// when the reason was read.
+func TestAReasonNeedsItsJobToHaveTheTeamItCameWith(t *testing.T) {
+	above, hidden, at := job("team-a", "above"), job("team-b", "hidden"), noon.Add(-2*time.Hour)
+	for what, schedule := range map[string]func(*lake, *store.JobRun){
+		"no schedule": func(*lake, *store.JobRun) {},
+		"a hidden job's schedule": func(l *lake, run *store.JobRun) {
+			l.job("team-b", "hidden", store.Completed)
+			run.Scheduled, run.ScheduledJob = &at, hidden
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			for _, tc := range []struct {
+				held, then string
+				reason     string
+			}{
+				{"team-a", "team-a", "disk full"},
+				{"team-a", "unowned", ""},
+				{"team-a", "team-b", ""},
+				{"team-b", "team-a", ""},
+				{"unowned", "team-a", ""},
+			} {
+				l := newLake()
+				mine := l.job("team-a", "mine", store.Failed)
+				l.job("team-a", "above", store.Failed)
+				held := l.jobs[above]
+				held.Team = tc.held
+				l.jobs[above] = held
+				run := &l.runs[mine][0]
+				run.Reason, run.ReasonJob, run.ReasonTeam = "disk full", above, tc.then
+				schedule(l, run)
+				g := l.graph()
+				if d, err := g.Hop(teamA, noon, noon, ID(jobRef(mine))); err != nil || d.Hops[0].Facts.Facts.Newest.Reason != tc.reason {
+					t.Errorf("held of %s, read of %s: %+v, %v", tc.held, tc.then, d, err)
+				}
+				if d, err := g.Hop(view.Everything(), noon, noon, ID(jobRef(mine))); err != nil || d.Hops[0].Facts.Facts.Newest.Reason != "disk full" {
+					t.Errorf("held of %s, read of %s, by an admin: %+v, %v", tc.held, tc.then, d, err)
+				}
+			}
+			// The job gains its team afterwards: the reason is its own still.
+			l := newLake()
+			mine := l.job("team-a", "mine", store.Failed)
+			run := &l.runs[mine][0]
+			run.Reason, run.ReasonJob, run.ReasonTeam = "disk full", above, "unowned"
+			schedule(l, run)
+			g := l.graph()
+			l.job("team-a", "above", store.Failed)
+			g.Apply([]store.HopRef{jobRef(above)}, l.hops([]store.HopRef{jobRef(above)}))
+			if d, err := g.Hop(teamA, noon, noon, ID(jobRef(mine))); err != nil || d.Hops[0].Facts.Facts.Newest.Reason != "disk full" {
+				t.Errorf("once the job above is owned: %+v, %v", d, err)
+			}
+			run.ReasonTeam = "team-a"
+			if differ := g.Differing(l.all(), l.hops(l.all()), none); len(differ) > 0 {
+				t.Errorf("%v differ", differ)
+			}
+		})
+	}
+}
+
+// So is a schedule read when nobody owned the job that gave it, once a team
+// does in the graph.
+func TestAScheduleReadOfAnotherOwnerIsWithheld(t *testing.T) {
+	by, at := job("team-a", "by"), noon.Add(-2*time.Hour)
+	for then, want := range map[string]bool{"team-a": true, "unowned": false, "team-b": false} {
+		l := newLake()
+		mine := l.job("team-a", "mine", store.Completed)
+		l.job("team-a", "by", store.Completed)
+		run := &l.runs[mine][0]
+		run.Scheduled, run.ScheduledJob = &at, by
+		g := l.graph()
+		h := l.hops([]store.HopRef{jobRef(mine)})
+		h.Teams[jobRef(by)] = then
+		g.Apply([]store.HopRef{jobRef(mine)}, h)
+		i := g.refs[jobRef(mine)]
+		s := &sight{g: g, v: teamA}
+		if got := s.judged(&g.slots[i]) == &g.slots[i].judged; got != want {
+			t.Errorf("read of %s: counts %v, want %v", then, got, want)
+		}
+	}
+}
+
 // Facts are shared, so what a viewer may not read is taken from a copy.
 func TestFactsWithheld(t *testing.T) {
 	mine, theirs := job("team-a", "mine"), job("team-b", "theirs")
@@ -202,7 +365,7 @@ func TestFactsWithheld(t *testing.T) {
 		l.join(tc.job, store.Writes, d, noon)
 		g := l.graph()
 		for range 2 {
-			hop, err := g.Hop(teamA, noon, ID(datasetRef(d)))
+			hop, err := g.Hop(teamA, noon, noon, ID(datasetRef(d)))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -212,7 +375,7 @@ func TestFactsWithheld(t *testing.T) {
 					t.Errorf("%s: %+v", tc.name, r)
 				}
 			}
-			hop, err = g.Hop(view.Everything(), noon, ID(datasetRef(d)))
+			hop, err = g.Hop(view.Everything(), noon, noon, ID(datasetRef(d)))
 			if r := hop.Hops[0].Links[0].Facts.Facts.Newest; err != nil || r.Reason != "disk full" || r.ID == "" {
 				t.Errorf("%s: an admin reads %+v, %v", tc.name, r, err)
 			}
@@ -221,7 +384,7 @@ func TestFactsWithheld(t *testing.T) {
 }
 
 // A schedule taken from another job counts for those who may read that job's
-// name as the graph stands, and for how long an edge is drawn it counts for
+// name as the graph stands, and could when it was read, and for how long an edge is drawn it counts for
 // nobody.
 func TestASchedulersTeamIsReadWhenDrawn(t *testing.T) {
 	l := newLake()
@@ -237,7 +400,7 @@ func TestASchedulersTeamIsReadWhenDrawn(t *testing.T) {
 	g := l.graph()
 	every := func(what string, v view.Viewer, want time.Duration) {
 		t.Helper()
-		hop, err := g.Hop(v, noon, ID(jobRef(mine)))
+		hop, err := g.Hop(v, noon, noon, ID(jobRef(mine)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -258,6 +421,8 @@ func TestASchedulersTeamIsReadWhenDrawn(t *testing.T) {
 		g.Apply(refs, l.hops(refs))
 	}
 	hand("team-a")
+	every("once the job is theirs, by what was read before", teamA, day)
+	g.Apply([]store.HopRef{jobRef(mine)}, l.hops([]store.HopRef{jobRef(mine)}))
 	every("once the job is theirs", teamA, 60*day)
 	hand("team-c")
 	every("once it is another team's", teamA, day)
@@ -298,7 +463,14 @@ func (l *lake) sees(v view.Viewer) map[store.HopRef]bool {
 		out[jobRef(r)] = mine(j.Team)
 	}
 	for _, e := range l.edges {
-		facts := health.Defaults().NewJob("", l.jobs[e.Job].Kind, l.runs[e.Job])
+		// An edge fades by what the job's own runs say.
+		runs := slices.Clone(l.runs[e.Job])
+		for i := range runs {
+			if runs[i].ScheduledJob != e.Job {
+				runs[i].Scheduled = nil
+			}
+		}
+		facts := health.Defaults().NewJob("", l.jobs[e.Job].Kind, runs)
 		if mine(l.jobs[e.Job].Team) && !health.Defaults().Faded(facts, e.LastSeen, noon) {
 			out[datasetRef(e.Dataset)] = true
 		}
@@ -477,7 +649,7 @@ func TestBadAsTheRulesJudge(t *testing.T) {
 		g := l.graph()
 		for _, at := range times {
 			for _, now := range []time.Time{at, at.Add(1)} {
-				s, done := g.look(teamA, now)
+				s, done := g.look(teamA, now, now)
 				var writers []health.Job
 				for i, job := range jobs {
 					if !rules.Faded(job, lasts[i], now) {
@@ -547,11 +719,11 @@ func TestADrawingSharesNothingWithTheGraph(t *testing.T) {
 				if d, err := g.Around(Query{Viewer: v, Now: noon, Root: ID(ref), Direction: journey.Both, Depth: 5}); err == nil {
 					scribble(reflect.ValueOf(d))
 				}
-				if d, err := g.Hop(v, noon, ID(ref)); err == nil {
+				if d, err := g.Hop(v, noon, noon, ID(ref)); err == nil {
 					scribble(reflect.ValueOf(d))
 				}
 			}
-			scribble(reflect.ValueOf(g.Ends(v, noon)))
+			scribble(reflect.ValueOf(g.Ends(v, noon, noon)))
 			got, want := drawings(t, g, l.all(), view.Everything(), nil), drawings(t, untouched, l.all(), view.Everything(), nil)
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("seed %d: written over by %v:\n got %+v\nwant %+v", seed, v.Teams, got, want)

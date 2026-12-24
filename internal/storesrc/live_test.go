@@ -197,7 +197,7 @@ func (a *adapters) reader(t *testing.T) *live.Reader {
 
 // source is the recorded store read with a, or with nothing live when a
 // is nil.
-func source(t *testing.T, a *adapters) *storesrc.Source {
+func source(t *testing.T, a *adapters) *storesrc.Level {
 	t.Helper()
 	s := recorded(t)
 	if a != nil {
@@ -206,12 +206,12 @@ func source(t *testing.T, a *adapters) *storesrc.Source {
 	return s
 }
 
-func dashboard(t *testing.T, s *storesrc.Source) journey.Journey {
+func dashboard(t *testing.T, s *storesrc.Level) journey.Journey {
 	t.Helper()
 	return dashboardAs(t, s, view.Everything())
 }
 
-func dashboardAs(t *testing.T, s *storesrc.Source, v view.Viewer) journey.Journey {
+func dashboardAs(t *testing.T, s *storesrc.Level, v view.Viewer) journey.Journey {
 	t.Helper()
 	j, err := s.Journey(ctx, v, storesrc.JobID(storetest.Dash), journey.Upstream, 5)
 	if err != nil {
@@ -330,7 +330,7 @@ func TestOnlyStreamsAreATopicsConsumers(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &adapters{metrics: metricsAnswers, catalog: ingestOnly(movedTable(t))}
-	s := storesrc.New(st, health.Defaults(), time.Hour, func() time.Time { return storeNow }).Reading(a.reader(t), adapterTimeout)
+	s := storesrc.NewLevel(st, health.Defaults(), time.Hour, func() time.Time { return storeNow }).Reading(a.reader(t), adapterTimeout)
 	j, err := s.Journey(ctx, view.Everything(), storesrc.DatasetID(storetest.Topic), journey.Downstream, 1)
 	if err != nil {
 		t.Fatal(err)

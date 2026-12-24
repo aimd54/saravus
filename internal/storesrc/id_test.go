@@ -45,7 +45,7 @@ func TestNamesSharingAShortHashAreTwoHops(t *testing.T) {
 	a, b := "t13336839", "t29575699"
 	bd := &board{t: t, st: memory.New(), team: map[string]string{a: "team-a", b: "team-a"}}
 	bd.run("team-a", "load", store.Batch, storetest.RunID(1), boardNow.Add(-time.Hour), nil, []string{a, b}, lineage.Complete, "", "")
-	src := storesrc.New(bd.st, health.Defaults(), time.Hour, func() time.Time { return boardNow })
+	src := storesrc.NewLevel(bd.st, health.Defaults(), time.Hour, func() time.Time { return boardNow })
 	h := httptest.NewServer(server.New(src, fstest.MapFS{}, slog.New(slog.DiscardHandler),
 		server.Options{Viewer: func(context.Context) view.Viewer { return view.Everything() }}))
 	defer h.Close()

@@ -34,6 +34,14 @@ type Hop struct {
 	Beyond journey.Beyond
 }
 
+// Ref names the hop.
+func (h Hop) Ref() store.HopRef {
+	if h.Job != nil {
+		return jobRef(h.Job.Ref)
+	}
+	return datasetRef(h.Dataset.Ref)
+}
+
 // Link is an edge at a drawn hop, whether or not its other end is drawn.
 type Link struct {
 	// Edge holds no job when the viewer may not read its name.
@@ -59,9 +67,10 @@ func (l Link) Ask() lineage.Ref { return *l.job }
 // for reading while it is in use.
 type sight struct {
 	*scratch
-	g   *Graph
-	v   view.Viewer
-	now int64
+	g *Graph
+	v view.Viewer
+	// clock is now or later.
+	now, clock int64
 }
 
 // scratch is working space, kept between drawings.
@@ -101,7 +110,7 @@ func (m *marks) add(i int32) bool {
 }
 
 // look locks the graph for reading until done is called.
-func (g *Graph) look(v view.Viewer, now time.Time) (s *sight, done func()) {
+func (g *Graph) look(v view.Viewer, now, clock time.Time) (s *sight, done func()) {
 	g.mu.RLock()
 	w := g.work.Get().(*scratch)
 	n := len(g.slots)
@@ -111,7 +120,7 @@ func (g *Graph) look(v view.Viewer, now time.Time) (s *sight, done func()) {
 	if len(w.classes) < n {
 		w.classes, w.place = make([]view.Class, n), make([]int32, n)
 	}
-	return &sight{scratch: w, g: g, v: v, now: instant(now)}, func() {
+	return &sight{scratch: w, g: g, v: v, now: instant(now), clock: max(instant(now), instant(clock))}, func() {
 		g.work.Put(w)
 		g.mu.RUnlock()
 	}
@@ -119,7 +128,15 @@ func (g *Graph) look(v view.Viewer, now time.Time) (s *sight, done func()) {
 
 func (s *sight) at(i int32) *slot { return &s.g.slots[i] }
 
+// faded reports whether an edge is no longer drawn.
 func (s *sight) faded(e end) bool { return s.now > e.fades }
+
+// expired reports whether an edge no longer lets anybody see its other end.
+func (s *sight) expired(e end) bool { return s.clock > e.fades }
+
+// gone reports whether an edge of a hop the viewer sees leads nowhere for
+// them: it has faded, or has expired and leads to a hidden hop.
+func (s *sight) gone(e end) bool { return s.faded(e) || s.expired(e) && s.hidden(e.to) }
 
 // owns reports whether the viewer sees a hop of team in full.
 func (s *sight) owns(team string) bool { return s.v.Admin || s.v.Owns(team) }
@@ -140,7 +157,7 @@ func (s *sight) classify(h *slot) view.Class {
 	if h.dataset != nil {
 		for _, ends := range [][]end{h.in, h.out} {
 			for _, e := range ends {
-				if !s.faded(e) && s.owns(s.at(e.to).team) {
+				if !s.expired(e) && s.owns(s.at(e.to).team) {
 					return view.Neighbour
 				}
 			}
@@ -159,22 +176,6 @@ func (s *sight) find(id string) (int32, error) {
 		}
 	}
 	return 0, fmt.Errorf("%w: %s", journey.ErrNotFound, id)
-}
-
-// Named reports whether v may read the name of job. Only an admin may read
-// one that is not held.
-func (g *Graph) Named(v view.Viewer, job lineage.Ref) bool {
-	if v.Admin {
-		return true
-	}
-	g.mu.RLock()
-	defer g.mu.RUnlock()
-	return g.named(v, job)
-}
-
-func (g *Graph) named(v view.Viewer, job lineage.Ref) bool {
-	i, ok := g.refs[jobRef(job)]
-	return v.Admin || ok && v.Owns(g.slots[i].team)
 }
 
 // first is when a hop was first seen, as far as the viewer may know: a
@@ -264,7 +265,12 @@ func (s *sight) links(i int32, faded bool) []Link {
 	if n.job != nil {
 		reads, writes, faded = n.in, n.out, false
 	}
-	count := func(e end) bool { return s.class(i) == view.Full || s.owns(s.at(e.to).team) }
+	count := func(e end) bool {
+		if n.job != nil {
+			return !s.gone(e)
+		}
+		return s.class(i) == view.Full || s.owns(s.at(e.to).team)
+	}
 	out := make([]Link, 0, len(reads)+len(writes))
 	for len(reads) > 0 || len(writes) > 0 {
 		access, from := store.Reads, &reads
@@ -303,17 +309,34 @@ func (s *sight) link(n *slot, e end, access store.Access) Link {
 
 // judged is what the viewer may know of a job. A schedule taken from other
 // jobs counts when each is one whose name they may read, or is of the job's
-// own team, whose runs already say when it runs.
+// own team, whose runs already say when it runs. It must have come from the
+// team that has the other job.
 func (s *sight) judged(n *slot) *judged {
-	for _, r := range n.schedulers {
-		if s.g.named(s.v, r) {
-			continue
-		}
-		if i, ok := s.g.refs[jobRef(r)]; !ok || n.team == owner.Unowned || s.at(i).team != n.team {
+	if s.v.Admin {
+		return &n.judged
+	}
+	for _, by := range n.schedulers {
+		o := s.source(n, by.job, by.team)
+		if o == nil || !s.v.Owns(o.team) && (o.team == owner.Unowned || o.team != n.team) {
 			return n.alone
 		}
 	}
 	return &n.judged
+}
+
+// source is the job that a run of n took a reason or a schedule from, which
+// team owned when that was read. It is nil when it is not held, or held of
+// another team. A job nobody owned then may have gained a team since, which is
+// so when it was read after n.
+func (s *sight) source(n *slot, job lineage.Ref, team string) *slot {
+	i, ok := s.g.refs[jobRef(job)]
+	if !ok {
+		return nil
+	}
+	if o := s.at(i); o.team == team || team == owner.Unowned && o.held > n.held {
+		return o
+	}
+	return nil
 }
 
 // facts are a copy of what is known of a job, without what the viewer may
@@ -322,16 +345,28 @@ func (s *sight) judged(n *slot) *judged {
 func (s *sight) facts(n *slot) health.Job {
 	job, full := s.judged(n).facts, s.owns(n.team)
 	secret := func(r health.RunFacts) bool {
-		return !full || r.Reason != "" && !s.g.named(s.v, r.ReasonJob)
+		return !full || r.Reason != "" && !s.reads(n, r)
 	}
 	job.Facts = job.Facts.Clone()
 	for _, r := range []*health.RunFacts{&job.Facts.Newest, &job.Facts.Ended} {
 		if secret(*r) {
 			r.Reason, r.ReasonJob = "", lineage.Ref{}
 		}
+		r.ReasonTeam = "" // which may be the one of an earlier read
 		if !full {
 			r.ID, r.Rows = "", nil
 		}
 	}
 	return job
+}
+
+// reads reports whether the viewer may read the reason that a run of n has.
+// The job that gave it must be theirs, and have been when it was read, unless
+// nobody owned it then.
+func (s *sight) reads(n *slot, r health.RunFacts) bool {
+	if s.v.Admin {
+		return true
+	}
+	o := s.source(n, r.ReasonJob, r.ReasonTeam)
+	return o != nil && s.v.Owns(o.team)
 }

@@ -328,7 +328,7 @@ func TestBoxesFollowTheRule(t *testing.T) {
 	for seed := range uint64(300) {
 		r := rand.New(rand.NewPCG(seed, 1))
 		g := randomLake(r)
-		s := storesrc.New(g.record(t), health.Defaults(), time.Hour, func() time.Time { return boardNow })
+		s := storesrc.NewLevel(g.record(t), health.Defaults(), time.Hour, func() time.Time { return boardNow })
 		for _, l := range g.links {
 			if l.faded {
 				seen["faded edge"]++
@@ -408,7 +408,7 @@ func TestAnOpenedBoxIsFollowed(t *testing.T) {
 	at := boardNow.Add(-time.Hour)
 	b.run("team-b", "between", store.Batch, storetest.RunID(1), at, []string{"a.first"}, []string{"a.end"}, lineage.Complete, "", "")
 	b.run("team-b", "other", store.Batch, storetest.RunID(2), at, []string{"a.second"}, nil, lineage.Complete, "", "")
-	s := storesrc.New(b.st, health.Defaults(), time.Hour, func() time.Time { return boardNow }).Reading(answering{}, time.Second)
+	s := storesrc.NewLevel(b.st, health.Defaults(), time.Hour, func() time.Time { return boardNow }).Reading(answering{}, time.Second)
 	a := view.Viewer{Teams: []string{"team-a"}}
 	j, same, err := s.Follow(ctx, a, storesrc.DatasetID(tableRef("a.end")), journey.Upstream, 3, journey.Through{Side: journey.Upstream, Team: "team-b"})
 	if err != nil {
@@ -447,7 +447,7 @@ func TestNoHiddenNameIsServed(t *testing.T) {
 	streams, boxes := 0, 0
 	for seed := range uint64(4) {
 		g := randomLake(rand.New(rand.NewPCG(seed, 2)))
-		src := storesrc.New(g.record(t), health.Defaults(), 10*time.Millisecond, func() time.Time { return boardNow })
+		src := storesrc.NewLevel(g.record(t), health.Defaults(), 10*time.Millisecond, func() time.Time { return boardNow })
 		q := url.Values{"direction": {"both"}, "depth": {"10"}}
 		for _, team := range []string{"team-a", "team-b", "team-c", "unowned"} {
 			q["through"] = append(q["through"], "upstream:"+team, "downstream:"+team)

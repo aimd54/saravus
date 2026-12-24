@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aimd54/saravus/internal/health"
@@ -31,7 +32,7 @@ var update = flag.Bool("update", false, "rewrite the golden files")
 
 var ctx = context.Background()
 
-func recorded(t *testing.T) *storesrc.Source {
+func recorded(t *testing.T) *storesrc.Level {
 	t.Helper()
 	st := memory.New()
 	for _, r := range storetest.Sales() {
@@ -39,7 +40,7 @@ func recorded(t *testing.T) *storesrc.Source {
 			t.Fatal(err)
 		}
 	}
-	return storesrc.New(st, health.Defaults(), time.Hour, func() time.Time { return storetest.At(5, 0, 0, 0) })
+	return storesrc.NewLevel(st, health.Defaults(), time.Hour, func() time.Time { return storetest.At(5, 0, 0, 0) })
 }
 
 func golden(t *testing.T, name string, v any) {
@@ -175,10 +176,12 @@ func TestSummariesAndHistory(t *testing.T) {
 
 type down struct{ store.Store }
 
-func (down) Graph(context.Context) (store.Graph, error) { return store.Graph{}, store.ErrUnavailable }
+func (down) Changed(context.Context, store.Cursor) ([]store.HopRef, store.Cursor, bool, error) {
+	return nil, "", false, store.ErrUnavailable
+}
 
 func TestAStoreThatCannotBeReached(t *testing.T) {
-	s := storesrc.New(down{memory.New()}, health.Defaults(), time.Hour, time.Now)
+	s := storesrc.NewLevel(down{memory.New()}, health.Defaults(), time.Hour, time.Now)
 	if _, err := s.Journey(ctx, view.Everything(), "j-x", journey.Upstream, 3); !errors.Is(err, journey.ErrUnavailable) {
 		t.Fatalf("journey: %v", err)
 	}
@@ -190,87 +193,53 @@ func TestAStoreThatCannotBeReached(t *testing.T) {
 	}
 }
 
-// runsDown answers the graph but not the runs: every read of runs fails,
-// or with long set, only the long reads a hop's history makes.
-type runsDown struct {
-	store.Store
-	long bool
+// readsDown answers all but the read a hop's history makes.
+type readsDown struct{ store.Store }
+
+func (readsDown) Read(context.Context, func(context.Context, store.Reader) error) error {
+	return store.ErrUnavailable
 }
 
-func (r runsDown) JobRuns(ctx context.Context, job lineage.Ref, n int) ([]store.JobRun, error) {
-	if !r.long || n > 100 {
-		return nil, store.ErrUnavailable
-	}
-	return r.Store.JobRuns(ctx, job, n)
-}
-
-func (r runsDown) AllJobRuns(ctx context.Context, n int) (map[lineage.Ref][]store.JobRun, error) {
-	if !r.long || n > 100 {
-		return nil, store.ErrUnavailable
-	}
-	return r.Store.AllJobRuns(ctx, n)
-}
-
-func TestAStoreThatLosesTheRunsIsUnavailable(t *testing.T) {
+func TestAHistoryNeedsTheStore(t *testing.T) {
 	st := memory.New()
 	for _, r := range storetest.Sales() {
 		if _, err := st.Record(ctx, r); err != nil {
 			t.Fatal(err)
 		}
 	}
-	s := storesrc.New(runsDown{Store: st}, health.Defaults(), time.Hour, time.Now)
-	if _, err := s.Journey(ctx, view.Everything(), storesrc.JobID(storetest.Dash), journey.Upstream, 3); !errors.Is(err, journey.ErrUnavailable) {
+	s := storesrc.NewLevel(readsDown{st}, health.Defaults(), time.Hour, time.Now)
+	if _, err := s.Journey(ctx, view.Everything(), storesrc.JobID(storetest.Dash), journey.Upstream, 3); err != nil {
 		t.Fatalf("journey: %v", err)
 	}
-	if _, err := s.Summaries(ctx, view.Everything()); !errors.Is(err, journey.ErrUnavailable) {
-		t.Fatalf("summaries: %v", err)
-	}
-	long := storesrc.New(runsDown{Store: st, long: true}, health.Defaults(), time.Hour, time.Now)
-	if _, err := long.Journey(ctx, view.Everything(), storesrc.JobID(storetest.Dash), journey.Upstream, 3); err != nil {
-		t.Fatalf("journey with short reads answered: %v", err)
-	}
 	for _, id := range []string{storesrc.JobID(storetest.Spark), storesrc.DatasetID(storetest.Gold)} {
-		if _, err := long.History(ctx, view.Everything(), id); !errors.Is(err, journey.ErrUnavailable) {
+		if _, err := s.History(ctx, view.Everything(), id); !errors.Is(err, journey.ErrUnavailable) {
 			t.Fatalf("history of %s: %v", id, err)
 		}
 	}
 }
 
 func TestSubscribeTellsEventsFromRefreshes(t *testing.T) {
-	st := memory.New()
-	s := storesrc.New(st, health.Defaults(), time.Hour, time.Now)
-	refreshes, events, stop := s.Subscribe()
-	defer stop()
-	if _, err := st.Record(ctx, storetest.Sales()[0]); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-events:
-	case <-refreshes:
-		t.Fatal("a recorded event was told as a refresh")
-	case <-time.After(5 * time.Second):
-		t.Fatal("not told of a recorded event")
-	}
-	// An event nobody has taken yet must not hide the refresh.
-	st = memory.New()
-	quick := storesrc.New(st, health.Defaults(), 50*time.Millisecond, time.Now)
-	refreshes, events, qstop := quick.Subscribe()
-	defer qstop()
-	if _, err := st.Record(ctx, storetest.Sales()[0]); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		select {
-		case <-refreshes:
-		case <-time.After(5 * time.Second):
-			t.Fatal("not told of the refresh")
+	synctest.Test(t, func(t *testing.T) {
+		st := memory.New()
+		s := keep(t, st, 50*time.Millisecond)
+		refreshes, events, stop := s.Subscribe()
+		defer stop()
+		<-events // the first load
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if len(refreshes) != 1 || len(events) != 0 {
+			t.Fatalf("nothing recorded: %d refreshes and %d events wait", len(refreshes), len(events))
 		}
-	}
-	select {
-	case <-events:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the recorded event was lost to the refreshes")
-	}
+		if _, err := st.Record(ctx, storetest.Sales()[0]); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		// An event nobody has taken yet does not hide the refresh.
+		if len(refreshes) != 1 || len(events) != 1 {
+			t.Fatalf("an event recorded: %d refreshes and %d events wait", len(refreshes), len(events))
+		}
+	})
 }
 
 // A nightly job fails, its table falls due, the dashboard is at risk, and a
@@ -309,7 +278,7 @@ func TestAnIncident(t *testing.T) {
 		})
 	}
 	var now time.Time
-	s := storesrc.New(st, health.Defaults(), 15*time.Second, func() time.Time { return now })
+	s := storesrc.NewLevel(st, health.Defaults(), 15*time.Second, func() time.Time { return now })
 	see := func(at time.Time, want map[string]string, risk string, flow journey.Flow) {
 		t.Helper()
 		now = at

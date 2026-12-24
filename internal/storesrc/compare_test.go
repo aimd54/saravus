@@ -229,7 +229,7 @@ func TestDrawnAsTheReference(t *testing.T) {
 		r := rand.New(rand.NewPCG(seed, 5))
 		g := randomLake(r)
 		st := g.recordRuns(t, r)
-		src := storesrc.New(st, health.Defaults(), time.Hour, func() time.Time { return boardNow })
+		src := storesrc.NewLevel(st, health.Defaults(), time.Hour, func() time.Time { return boardNow })
 		// The last job to write a table, hidden or not, is known by the ID an
 		// engine gave its runs.
 		asked := &steady{engine: func(table string) string {
@@ -241,12 +241,12 @@ func TestDrawnAsTheReference(t *testing.T) {
 			}
 			return by
 		}}
-		live := storesrc.New(st, health.Defaults(), time.Hour, func() time.Time { return boardNow }).Reading(asked, time.Minute)
+		live := storesrc.NewLevel(st, health.Defaults(), time.Hour, func() time.Time { return boardNow }).Reading(asked, time.Minute)
 		names := slices.Concat(g.jobs, g.tables)
 		for _, v := range viewers {
 			v.As = person(fmt.Sprint("a person of ", v.Teams))
 			got, gotErr := src.Summaries(ctx, v)
-			want, wantErr := storesrc.Reference{Source: src}.Summaries(ctx, v)
+			want, wantErr := storesrc.Reference{Source: src.Source}.Summaries(ctx, v)
 			what := fmt.Sprintf("graph %d, seen by %v", seed, v.Teams)
 			g.hiddenIn(t, v, same(t, what+", the list", got, gotErr, want, wantErr), what)
 			seen["summary"] += len(got.Journeys)
@@ -261,11 +261,11 @@ func TestDrawnAsTheReference(t *testing.T) {
 						through = append(through, one)
 					}
 				}
-				s := []*storesrc.Source{src, live}[k%2]
+				s := []*storesrc.Level{src, live}[k%2]
 				what := fmt.Sprintf("%s, %s %q %d through %v, live %v", what, root, dir, depth, through, s == live)
 				got, gotErr := s.Journey(ctx, v, g.id(root), dir, depth, through...)
 				questions := asked.questions()
-				want, wantErr := storesrc.Reference{Source: s}.Journey(ctx, v, g.id(root), dir, depth, through...)
+				want, wantErr := storesrc.Reference{Source: s.Source}.Journey(ctx, v, g.id(root), dir, depth, through...)
 				if again := asked.questions(); !slices.Equal(questions, again) {
 					t.Fatalf("%s: asked %q, want %q", what, questions, again)
 				}
@@ -279,7 +279,7 @@ func TestDrawnAsTheReference(t *testing.T) {
 				}
 
 				hist, gotErr := src.History(ctx, v, g.id(root))
-				old, wantErr := storesrc.Reference{Source: src}.History(ctx, v, g.id(root))
+				old, wantErr := storesrc.Reference{Source: src.Source}.History(ctx, v, g.id(root))
 				body = same(t, what+", the history", hist, gotErr, old, wantErr)
 				if gotErr == nil {
 					g.hiddenIn(t, v, body, what+", the history")
@@ -384,11 +384,11 @@ func TestTheSearchBehindABoxEndsAsTheReference(t *testing.T) {
 		b.run("team-a", "mine", store.Batch, storetest.RunID(3), at, []string{"a.root"}, []string{"a.two"}, lineage.Complete, "", "")
 		b.run("team-b", "first", store.Batch, storetest.RunID(1), at, []string{"a.root", "a.two"}, tables, lineage.Complete, "", "")
 		b.run("team-b", "second", store.Batch, storetest.RunID(2), at, []string{tables[len(tables)-1]}, []string{"a.end"}, lineage.Complete, "", "")
-		src := storesrc.New(b.st, health.Defaults(), time.Hour, func() time.Time { return boardNow })
+		src := storesrc.NewLevel(b.st, health.Defaults(), time.Hour, func() time.Time { return boardNow })
 		for _, through := range [][]journey.Through{nil, {{Side: journey.Downstream, Team: "team-b"}}} {
 			root := storesrc.DatasetID(tableRef("a.root"))
 			got, gotErr := src.Journey(ctx, a, root, journey.Downstream, 3, through...)
-			want, wantErr := storesrc.Reference{Source: src}.Journey(ctx, a, root, journey.Downstream, 3, through...)
+			want, wantErr := storesrc.Reference{Source: src.Source}.Journey(ctx, a, root, journey.Downstream, 3, through...)
 			same(t, fmt.Sprintf("%d hidden hops through %v", tc.hidden, through), got, gotErr, want, wantErr)
 			found := slices.ContainsFunc(got.Hops, func(h journey.Hop) bool { return h.Name == "a.end" })
 			box := got.Hops[slices.IndexFunc(got.Hops, func(h journey.Hop) bool { return h.Box != nil })].Box

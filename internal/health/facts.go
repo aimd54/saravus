@@ -73,8 +73,10 @@ type RunFacts struct {
 	// Reason is the Excerpt of the run's error. It is one space when the
 	// error is blank, and empty without an error.
 	Reason string
-	// ReasonJob is the job whose run gave the error.
-	ReasonJob lineage.Ref
+	// ReasonJob is the job whose run gave the error, and ReasonTeam the team
+	// that owned it then.
+	ReasonJob  lineage.Ref
+	ReasonTeam string
 }
 
 // RecentRun is a run as its bar shows it. Seconds is 0 when its start or
@@ -85,7 +87,7 @@ type RecentRun struct {
 }
 
 func runFacts(run store.JobRun) RunFacts {
-	f := RunFacts{ID: run.ID, Start: run.Start, End: run.End, Outcome: run.Outcome, Rows: run.Rows, ReasonJob: run.ReasonJob}
+	f := RunFacts{ID: run.ID, Start: run.Start, End: run.End, Outcome: run.Outcome, Rows: run.Rows, ReasonJob: run.ReasonJob, ReasonTeam: run.ReasonTeam}
 	if run.Reason != "" {
 		if f.Reason = Excerpt(run.Reason); f.Reason == "" {
 			f.Reason = " "

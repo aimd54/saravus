@@ -6,7 +6,9 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -19,6 +21,8 @@ import (
 	"github.com/aimd54/saravus/internal/prom"
 	"github.com/aimd54/saravus/internal/server"
 	"github.com/aimd54/saravus/internal/session"
+	"github.com/aimd54/saravus/internal/store"
+	"github.com/aimd54/saravus/internal/store/postgres"
 	"github.com/aimd54/saravus/internal/storesrc"
 	"github.com/aimd54/saravus/internal/token"
 	"github.com/aimd54/saravus/internal/view"
@@ -32,6 +36,7 @@ func newWebCmd() *cobra.Command {
 		Use:   "web",
 		Short: "Serve the interface over the recorded journeys",
 		Long: "Serve the interface and the journey API over the journeys recorded in Postgres.\n" +
+			"It holds their hops in memory, and answers from there while Postgres cannot be reached.\n" +
 			"Without a login section in its configuration it shows every team's names to whoever can\n" +
 			"reach it, so it listens on loopback by default.",
 		Args: cobra.NoArgs,
@@ -64,7 +69,7 @@ func newWebCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			st, err := openStore(ctx, url)
+			st, err := postgres.Open(ctx, url)
 			if err != nil {
 				return err
 			}
@@ -73,19 +78,57 @@ func newWebCmd() *cobra.Command {
 			if reader != nil {
 				src.Reading(reader, within)
 			}
-			o := server.Options{Ready: st.Ping, Alive: alive, Login: login}
+			o := server.Options{Ready: src.Ready, Alive: alive, Login: login}
 			if login == nil {
 				o.Viewer = func(context.Context) view.Viewer { return view.Everything() }
 			}
-			return serve(ctx, ctx, cmd, "web", addr, server.New(src, ui, log, o))
+			ctx, stop := context.WithCancelCause(ctx)
+			var kept sync.WaitGroup
+			kept.Go(func() { stop(keepLevel(ctx, st, src, log)) })
+			err = serve(ctx, ctx, cmd, "web", addr, server.New(src, ui, log, o))
+			stop(nil)
+			kept.Wait()
+			if cause := context.Cause(ctx); err == nil && !errors.Is(cause, context.Canceled) {
+				err = cause
+			}
+			return err
 		},
 	}
 	f := cmd.Flags()
 	f.StringVar(&cfgPath, "config", "", "the configuration file, for its health, metrics, catalog, login and ownership sections")
 	f.StringVar(&addr, "addr", "127.0.0.1:8080", "address to listen on")
-	f.DurationVar(&refresh, "refresh", 15*time.Second, "how often open views are refreshed when no event arrives")
+	f.DurationVar(&refresh, "refresh", 15*time.Second, "how often open views are refreshed when no event arrives; above 5m, a quiet view says that its data is old")
 	f.DurationVar(&alive, "alive-every", 10*time.Second, "how often a live stream says it is still there")
 	return cmd
+}
+
+// keepLevel brings the database to this binary's schema, waiting for it to
+// answer, then holds src level with it until ctx is done.
+func keepLevel(ctx context.Context, st *postgres.Store, src *storesrc.Source, log *slog.Logger) error {
+	wait := time.Second
+	for {
+		err := st.Migrate(ctx)
+		if err == nil {
+			break
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+		if !errors.Is(err, store.ErrUnavailable) {
+			return fmt.Errorf("migrating the database: %w", err)
+		}
+		if wait == time.Second {
+			log.Warn("the store cannot be reached yet", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(wait):
+		}
+		wait = min(2*wait, 10*time.Second)
+	}
+	src.Keep(ctx, log)
+	return nil
 }
 
 // healthRules reads the health section of the file at path, or gives the

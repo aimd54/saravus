@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -259,10 +260,12 @@ func (s *Source) journey(q graph.Query, d *drawing) journey.Journey {
 
 // read asks about the hops of d all at once, within one deadline, and gives
 // d with those hops judged again by the answers and risk marked again. d
-// stays as it was.
+// stays as it was. It asks only about a hop that the store says has the team
+// it is held with: the answers are of now, and so must be who may see them.
 func (s *Source) read(ctx context.Context, v view.Viewer, now time.Time, d *drawing) *drawing {
 	ctx, cancel := context.WithTimeout(ctx, s.within)
 	defer cancel()
+	owned := s.owned(ctx, d)
 	type reading struct {
 		asked   bool
 		verdict health.Verdict
@@ -271,6 +274,9 @@ func (s *Source) read(ctx context.Context, v view.Viewer, now time.Time, d *draw
 	got := make([]reading, len(d.Hops))
 	var wg sync.WaitGroup
 	for i, h := range d.Hops {
+		if !owned[i] {
+			continue
+		}
 		switch d.hops[i].Kind {
 		case journey.KindStream:
 			wg.Go(func() {
@@ -282,7 +288,7 @@ func (s *Source) read(ctx context.Context, v view.Viewer, now time.Time, d *draw
 				var names []string
 				var lags []health.Answer
 				for _, l := range h.Links {
-					if l.Edge.Access != store.Reads || l.Kind != store.Stream {
+					if !streams(l) {
 						continue
 					}
 					lag := s.live.Lag(ctx, v.As, l.Ask().Name, l.Team)
@@ -319,3 +325,45 @@ func (s *Source) read(ctx context.Context, v view.Viewer, now time.Time, d *draw
 	out.markRisk()
 	return out
 }
+
+// owned tells of each hop of d whether the store says now that it, and every
+// job whose lag is asked for it, have the teams they are held with. None has
+// when the store cannot say.
+func (s *Source) owned(ctx context.Context, d *drawing) []bool {
+	held := make([]map[store.HopRef]string, len(d.Hops))
+	var refs []store.HopRef
+	for i, h := range d.Hops {
+		switch d.hops[i].Kind {
+		case journey.KindStream:
+			held[i] = map[store.HopRef]string{h.Ref(): h.Job.Team}
+		case journey.KindTable, journey.KindTopic:
+			held[i] = map[store.HopRef]string{h.Ref(): h.Dataset.Team}
+			for _, l := range h.Links {
+				if d.hops[i].Kind == journey.KindTopic && streams(l) {
+					held[i][jobRef(l.Ask())] = l.Team
+				}
+			}
+		}
+		refs = slices.AppendSeq(refs, maps.Keys(held[i]))
+	}
+	out := make([]bool, len(held))
+	if len(refs) == 0 {
+		return out
+	}
+	teams, err := s.st.Teams(ctx, refs)
+	if err != nil {
+		return out
+	}
+	for i, h := range held {
+		out[i] = true
+		for r, team := range h {
+			if now, ok := teams[r]; !ok || now != team {
+				out[i] = false
+			}
+		}
+	}
+	return out
+}
+
+// streams reports whether a topic's lag is asked for the job at l.
+func streams(l graph.Link) bool { return l.Edge.Access == store.Reads && l.Kind == store.Stream }

@@ -75,6 +75,7 @@ func (w whole) upstream(t *testing.T, id, name string) journey.Hop {
 	t.Helper()
 	now := time.Date(2026, 12, 23, 23, 30, 0, 0, time.UTC)
 	src := storesrc.New(w.store, health.Defaults(), time.Hour, func() time.Time { return now })
+	loaded(t, src)
 	j, err := src.Journey(context.Background(), view.Everything(), id, journey.Upstream, 3)
 	if err != nil {
 		t.Fatal(err)
@@ -119,5 +120,25 @@ func failedThenSucceeded(t *testing.T, st store.Store) {
 	}
 	if len(g.Jobs) != 1 || len(g.Datasets) != 2 || len(g.Edges) != 2 {
 		t.Errorf("recorded %+v", g)
+	}
+}
+
+// loaded makes src hold what its store holds now.
+func loaded(t *testing.T, src *storesrc.Source) {
+	t.Helper()
+	ctx, stop := context.WithTimeout(context.Background(), 30*time.Second)
+	defer stop()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		src.Keep(ctx, slog.New(slog.DiscardHandler))
+	}()
+	for src.Ready(ctx) != nil && ctx.Err() == nil {
+		time.Sleep(5 * time.Millisecond)
+	}
+	stop()
+	<-done
+	if err := src.Ready(ctx); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -17,7 +17,8 @@ import (
 	"github.com/aimd54/saravus/internal/view"
 )
 
-// held is a store that answers at once, so that drawing alone is timed.
+// held is a store that answers at once and never changes, so that drawing
+// alone is timed.
 type held struct {
 	store.Store
 	graph store.Graph
@@ -27,6 +28,46 @@ type held struct {
 func (h held) Graph(context.Context) (store.Graph, error) { return h.graph, nil }
 func (h held) AllJobRuns(context.Context, int) (map[lineage.Ref][]store.JobRun, error) {
 	return h.runs, nil
+}
+
+func (h held) Changed(_ context.Context, since store.Cursor) ([]store.HopRef, store.Cursor, bool, error) {
+	return nil, "read", since == "", nil
+}
+
+func (h held) Owners(context.Context) (map[store.HopRef]string, error) {
+	owners := map[store.HopRef]string{}
+	for _, d := range h.graph.Datasets {
+		owners[store.HopRef{Kind: store.DatasetHop, Ref: d.Ref}] = d.Team
+	}
+	for _, j := range h.graph.Jobs {
+		owners[store.HopRef{Kind: store.JobHop, Ref: j.Ref}] = j.Team
+	}
+	return owners, nil
+}
+
+func (h held) Hops(_ context.Context, refs []store.HopRef, _ int) (store.Hops, error) {
+	named := map[store.HopRef]bool{}
+	for _, r := range refs {
+		named[r] = true
+	}
+	out := store.Hops{Runs: map[lineage.Ref][]store.JobRun{}}
+	for _, d := range h.graph.Datasets {
+		if named[store.HopRef{Kind: store.DatasetHop, Ref: d.Ref}] {
+			out.Datasets = append(out.Datasets, d)
+		}
+	}
+	for _, j := range h.graph.Jobs {
+		if named[store.HopRef{Kind: store.JobHop, Ref: j.Ref}] {
+			out.Jobs = append(out.Jobs, j)
+			out.Runs[j.Ref] = h.runs[j.Ref]
+		}
+	}
+	for _, e := range h.graph.Edges {
+		if named[store.HopRef{Kind: store.JobHop, Ref: e.Job}] || named[store.HopRef{Kind: store.DatasetHop, Ref: e.Dataset}] {
+			out.Edges = append(out.Edges, e)
+		}
+	}
+	return out, nil
 }
 
 // chains is a store of jobs in rows of ten, each reading the table of the
@@ -52,18 +93,20 @@ func chains(jobs int) held {
 	return h
 }
 
-// BenchmarkDraw times drawing alone, beside the reference.
+// BenchmarkDraw times drawing from the graph held, beside the reference,
+// which reads the whole store.
 func BenchmarkDraw(b *testing.B) {
 	type drawer interface {
 		Journey(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int, through ...journey.Through) (journey.Journey, error)
 		Summaries(ctx context.Context, v view.Viewer) (journey.Summaries, error)
 	}
 	for _, jobs := range []int{100, 1000, 5000} {
-		src := storesrc.New(chains(jobs), health.Defaults(), time.Hour, func() time.Time { return boardNow })
+		src := storesrc.NewLevel(chains(jobs), health.Defaults(), time.Hour, func() time.Time { return boardNow })
+		src.Level(ctx)
 		for _, with := range []struct {
 			name string
 			drawer
-		}{{"index", src}, {"reference", storesrc.Reference{Source: src}}} {
+		}{{"index", src.Source}, {"reference", storesrc.Reference{Source: src.Source}}} {
 			b.Run(fmt.Sprintf("journey/%d/%s", jobs, with.name), func(b *testing.B) {
 				root := storesrc.DatasetID(tableRef("t00000.10"))
 				for b.Loop() {

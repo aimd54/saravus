@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/aimd54/saravus/internal/graph"
@@ -37,6 +38,7 @@ const (
 // Source is a server.Source over a store.
 type Source struct {
 	st      store.Store
+	drawn   atomic.Pointer[drawn] // nil until a whole graph is held
 	changes watch
 	now     func() time.Time
 	refresh time.Duration
@@ -66,11 +68,12 @@ func (s *Source) Reading(l Live, within time.Duration) *Source {
 }
 
 // New returns a source that judges hops by rules, and refreshes open
-// views within a second or so of a recorded event, and every refresh.
+// views within a second or so of a recorded event, and every refresh. It
+// draws nothing until Keep has loaded the graph.
 func New(st store.Store, rules health.Rules, refresh time.Duration, now func() time.Time) *Source {
 	key := make([]byte, 32)
 	_, _ = rand.Read(key) // never fails
-	return &Source{st: st, changes: watch{st: st}, rules: rules, refresh: refresh, now: now, key: key}
+	return &Source{st: st, rules: rules, refresh: refresh, now: now, key: key}
 }
 
 // DatasetID is a dataset's hop ID.
@@ -94,8 +97,12 @@ func (s *Source) Journey(ctx context.Context, v view.Viewer, root string, dir jo
 // Follow is Journey, with what tells whether the recorded events still draw
 // it the same.
 func (s *Source) Follow(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int, through ...journey.Through) (journey.Journey, func(context.Context, view.Viewer) (bool, error), error) {
-	q := graph.Query{Now: s.now(), Root: root, Direction: dir, Depth: depth, Through: through}
-	d, err := s.around(ctx, v, q)
+	held, err := s.current()
+	if err != nil {
+		return journey.Journey{}, nil, err
+	}
+	q := graph.Query{Now: held.level, Clock: s.now(), Root: root, Direction: dir, Depth: depth, Through: through}
+	d, err := s.around(held.graph, v, q)
 	if err != nil {
 		return journey.Journey{}, nil, err
 	}
@@ -104,10 +111,14 @@ func (s *Source) Follow(ctx context.Context, v view.Viewer, root string, dir jou
 	if err != nil {
 		return journey.Journey{}, nil, err
 	}
-	// Judged at the same instant, two drawings differ only by what was
+	// Judged at the same instants, two drawings differ only by what was
 	// recorded between them.
-	same := func(ctx context.Context, v view.Viewer) (bool, error) {
-		d, err := s.around(ctx, v, q)
+	same := func(_ context.Context, v view.Viewer) (bool, error) {
+		held, err := s.current()
+		if err != nil {
+			return false, err
+		}
+		d, err := s.around(held.graph, v, q)
 		if err != nil {
 			return false, err
 		}
@@ -126,34 +137,8 @@ func digest(j journey.Journey) ([sha256.Size]byte, error) {
 	return sha256.Sum256(b), err
 }
 
-// recorded reads the whole graph from the store.
-func (s *Source) recorded(ctx context.Context) (*graph.Graph, error) {
-	g, err := s.st.Graph(ctx)
-	if err != nil {
-		return nil, wrap(err)
-	}
-	runs, err := s.st.AllJobRuns(ctx, judgedRuns)
-	if err != nil {
-		return nil, wrap(err)
-	}
-	refs := make([]store.HopRef, 0, len(g.Datasets)+len(g.Jobs))
-	for _, d := range g.Datasets {
-		refs = append(refs, store.HopRef{Kind: store.DatasetHop, Ref: d.Ref})
-	}
-	for _, j := range g.Jobs {
-		refs = append(refs, store.HopRef{Kind: store.JobHop, Ref: j.Ref})
-	}
-	out := graph.New(s.rules)
-	out.Apply(refs, store.Hops{Graph: g, Runs: runs})
-	return out, nil
-}
-
 // around draws the hops of the journey the recorded events alone give.
-func (s *Source) around(ctx context.Context, v view.Viewer, q graph.Query) (*drawing, error) {
-	g, err := s.recorded(ctx)
-	if err != nil {
-		return nil, err
-	}
+func (s *Source) around(g *graph.Graph, v view.Viewer, q graph.Query) (*drawing, error) {
 	q.Viewer = v
 	d, err := g.Around(q)
 	if err != nil {
@@ -162,14 +147,14 @@ func (s *Source) around(ctx context.Context, v view.Viewer, q graph.Query) (*dra
 	return s.draw(d, q.Now), nil
 }
 
-func (s *Source) Summaries(ctx context.Context, v view.Viewer) (journey.Summaries, error) {
-	g, err := s.recorded(ctx)
+func (s *Source) Summaries(_ context.Context, v view.Viewer) (journey.Summaries, error) {
+	held, err := s.current()
 	if err != nil {
 		return journey.Summaries{}, err
 	}
-	now := s.now()
+	g, now := held.graph, held.level
 	out := journey.Summaries{ObservedAt: now.UTC(), Journeys: []journey.Summary{}}
-	for _, h := range s.draw(g.Ends(v, now), now).hops {
+	for _, h := range s.draw(g.Ends(v, now, s.now()), now).hops {
 		out.Journeys = append(out.Journeys, journey.Summary{ID: h.ID, Role: h.Role, Kind: h.Kind, KindLabel: h.KindLabel,
 			Name: h.Name, Team: h.Team, State: h.State, Figure: h.Figure, AtRisk: h.AtRisk})
 	}
@@ -182,51 +167,90 @@ func (s *Source) Summaries(ctx context.Context, v view.Viewer) (journey.Summarie
 // withhold removes from a run what the viewer may not read: the ID, the
 // parent, the error and the rows of a hidden job's run, whose count covers
 // every table it wrote, and the reason a run takes from one.
-func (s *Source) withhold(g *graph.Graph, v view.Viewer, full bool, r store.JobRun) store.JobRun {
+func (s *Source) withhold(v view.Viewer, full bool, r store.JobRun) store.JobRun {
 	if !full {
 		// Two jobs' runs of one ID get two pseudonyms.
 		r.ID = view.Pseudonym(s.key, "r", r.ID+"\x00"+r.Job.Namespace+"\x00"+r.Job.Name)
 		r.Parent, r.ParentJob, r.Error, r.Reason, r.Rows = "", lineage.Ref{}, "", "", nil
 	}
-	if !g.Named(v, r.ReasonJob) {
+	if !v.Admin && !v.Owns(r.ReasonTeam) {
 		r.Reason = ""
 	}
 	return r
 }
 
-func (s *Source) History(ctx context.Context, v view.Viewer, hopID string) (journey.History, error) {
-	g, err := s.recorded(ctx)
-	if err != nil {
-		return journey.History{}, err
-	}
-	now := s.now()
-	d, err := g.Hop(v, now, hopID)
-	if err != nil {
-		return journey.History{}, err
-	}
-	hop := d.Hops[0]
-	type writer struct {
-		job  lineage.Ref
-		full bool
-	}
-	var jobs []writer
-	if hop.Job != nil {
-		jobs = []writer{{hop.Job.Ref, true}}
-	}
-	for _, l := range hop.Links {
-		if hop.Dataset != nil && l.Edge.Access == store.Writes {
-			jobs = append(jobs, writer{l.Ask(), l.Full})
-		}
-	}
-	var runs []store.JobRun
-	for _, j := range jobs {
-		rs, err := s.st.JobRuns(ctx, j.job, historyRuns)
+func jobRef(r lineage.Ref) store.HopRef { return store.HopRef{Kind: store.JobHop, Ref: r} }
+
+// runs reads the runs a history of hop lists, with whatever v may not read
+// removed. Who may read them is decided from the same read of the store as
+// gives them, and never from the graph held, which may be older: the hop can
+// have gone to another team since.
+func (s *Source) runs(ctx context.Context, v view.Viewer, now time.Time, hop store.HopRef) ([]store.JobRun, error) {
+	var out []store.JobRun
+	err := s.st.Read(ctx, func(ctx context.Context, r store.Reader) error {
+		h, err := r.Hops(ctx, []store.HopRef{hop}, judgedRuns)
 		if err != nil {
-			return journey.History{}, wrap(err)
+			return err
 		}
-		for _, r := range rs {
-			runs = append(runs, s.withhold(g, v, j.full, r))
+		// What v sees of a dataset follows from the jobs that wrote it, or
+		// for another team's from their own jobs.
+		var jobs []store.HopRef
+		if len(h.Datasets) > 0 {
+			full := v.Admin || v.Owns(h.Datasets[0].Team)
+			for _, e := range h.Edges {
+				if j := jobRef(e.Job); full && e.Access == store.Writes || !full && v.Owns(h.Teams[j]) {
+					jobs = append(jobs, j)
+				}
+			}
 		}
+		g := graph.New(s.rules)
+		g.Apply([]store.HopRef{hop}, h)
+		if len(jobs) > 0 {
+			around, err := r.Hops(ctx, jobs, judgedRuns)
+			if err != nil {
+				return err
+			}
+			g.Apply(jobs, around)
+		}
+		d, err := g.Hop(v, now, now, graph.ID(hop))
+		if err != nil {
+			return err
+		}
+		read := func(job lineage.Ref, full bool) error {
+			rs, err := r.JobRuns(ctx, job, historyRuns)
+			for _, run := range rs {
+				out = append(out, s.withhold(v, full, run))
+			}
+			return err
+		}
+		if hop.Kind == store.JobHop {
+			return read(hop.Ref, true)
+		}
+		for _, l := range d.Hops[0].Links {
+			if l.Edge.Access == store.Writes {
+				if err := read(l.Ask(), l.Full); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	return out, wrap(err)
+}
+
+func (s *Source) History(ctx context.Context, v view.Viewer, hopID string) (journey.History, error) {
+	held, err := s.current()
+	if err != nil {
+		return journey.History{}, err
+	}
+	now, clock := held.level, s.now()
+	d, err := held.graph.Hop(v, now, clock, hopID)
+	if err != nil {
+		return journey.History{}, err
+	}
+	runs, err := s.runs(ctx, v, clock, d.Hops[0].Ref())
+	if err != nil {
+		return journey.History{}, err
 	}
 	at := func(r store.JobRun) time.Time {
 		if r.Start != nil {

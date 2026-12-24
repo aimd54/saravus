@@ -58,10 +58,16 @@ type node struct {
 	dataset *store.Dataset // one of the two is set
 	job     *store.Job
 	judged  // of job
-	// schedulers are the other jobs whose runs gave those of job a schedule.
+	// schedulers are the other jobs whose runs gave those of job a schedule,
+	// each with the team it had when they were read.
 	// alone is what the runs of job say without it, nil when there are none.
-	schedulers []lineage.Ref
+	schedulers []scheduler
 	alone      *judged
+}
+
+type scheduler struct {
+	job  lineage.Ref
+	team string
 }
 
 // judged is what is known of a job, and what its state and those of the

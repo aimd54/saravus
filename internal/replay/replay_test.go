@@ -194,6 +194,7 @@ func replayTwice(t *testing.T, st store.Store) {
 
 	// From Kafka to the dashboard and to Trino's table, across four engines.
 	src := storesrc.New(r.st, health.Defaults(), time.Hour, func() time.Time { return time.Date(2026, 12, 15, 18, 0, 0, 0, time.UTC) })
+	loaded(t, src)
 	gold := lineage.Ref{Namespace: "iceberg://lakehouse", Name: "lake.gold.revenue"}
 	j, err := src.Journey(ctx, view.Everything(), storesrc.DatasetID(gold), journey.Both, 4)
 	if err != nil {
@@ -482,4 +483,24 @@ func replaysAListedSender(t *testing.T, st store.Store) {
 		t.Fatalf("%+v, want both repeats", res)
 	}
 	wantJob("replayed again", "team-sales")
+}
+
+// loaded makes src hold what its store holds now.
+func loaded(t *testing.T, src *storesrc.Source) {
+	t.Helper()
+	ctx, stop := context.WithTimeout(context.Background(), 30*time.Second)
+	defer stop()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		src.Keep(ctx, slog.New(slog.DiscardHandler))
+	}()
+	for src.Ready(ctx) != nil && ctx.Err() == nil {
+		time.Sleep(5 * time.Millisecond)
+	}
+	stop()
+	<-done
+	if err := src.Ready(ctx); err != nil {
+		t.Fatal(err)
+	}
 }
