@@ -21,10 +21,11 @@ describe('silhouettes', () => {
     expect(flatness(CARD.height - 1)).toBe(0);
     expect(flatness(UNFOLDED.height + 1)).toBe(1);
   });
-  it('only a job has a side an edge enters inside the card', () => {
+  it('an edge ends inside a job, short of a box, and on the side of any other card', () => {
     expect(entryInset('job', 0)).toBe(5);
     expect(entryInset('job', 0.5)).toBe(2.5);
     expect(entryInset('job', 1)).toBe(0);
+    expect(entryInset('collapsed', 0)).toBe(-3);
     expect(entryInset('dataset', 0)).toBe(0);
   });
   it('each role has its own shape', () => {

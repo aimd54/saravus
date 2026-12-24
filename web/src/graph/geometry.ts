@@ -39,9 +39,16 @@ export function chevron(x: number, y: number, w: number, h: number, flat = 0) {
  *  for the arrowhead's tip and the widest outline. */
 const NOTCH_GAP = 4;
 
+/** Between the end of an edge and the side of a collapsed box: room for the
+ *  arrowhead's tip and the outline. */
+const BOX_GAP = 3;
+
 /** How far inside the card's left side an edge ends: in a job's notch,
- *  short of its outline, else on the side. */
-export const entryInset = (role: Role, flat: number) => (role === 'job' ? (NOTCH - NOTCH_GAP) * (1 - flat) : 0);
+ *  short of its outline, before a collapsed box, else on the side. */
+export function entryInset(role: Role, flat: number) {
+  if (role === 'job') return (NOTCH - NOTCH_GAP) * (1 - flat);
+  return role === 'collapsed' ? -BOX_GAP : 0;
+}
 
 /** The straight run that ends every edge into a job: the edges meet outside
  *  the notch and enter it as one line, longer than the arrowhead. */

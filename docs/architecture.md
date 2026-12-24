@@ -819,8 +819,8 @@ ends tell similar names apart, and the full name stays in its title.
 
 A box shows its label, its team and "owns this part", or "no team owns this
 part" for `unowned`. It has no state and does not unfold. When it continues,
-a `+` button on its far side opens it, and `-` closes it. An opened box
-that has more says "more not shown". One that shows nothing says "nothing to
+a `+` button opens it, and `-` closes it. The button lies below the box,
+toward the side it opens on, clear of the edges. An opened box that has more says "more not shown". One that shows nothing says "nothing to
 show", and a banner says whether nothing was found or the search stopped
 before it found anything. Opening draws the journey again, and the focus
 stays on the button.

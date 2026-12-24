@@ -1,6 +1,7 @@
 // Copyright The saravus Authors
 // SPDX-License-Identifier: Apache-2.0
 
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 const CROSSING = '/journey/delivery-performance?direction=upstream&depth=7';
@@ -112,3 +113,67 @@ test('opening a box or closing it ends a freeze, and a frozen view keeps the ban
   await laidOut(page, 7);
   await expect(freeze).toBeEnabled();
 });
+
+// The demo's boxes lie upstream. Turned round, the same journey has them
+// downstream.
+interface Wire { direction: string; hops: { box?: { side: string } }[]; edges: { id: string; from: string; to: string }[] }
+async function serve(page: Page, side: 'upstream' | 'downstream', opened: boolean) {
+  const j = JSON.parse(readFileSync(`../internal/demo/testdata/journey-${opened ? 'through' : 'crossing'}.json`, 'utf8')) as Wire;
+  if (side === 'downstream') {
+    j.direction = side;
+    for (const h of j.hops) if (h.box) h.box.side = side;
+    j.edges = j.edges.map((e) => ({ ...e, id: `${e.to}>${e.from}`, from: e.to, to: e.from }));
+  }
+  const body = JSON.stringify(j);
+  await page.route(/\/api\/v1\/journeys\/[^?]+\?/, (r) => (r.request().url().includes('/live?')
+    ? r.fulfill({ contentType: 'text/event-stream', body: `event: journey\ndata: ${body}\n\n` })
+    : r.fulfill({ contentType: 'application/json', body })));
+  await drawn(page, `/journey/delivery-performance?direction=${side}&depth=7${opened ? `&through=${side}:team-finance` : ''}`, opened ? 7 : 6);
+}
+
+for (const side of ['upstream', 'downstream'] as const) {
+  for (const opened of [false, true]) {
+    test(`the button of a box ${side}, ${opened ? 'opened' : 'closed'}, keeps clear of its outline and its edges`, async ({ page }) => {
+      await serve(page, side, opened);
+      const button = page.getByRole('button', { name: "the next hops through team-finance's part", expanded: opened });
+      await button.focus();
+      const at = await button.evaluate((el) => {
+        const card = el.closest('[data-hop]')!.getBoundingClientRect();
+        const scale = card.width / 148;
+        const b = el.getBoundingClientRect();
+        const middle = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+        // Between the button and the nearest point of any edge, arrowheads
+        // being wider than the line by their half height.
+        let edges = Infinity;
+        const tips: number[] = [];
+        for (const g of document.querySelectorAll('.react-flow__edge')) {
+          const line = g.querySelector<SVGPathElement>('.sv-edge-line')!;
+          const m = line.getScreenCTM()!;
+          const length = line.getTotalLength();
+          for (let d = 0; d <= length; d += 0.5) {
+            const p = line.getPointAtLength(d).matrixTransform(m);
+            const dx = Math.max(b.left - p.x, 0, p.x - b.right);
+            const dy = Math.max(b.top - p.y, 0, p.y - b.bottom);
+            edges = Math.min(edges, Math.hypot(dx, dy) / scale);
+          }
+          if (g.getAttribute('data-id')!.endsWith('>team-finance')) {
+            // The arrowhead's tip lies a line's width past the end of its edge.
+            tips.push((card.left - line.getPointAtLength(length).matrixTransform(m).x) / scale - parseFloat(getComputedStyle(line).strokeWidth));
+          }
+        }
+        return {
+          edges, tips, below: (b.top - card.bottom) / scale, width: b.width / scale, height: b.height / scale,
+          hit: middle === el,
+        };
+      });
+      expect.soft(at.edges).toBeGreaterThan(5);
+      expect.soft(at.below).toBeGreaterThan(2);
+      expect.soft(at.tips).toHaveLength(side === 'downstream' || opened ? 1 : 0);
+      for (const tip of at.tips) expect.soft(tip).toBeGreaterThan(1);
+      expect.soft(at.width).toBeGreaterThanOrEqual(16);
+      expect.soft(at.height).toBeGreaterThanOrEqual(16);
+      expect.soft(at.hit).toBe(true);
+      await expect(button).toBeFocused();
+    });
+  }
+}

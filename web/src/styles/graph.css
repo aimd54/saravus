@@ -62,6 +62,10 @@
 .sv-chip-down { right: -14px; }
 /* Under a job's lower left corner, clear of the notch where edges enter. */
 .sv-role-job .sv-chip-up { left: 10px; top: auto; bottom: -12px; translate: none; }
+/* Below a box, toward the side it opens on: edges join the middle of each side. */
+.sv-role-collapsed .sv-chip { top: auto; bottom: -20px; translate: none; }
+.sv-role-collapsed .sv-chip-up { left: 10px; }
+.sv-role-collapsed .sv-chip-down { right: 10px; }
 
 /* Unfolded content: compact text fades out over the first third, the full
    text in over the last 40%. */
