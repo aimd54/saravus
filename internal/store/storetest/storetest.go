@@ -29,6 +29,7 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"RecordsASmallHistory", recordsASmallHistory},
 		{"ARepeatIsRecordedOnce", aRepeatIsRecordedOnce},
 		{"ConcurrentRepeatsAreRecordedOnce", concurrentRepeatsAreRecordedOnce},
+		{"ConcurrentEventsThatShareDatasetsAreAllRecorded", concurrentEventsThatShareDatasetsAreAllRecorded},
 		{"OrderDoesNotMatter", orderDoesNotMatter},
 		{"AnOlderEventArrivingLaterOverwritesNothing", anOlderEventArrivingLaterOverwritesNothing},
 		{"TiedEventsGiveTheSameRowsInAnyOrder", tiedEventsGiveTheSameRowsInAnyOrder},
@@ -234,6 +235,42 @@ func concurrentRepeatsAreRecordedOnce(t *testing.T, s store.Store) {
 	sn := snap(t, s)
 	if len(sn.Events) != 1 || len(sn.Graph.Jobs) != 1 {
 		t.Fatalf("after concurrent repeats: %d events, %d jobs", len(sn.Events), len(sn.Graph.Jobs))
+	}
+}
+
+// concurrentEventsThatShareDatasetsAreAllRecorded has eight jobs name the
+// same six datasets, each event in another order.
+func concurrentEventsThatShareDatasetsAreAllRecorded(t *testing.T, s store.Store) {
+	const jobs, each, sets = 8, 10, 6
+	var wg sync.WaitGroup
+	for j := range jobs {
+		wg.Go(func() {
+			for i := range each {
+				var reads []lineage.Ref
+				for d := range sets {
+					reads = append(reads, lineage.Ref{Namespace: "ns", Name: fmt.Sprint((d + i + j) % sets)})
+				}
+				if j%2 == 1 {
+					slices.Reverse(reads)
+				}
+				at := At(5, j, i, 0)
+				r := store.Record{Key: fmt.Sprint(j, " ", i), ReceivedAt: at, Time: at, Sender: "s", Team: "team-sales", Raw: []byte("{}"),
+					Job: &store.JobClaim{Ref: lineage.Ref{Namespace: "ns", Name: fmt.Sprint("job", j)}}, Run: run(j*each+i, lineage.Complete)}
+				for _, d := range reads {
+					r.Datasets = append(r.Datasets, store.Dataset{Ref: d, Team: "team-sales"})
+					r.Edges = append(r.Edges, store.EdgeClaim{Dataset: d, Access: store.Reads})
+				}
+				if ok, err := s.Record(ctx, r); err != nil || !ok {
+					t.Errorf("event %s: stored %v, %v", r.Key, ok, err)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	sn := snap(t, s)
+	if len(sn.Events) != jobs*each || len(sn.Graph.Datasets) != sets || len(sn.Graph.Edges) != jobs*sets {
+		t.Fatalf("%d events, %d datasets, %d edges; want %d, %d, %d", len(sn.Events), len(sn.Graph.Datasets), len(sn.Graph.Edges),
+			jobs*each, sets, jobs*sets)
 	}
 }
 

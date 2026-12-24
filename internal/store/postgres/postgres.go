@@ -135,6 +135,10 @@ func (s *Store) claimed(ctx context.Context, tx pgx.Tx, r store.Record) error {
 	return nil
 }
 
+// record locks rows in one order, so that events that share some wait for
+// each other and never deadlock: datasets by name, then the job, its edges by
+// dataset, and the run. Prune deletes edges and datasets in the same order.
+// The notes of what changed come last.
 func (s *Store) record(ctx context.Context, r store.Record) (bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -151,7 +155,7 @@ VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (key) DO NOTHING`, r.Key, r.Received
 	}
 	// Row comparisons order events by time, then by what they say, in byte
 	// order. A dataset's team counts over none.
-	for _, d := range r.Datasets {
+	for _, d := range slices.SortedStableFunc(slices.Values(r.Datasets), func(a, b store.Dataset) int { return byName(a.Ref, b.Ref) }) {
 		if _, err := tx.Exec(ctx, `INSERT INTO datasets (namespace, name, team, topic, first_seen, last_seen)
 VALUES ($1, $2, $3, $4, $5, $5)
 ON CONFLICT (namespace, name) DO UPDATE SET
@@ -192,7 +196,9 @@ RETURNING team, sender`, r.Job.Namespace, r.Job.Name, r.Team, string(cmp.Or(r.Jo
 		if !r.MayWrite(team, sender) {
 			return false, store.ErrClaimed
 		}
-		for _, e := range r.Edges {
+		for _, e := range slices.SortedStableFunc(slices.Values(r.Edges), func(a, b store.EdgeClaim) int {
+			return cmp.Or(byName(a.Dataset, b.Dataset), cmp.Compare(a.Access, b.Access))
+		}) {
 			if _, err := tx.Exec(ctx, `INSERT INTO edges (job_namespace, job_name, dataset_namespace, dataset_name, access, first_seen, last_seen)
 VALUES ($1, $2, $3, $4, $5, $6, $6)
 ON CONFLICT (job_namespace, job_name, dataset_namespace, dataset_name, access) DO UPDATE SET
@@ -212,6 +218,11 @@ ON CONFLICT (job_namespace, job_name, dataset_namespace, dataset_name, access) D
 		return false, err
 	}
 	return true, tx.Commit(ctx)
+}
+
+// byName orders names by byte, as COLLATE "C" does.
+func byName(a, b lineage.Ref) int {
+	return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Name, b.Name))
 }
 
 var outcomes = map[lineage.Type]store.Outcome{lineage.Complete: store.Completed, lineage.Fail: store.Failed, lineage.Abort: store.Aborted}
@@ -596,14 +607,20 @@ func (s *Store) Prune(ctx context.Context, now time.Time) (store.Pruned, error) 
 		{&p.Events, `WITH gone AS (DELETE FROM events WHERE received_at < $1 RETURNING 1) SELECT count(*) FROM gone`, raw},
 		{&p.Runs, noting(`DELETE FROM runs WHERE greatest(started_at, ended_at) < $1 RETURNING job_namespace, job_name, id`,
 			`SELECT 'job', job_namespace, job_name, id FROM gone`), old},
-		{&p.Edges, noting(`DELETE FROM edges WHERE last_seen < $1 RETURNING job_namespace, job_name, dataset_namespace, dataset_name`,
+		{&p.Edges, noting(`DELETE FROM edges WHERE (job_namespace, job_name, dataset_namespace, dataset_name, access) IN (
+  SELECT job_namespace, job_name, dataset_namespace, dataset_name, access FROM edges WHERE last_seen < $1
+  ORDER BY job_namespace COLLATE "C", job_name COLLATE "C", dataset_namespace COLLATE "C", dataset_name COLLATE "C", access COLLATE "C" FOR UPDATE)
+RETURNING job_namespace, job_name, dataset_namespace, dataset_name`,
 			`SELECT 'job', job_namespace, job_name, NULL::uuid FROM gone UNION SELECT 'dataset', dataset_namespace, dataset_name, NULL FROM gone`), old},
 		// The runs deleted with a job are those this statement still sees.
 		{&p.Jobs, noting(`DELETE FROM jobs j WHERE last_seen < $1 AND NOT EXISTS (
   SELECT 1 FROM edges e WHERE e.job_namespace = j.namespace AND e.job_name = j.name) RETURNING namespace, name`,
 			`SELECT 'job', g.namespace, g.name, r.id FROM gone g LEFT JOIN runs r ON r.job_namespace = g.namespace AND r.job_name = g.name`), old},
-		{&p.Datasets, noting(`DELETE FROM datasets d WHERE last_seen < $1 AND NOT EXISTS (
-  SELECT 1 FROM edges e WHERE e.dataset_namespace = d.namespace AND e.dataset_name = d.name) RETURNING namespace, name`,
+		{&p.Datasets, noting(`DELETE FROM datasets WHERE (namespace, name) IN (
+  SELECT namespace, name FROM datasets d WHERE last_seen < $1 AND NOT EXISTS (
+    SELECT 1 FROM edges e WHERE e.dataset_namespace = d.namespace AND e.dataset_name = d.name)
+  ORDER BY namespace COLLATE "C", name COLLATE "C" FOR UPDATE)
+RETURNING namespace, name`,
 			`SELECT 'dataset', namespace, name, NULL::uuid FROM gone`), old},
 	}
 	for _, st := range steps {

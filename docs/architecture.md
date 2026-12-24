@@ -568,8 +568,12 @@ Postgres holds five tables of lineage: `datasets`, `jobs`, `edges` (a job
 reads or writes a dataset), `runs` and `events` (the raw events, with
 sender and team, keyed by the deduplication key). Each event is applied in one
 transaction that inserts its key first, so a repeat, even one sent
-concurrently, changes nothing. Listings order text with `COLLATE "C"`,
-so the order does not depend on the database's locale.
+concurrently, changes nothing. It then locks rows in one order, whatever
+order the event names them in: datasets by name, the job, the job's edges by
+dataset, and the run. The notes of what changed come last (see "The list of
+changes"). Events that share rows wait for each other and do not deadlock.
+`Prune` deletes edges and datasets in that order too. Listings order text
+with `COLLATE "C"`, so the order does not depend on the database's locale.
 
 Retention: raw events are kept 14 days, for debugging; runs, and edges
 and nodes not seen again, are kept a year.
