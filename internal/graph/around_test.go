@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -262,7 +263,7 @@ func (l *lake) sees(v view.Viewer) map[store.HopRef]bool {
 // viewer does not see, in any field, its causes of risk included. Ask alone
 // names the hidden jobs of a dataset.
 func TestNothingHiddenIsDrawn(t *testing.T) {
-	hidden, asked, withheld := 0, 0, 0
+	hidden, asked, withheld, engines := 0, 0, 0, 0
 	for seed := range uint64(150) {
 		r := rand.New(rand.NewPCG(seed, 4))
 		l := randomLake(r)
@@ -306,6 +307,15 @@ func TestNothingHiddenIsDrawn(t *testing.T) {
 						}
 						if !link.Full {
 							asked++
+							if f := link.Facts.Facts; f != nil {
+								if f.Newest.ID != "" || f.Newest.Rows != nil || f.Ended.Rows != nil {
+									t.Fatalf("seed %d: a link tells of a run of %v: %+v", seed, link.Ask(), f)
+								}
+								// The run's engine ID is there to match, and not to read.
+								if link.Facts.Ran("engine of " + strings.ToUpper(link.Ask().Name)) {
+									engines++
+								}
+							}
 							if link.Edge.Job != (lineage.Ref{}) {
 								t.Fatalf("seed %d: a link names %v", seed, link.Edge.Job)
 							}
@@ -318,8 +328,8 @@ func TestNothingHiddenIsDrawn(t *testing.T) {
 			}
 		}
 	}
-	if hidden < 1000 || asked < 1000 || withheld < 1000 {
-		t.Errorf("%d hidden hops, %d hidden jobs asked about, %d of them failed: too few to say anything", hidden, asked, withheld)
+	if hidden < 1000 || asked < 1000 || withheld < 1000 || engines < 1000 {
+		t.Errorf("%d hidden hops, %d hidden jobs asked about, %d of them failed, %d known by an engine ID: too few to say anything", hidden, asked, withheld, engines)
 	}
 }
 
@@ -444,6 +454,81 @@ func TestBadAsTheRulesJudge(t *testing.T) {
 	for _, what := range []string{"job ok", "job late", "job failed", "job unknown", "table ok", "table late", "table unknown"} {
 		if seen[what] < 500 {
 			t.Errorf("%s was compared %d times, too few to say anything", what, seen[what])
+		}
+	}
+}
+
+// scribble writes over everything v leads to that can be written, but for
+// what it holds unexported.
+func scribble(v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if !v.IsNil() {
+			scribble(v.Elem())
+		}
+	case reflect.Slice:
+		for i := range v.Len() {
+			scribble(v.Index(i))
+		}
+	case reflect.Struct:
+		if at, ok := v.Addr().Interface().(*time.Time); ok {
+			*at = noon.Add(-1000 * time.Hour)
+			return
+		}
+		for i := range v.NumField() {
+			if v.Type().Field(i).IsExported() {
+				scribble(v.Field(i))
+			}
+		}
+	case reflect.String:
+		v.SetString("scribbled")
+	case reflect.Bool:
+		v.SetBool(!v.Bool())
+	case reflect.Int, reflect.Int64:
+		v.SetInt(v.Int() + 1000)
+	}
+}
+
+// Whatever is written into a drawing, the graph draws the same again.
+func TestADrawingSharesNothingWithTheGraph(t *testing.T) {
+	for seed := range uint64(40) {
+		l := randomLake(rand.New(rand.NewPCG(seed, 8)))
+		// Of another lake, so that the two graphs share nothing either.
+		g, untouched := l.graph(), randomLake(rand.New(rand.NewPCG(seed, 8))).graph()
+		for _, v := range viewers {
+			for ref := range l.sees(v) {
+				if d, err := g.Around(Query{Viewer: v, Now: noon, Root: ID(ref), Direction: journey.Both, Depth: 5}); err == nil {
+					scribble(reflect.ValueOf(d))
+				}
+				if d, err := g.Hop(v, noon, ID(ref)); err == nil {
+					scribble(reflect.ValueOf(d))
+				}
+			}
+			scribble(reflect.ValueOf(g.Ends(v, noon)))
+			got, want := drawings(t, g, l.all(), view.Everything(), nil), drawings(t, untouched, l.all(), view.Everything(), nil)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("seed %d: written over by %v:\n got %+v\nwant %+v", seed, v.Teams, got, want)
+			}
+		}
+	}
+}
+
+// A job and a dataset of one name, first seen at once, are drawn in one
+// order, whichever the walk starts from.
+func TestHopsOfOneName(t *testing.T) {
+	l := newLake()
+	at := noon.Add(-24 * time.Hour)
+	both := l.job("team-a", "both", store.Completed)
+	l.datasets[both] = store.Dataset{Ref: both, Team: "team-a", FirstSeen: at, LastSeen: at}
+	l.join(both, store.Writes, both, at)
+	g := l.graph()
+	for _, root := range []store.HopRef{jobRef(both), datasetRef(both)} {
+		d, err := g.Around(Query{Viewer: view.Everything(), Now: noon, Root: ID(root), Direction: journey.Both, Depth: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(d.Hops) != 2 || d.Hops[0].Dataset == nil || d.Hops[1].Job == nil {
+			t.Errorf("from the %s: drawn %v, want the dataset, then the job", root.Kind, names(d))
 		}
 	}
 }

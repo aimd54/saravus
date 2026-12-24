@@ -79,14 +79,17 @@ func (r Rules) Neighbour(s Snapshots, own []Job, now time.Time) Verdict {
 func writer(s Snapshots, jobs []Job) string {
 	if s.EngineID != "" {
 		for _, j := range jobs {
-			for _, id := range j.facts().Engines {
-				if strings.EqualFold(id, s.EngineID) {
-					return j.Name
-				}
+			if j.Ran(s.EngineID) {
+				return j.Name
 			}
 		}
 	}
 	return s.Engine
+}
+
+// Ran reports whether an engine gave a run of j this ID.
+func (j Job) Ran(engineID string) bool {
+	return slices.ContainsFunc(j.facts().engines, func(id string) bool { return strings.EqualFold(id, engineID) })
 }
 
 // noWrite says why the catalog gives no last write.

@@ -241,12 +241,15 @@ func (s *sight) bad(i int32) bool {
 // every job that wrote it.
 func (s *sight) hop(i int32, faded bool) Hop {
 	n, class := s.at(i), s.class(i)
-	h := Hop{ID: n.id.String(), Class: class, Dataset: n.dataset, Job: n.job}
+	h := Hop{ID: n.id.String(), Class: class}
 	if n.job != nil {
-		h.Facts = s.facts(n)
-	} else if class == view.Neighbour {
+		j := *n.job
+		h.Job, h.Facts = &j, s.facts(n)
+	} else {
 		d := *n.dataset
-		d.FirstSeen, d.LastSeen = time.Time{}, time.Time{}
+		if class == view.Neighbour {
+			d.FirstSeen, d.LastSeen = time.Time{}, time.Time{}
+		}
 		h.Dataset = &d
 	}
 	h.Links = s.links(i, faded)
@@ -297,27 +300,22 @@ func (s *sight) link(n *slot, e end, access store.Access) Link {
 	return l
 }
 
-// facts are what is known of a job without what the viewer may not read:
-// the run IDs and errors of a hidden job, and the error a run takes from
-// one. A job's facts are shared, so they are copied before anything is
-// removed.
+// facts are a copy of what is known of a job, without what the viewer may
+// not read: the run IDs, errors and rows of a hidden job, and the error a
+// run takes from one.
 func (s *sight) facts(n *slot) health.Job {
 	job, full := n.facts, s.owns(n.team)
 	secret := func(r health.RunFacts) bool {
 		return !full || r.Reason != "" && !s.g.named(s.v, r.ReasonJob)
 	}
-	if !secret(job.Facts.Newest) && !secret(job.Facts.Ended) {
-		return job
-	}
-	known := *job.Facts
-	for _, r := range []*health.RunFacts{&known.Newest, &known.Ended} {
+	job.Facts = job.Facts.Clone()
+	for _, r := range []*health.RunFacts{&job.Facts.Newest, &job.Facts.Ended} {
 		if secret(*r) {
 			r.Reason, r.ReasonJob = "", lineage.Ref{}
 		}
 		if !full {
-			r.ID = ""
+			r.ID, r.Rows = "", nil
 		}
 	}
-	job.Facts = &known
 	return job
 }

@@ -56,7 +56,7 @@ func (b *board) run(team, name string, kind store.JobKind, id string, at time.Ti
 	b.n++
 	rows := int64(7_654_321)
 	r := store.Record{Key: fmt.Sprint(b.n), ReceivedAt: at, Time: at, Team: team,
-		Job: &store.JobClaim{Ref: jobRef(team, name), Kind: kind}, Run: &store.RunUpdate{ID: id, Type: typ, Error: reason, Parent: parent, Rows: &rows}}
+		Job: &store.JobClaim{Ref: jobRef(team, name), Kind: kind}, Run: &store.RunUpdate{ID: id, EngineID: "engine of " + name, Type: typ, Error: reason, Parent: parent, Rows: &rows}}
 	if team == "unowned" {
 		// Only a sender listed by name may leave a job without an owner.
 		r.Sender, r.Listed = "relay", true

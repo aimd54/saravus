@@ -257,9 +257,10 @@ func (s *Source) journey(q graph.Query, d *drawing) journey.Journey {
 	return j
 }
 
-// read asks about the hops of d all at once, within one deadline, judges
-// them again by the answers and marks risk again.
-func (s *Source) read(ctx context.Context, v view.Viewer, now time.Time, d *drawing) {
+// read asks about the hops of d all at once, within one deadline, and gives
+// d with those hops judged again by the answers and risk marked again. d
+// stays as it was.
+func (s *Source) read(ctx context.Context, v view.Viewer, now time.Time, d *drawing) *drawing {
 	ctx, cancel := context.WithTimeout(ctx, s.within)
 	defer cancel()
 	type reading struct {
@@ -305,11 +306,16 @@ func (s *Source) read(ctx context.Context, v view.Viewer, now time.Time, d *draw
 		}
 	}
 	wg.Wait()
-	for i := range d.hops {
+	out := &drawing{Drawing: d.Drawing, hops: slices.Clone(d.hops), edges: d.edges}
+	for i := range out.hops {
 		if got[i].asked {
-			judge(&d.hops[i], got[i].verdict)
-			d.hops[i].Detail.Numbers = append(d.hops[i].Detail.Numbers, got[i].numbers...)
+			h := &out.hops[i]
+			detail := *h.Detail
+			detail.Numbers = slices.Concat(detail.Numbers, got[i].numbers)
+			h.Detail = &detail
+			judge(h, got[i].verdict)
 		}
 	}
-	d.markRisk()
+	out.markRisk()
+	return out
 }

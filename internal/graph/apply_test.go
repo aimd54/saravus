@@ -47,8 +47,9 @@ func (l *lake) table(team, name string, first time.Time) lineage.Ref {
 // job is a batch job whose only run ended an hour before noon.
 func (l *lake) job(team, name string, outcome store.Outcome) lineage.Ref {
 	r, end := job(team, name), noon.Add(-time.Hour)
+	start, rows := end.Add(-time.Minute), int64(7)
 	l.jobs[r] = store.Job{Ref: r, Team: team, Kind: store.Batch, FirstSeen: noon.Add(-24 * time.Hour), LastSeen: end}
-	l.runs[r] = []store.JobRun{{Run: store.Run{ID: "run of " + name, Job: r, End: &end, Outcome: outcome}}}
+	l.runs[r] = []store.JobRun{{Run: store.Run{ID: "run of " + name, EngineID: "engine of " + name, Job: r, Start: &start, End: &end, Rows: &rows, Outcome: outcome}}}
 	return r
 }
 

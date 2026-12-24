@@ -10,9 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"log/slog"
 	"math/rand/v2"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -96,16 +98,50 @@ func (g lake) recordRuns(t *testing.T, r *rand.Rand) *memory.Store {
 	return b.st
 }
 
-// steady is a Live whose answers follow from the name asked about.
-type steady struct{}
+// steady is a Live whose answers follow from the name asked about. It
+// writes down each question, with who it was asked for and as.
+type steady struct {
+	mu    sync.Mutex
+	asked []string
+	// engine gives the engine ID of the run that wrote a table last.
+	engine func(table string) string
+}
 
-func (steady) of(name string) uint64 {
+func (s *steady) ask(what string, as view.Credential, name, team string) {
+	key := "nobody"
+	if as != nil {
+		key = as.Key()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.asked = append(s.asked, fmt.Sprintf("%s of %s, %s, as %s", what, name, team, key))
+}
+
+// questions gives what was asked since the last call, in one order.
+func (s *steady) questions() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := s.asked
+	s.asked = nil
+	slices.Sort(out)
+	return out
+}
+
+// person is a credential that is only told apart.
+type person string
+
+func (p person) Key() string { return string(p) }
+
+func (person) Token(context.Context, string, string) (string, error) { return "", nil }
+
+func (*steady) of(name string) uint64 {
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(name))
 	return h.Sum64() >> 7
 }
 
-func (s steady) Stream(_ context.Context, _ view.Credential, job, _ string) (health.StreamAnswers, []journey.Number) {
+func (s *steady) Stream(_ context.Context, as view.Credential, job, team string) (health.StreamAnswers, []journey.Number) {
+	s.ask("stream", as, job, team)
 	a := health.StreamAnswers{CheckpointAge: health.Answer{Asked: true, Series: []health.Series{{Value: float64(s.of(job) % 1200)}}}}
 	if s.of(job)%5 == 0 {
 		a.Alerts = health.Answer{Asked: true, Series: []health.Series{{Name: "Down"}}}
@@ -113,14 +149,16 @@ func (s steady) Stream(_ context.Context, _ view.Credential, job, _ string) (hea
 	return a, []journey.Number{{Label: "lag", Value: fmt.Sprint(s.of(job) % 100)}}
 }
 
-func (s steady) Lag(_ context.Context, _ view.Credential, job, _ string) health.Answer {
+func (s *steady) Lag(_ context.Context, as view.Credential, job, team string) health.Answer {
+	s.ask("lag", as, job, team)
 	if s.of(job)%4 == 0 {
 		return health.Answer{Asked: true, Err: errors.New("no lag of " + job)}
 	}
 	return health.Answer{Asked: true, Series: []health.Series{{Value: float64(s.of(job) % 5000)}}}
 }
 
-func (s steady) Table(_ context.Context, _ view.Credential, d lineage.Ref) health.Snapshots {
+func (s *steady) Table(_ context.Context, as view.Credential, d lineage.Ref) health.Snapshots {
+	s.ask("table", as, d.Name, "")
 	n := s.of(d.Name)
 	switch n % 6 {
 	case 0:
@@ -134,7 +172,7 @@ func (s steady) Table(_ context.Context, _ view.Credential, d lineage.Ref) healt
 	for i := range 9 {
 		log = append(log, boardNow.Add(-time.Duration(9-i+int(n/6%3))*time.Hour))
 	}
-	return health.Snapshots{Asked: true, Found: true, Last: &log[8], Engine: "spark", Log: log}
+	return health.Snapshots{Asked: true, Found: true, Last: &log[8], Engine: "spark", EngineID: strings.ToUpper(s.engine(d.Name)), Log: log}
 }
 
 // same fails the test unless two answers have the same JSON or the same
@@ -173,14 +211,30 @@ func everyThrough() []journey.Through {
 // byte the reference's, and holds no name of a hidden hop.
 func TestDrawnAsTheReference(t *testing.T) {
 	seen := map[string]int{}
+	var log strings.Builder
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	defer slog.SetDefault(before)
 	for seed := range uint64(400) {
 		r := rand.New(rand.NewPCG(seed, 5))
 		g := randomLake(r)
 		st := g.recordRuns(t, r)
 		src := storesrc.New(st, health.Defaults(), time.Hour, func() time.Time { return boardNow })
-		live := storesrc.New(st, health.Defaults(), time.Hour, func() time.Time { return boardNow }).Reading(steady{}, time.Minute)
+		// The last job to write a table, hidden or not, is known by the ID an
+		// engine gave its runs.
+		asked := &steady{engine: func(table string) string {
+			by := ""
+			for _, l := range g.links {
+				if l.table == table && l.writes && !l.faded {
+					by = "engine of " + l.job
+				}
+			}
+			return by
+		}}
+		live := storesrc.New(st, health.Defaults(), time.Hour, func() time.Time { return boardNow }).Reading(asked, time.Minute)
 		names := slices.Concat(g.jobs, g.tables)
 		for _, v := range viewers {
+			v.As = person(fmt.Sprint("a person of ", v.Teams))
 			got, gotErr := src.Summaries(ctx, v)
 			want, wantErr := storesrc.Reference{Source: src}.Summaries(ctx, v)
 			what := fmt.Sprintf("graph %d, seen by %v", seed, v.Teams)
@@ -200,7 +254,12 @@ func TestDrawnAsTheReference(t *testing.T) {
 				s := []*storesrc.Source{src, live}[k%2]
 				what := fmt.Sprintf("%s, %s %q %d through %v, live %v", what, root, dir, depth, through, s == live)
 				got, gotErr := s.Journey(ctx, v, g.id(root), dir, depth, through...)
+				questions := asked.questions()
 				want, wantErr := storesrc.Reference{Source: s}.Journey(ctx, v, g.id(root), dir, depth, through...)
+				if again := asked.questions(); !slices.Equal(questions, again) {
+					t.Fatalf("%s: asked %q, want %q", what, questions, again)
+				}
+				seen["question"] += len(questions)
 				body := same(t, what, got, gotErr, want, wantErr)
 				if gotErr != nil {
 					seen["refused"]++
@@ -224,8 +283,11 @@ func TestDrawnAsTheReference(t *testing.T) {
 			}
 		}
 	}
+	if log.Len() > 0 {
+		t.Errorf("logged: %.500s", log.String())
+	}
 	t.Logf("compared %v", seen)
-	for _, what := range []string{"summary", "refused", "history run", "faded edge", "box", "opened", "continues", "cut at 20", "neighbour", "cycle",
+	for _, what := range []string{"summary", "question", "written by a hidden job", "refused", "history run", "faded edge", "box", "opened", "continues", "cut at 20", "neighbour", "cycle",
 		"cause outside", "cause of two", "ok", "late", "failed", "unknown", "topic", "stream", "dashboard", "beyond", "a hidden writer"} {
 		if seen[what] < 20 {
 			t.Errorf("%s was compared %d times, too few to say anything", what, seen[what])
@@ -257,6 +319,9 @@ func count(seen map[string]int, j journey.Journey) {
 		}
 		if h.Detail != nil && slices.ContainsFunc(h.Detail.Inputs, func(n string) bool { return strings.HasPrefix(n, "a job ") }) {
 			seen["a hidden writer"]++
+		}
+		if h.Kind == journey.KindTable && h.Detail != nil && strings.Contains(h.Detail.Status, " by a job ") {
+			seen["written by a hidden job"]++
 		}
 	}
 	behind, feeding := map[string]int{}, map[string]int{}

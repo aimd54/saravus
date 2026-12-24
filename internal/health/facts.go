@@ -29,10 +29,39 @@ type Facts struct {
 	Rows bool
 	// Gap is the longest time between the ends of two runs in a row.
 	Gap time.Duration
-	// Engines are the IDs engines gave the runs, each once.
-	Engines []string
 	// Recent are the last runs, newest first.
 	Recent []RecentRun
+
+	// engines are the IDs engines gave the runs, each once. Ran compares
+	// them, and nothing gives them out.
+	engines []string
+}
+
+// Clone is a copy of f that shares nothing which can be written.
+func (f *Facts) Clone() *Facts {
+	// One allocation holds all of it.
+	c := &struct {
+		Facts
+		times  [5]time.Time
+		rows   [2]int64
+		recent [recentRuns]RecentRun
+	}{Facts: *f}
+	for i, t := range []**time.Time{&c.Newest.Start, &c.Newest.End, &c.Ended.Start, &c.Ended.End, &c.Completed} {
+		if *t != nil {
+			c.times[i] = **t
+			*t = &c.times[i]
+		}
+	}
+	for i, n := range []**int64{&c.Newest.Rows, &c.Ended.Rows} {
+		if *n != nil {
+			c.rows[i] = **n
+			*n = &c.rows[i]
+		}
+	}
+	if f.Recent != nil {
+		c.Recent = append(c.recent[:0], f.Recent...)
+	}
+	return &c.Facts
 }
 
 // RunFacts is one run of a job.
@@ -93,7 +122,7 @@ func (r Rules) facts(c Cadence, runs []store.JobRun) *Facts {
 		f.Rows = f.Rows || run.Rows != nil
 		if run.EngineID != "" && !engines[run.EngineID] {
 			engines[run.EngineID] = true
-			f.Engines = append(f.Engines, run.EngineID)
+			f.engines = append(f.engines, run.EngineID)
 		}
 		if len(f.Recent) < recentRuns {
 			recent := RecentRun{Outcome: run.Outcome}

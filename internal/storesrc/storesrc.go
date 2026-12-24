@@ -115,8 +115,7 @@ func (s *Source) Follow(ctx context.Context, v view.Viewer, root string, dir jou
 		return again == drawn, err
 	}
 	if s.live != nil {
-		s.read(ctx, v, q.Now, d)
-		j = s.journey(q, d)
+		j = s.journey(q, s.read(ctx, v, q.Now, d))
 	}
 	return j, same, nil
 }
