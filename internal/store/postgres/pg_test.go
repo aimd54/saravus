@@ -148,7 +148,7 @@ func TestJobRunsAreNewestFirstUnderAnyPlan(t *testing.T) {
 	for i := range 5 {
 		id := storetest.RunID(i)
 		r := store.Record{Key: id, Time: storetest.At(1, 2, i, 0), ReceivedAt: storetest.At(1, 2, i, 0), Sender: "s", Team: "team-sales",
-			Raw: []byte("{}"), Job: &store.JobClaim{Ref: job, Kind: store.Batch}, Run: &store.RunUpdate{ID: id, Type: lineage.Start, Parent: storetest.RunID(99)}}
+			Raw: []byte("{}"), Job: &store.JobClaim{Ref: job, Kind: store.Batch}, Run: &store.RunUpdate{ID: id, Type: lineage.Start, Parent: storetest.RunID(99), ParentJob: job}}
 		if ok, err := s.Record(context.Background(), r); err != nil || !ok {
 			t.Fatal(ok, err)
 		}

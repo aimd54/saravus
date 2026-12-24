@@ -208,6 +208,37 @@ func TestTheRecordingThroughIntake(t *testing.T) {
 		t.Errorf("runs with a schedule: %v, want %v", scheduled, want)
 	}
 
+	// Each parent is a run of the job its event names.
+	parents := map[string]int{}
+	for _, e := range evs {
+		ev, err := lineage.Parse(e.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ev.Kind != lineage.KindRun || ev.RunFacets.ParentRunFacet == nil {
+			continue
+		}
+		rs, err := r.st.Runs(context.Background(), ev.Job.Ref, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(rs, func(run store.Run) bool { return run.ID == ev.RunID })
+		if i < 0 {
+			t.Fatalf("%s: run %s of %s is not recorded", e.File, ev.RunID, ev.Job.Ref)
+		}
+		above, err := r.st.Runs(context.Background(), rs[i].ParentJob, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(above, func(run store.Run) bool { return run.ID == rs[i].Parent }) {
+			t.Errorf("%s: %s has no run %s", e.File, rs[i].ParentJob, rs[i].Parent)
+		}
+		parents[e.Engine]++
+	}
+	if want := map[string]int{"spark": 44, "airflow": 10}; !reflect.DeepEqual(parents, want) {
+		t.Errorf("events with a parent: %v, want %v", parents, want)
+	}
+
 	// Only Flink's runs carry an engine ID, the one its facet gives.
 	engines := map[string][]string{}
 	for _, j := range g.Jobs {

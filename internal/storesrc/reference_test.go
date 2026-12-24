@@ -70,7 +70,8 @@ func (b *built) counts(d string, job lineage.Ref) bool {
 // error of a hidden job's run, and the reason a run takes from one.
 func (b *built) withhold(r store.JobRun) store.JobRun {
 	if b.job(r.Job) != view.Full {
-		r.ID, r.Parent, r.Error, r.Reason = view.Pseudonym(b.key, "r", r.ID), "", "", ""
+		r.ID = view.Pseudonym(b.key, "r", r.ID+"\x00"+r.Job.Namespace+"\x00"+r.Job.Name)
+		r.Parent, r.ParentJob, r.Error, r.Reason = "", lineage.Ref{}, "", ""
 	}
 	if b.job(r.ReasonJob) != view.Full {
 		r.Reason = ""

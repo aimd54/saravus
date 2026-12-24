@@ -228,40 +228,43 @@ func byName(a, b lineage.Ref) int {
 var outcomes = map[lineage.Type]store.Outcome{lineage.Complete: store.Completed, lineage.Fail: store.Failed, lineage.Abort: store.Aborted}
 
 func applyRun(ctx context.Context, tx pgx.Tx, job lineage.Ref, u store.RunUpdate, t time.Time) error {
-	if _, err := tx.Exec(ctx, `INSERT INTO runs (id, job_namespace, job_name) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING`,
+	if _, err := tx.Exec(ctx, `INSERT INTO runs (id, job_namespace, job_name) VALUES ($1, $2, $3) ON CONFLICT (id, job_namespace, job_name) DO NOTHING`,
 		u.ID, job.Namespace, job.Name); err != nil {
 		return err
 	}
-	var ns, name string
-	if err := tx.QueryRow(ctx, `SELECT job_namespace, job_name FROM runs WHERE id = $1 FOR UPDATE`, u.ID).Scan(&ns, &name); err != nil {
-		return err
-	}
-	if (lineage.Ref{Namespace: ns, Name: name}) != job {
-		return store.ErrRunMoved
-	}
+	// The row is there, so each statement below updates it. It finds it by a
+	// conflict on the runs' key, the only index that can tell of one: the
+	// planner may look an UPDATE's row up among all the runs of its job.
+	const run = `INSERT INTO runs AS r (id, job_namespace, job_name) VALUES ($1, $2, $3) ON CONFLICT (id, job_namespace, job_name) DO UPDATE SET `
 	// Each takes the latest event carrying it, and the greatest value of
-	// events with one time; greatest ignores a NULL.
-	if _, err := tx.Exec(ctx, `UPDATE runs SET
-  parent = CASE WHEN $2 <> '' AND (parent_at IS NULL OR ($4, $2 COLLATE "C") > (parent_at, parent)) THEN $2 ELSE parent END,
-  parent_at = CASE WHEN $2 <> '' THEN greatest(parent_at, $4) ELSE parent_at END,
-  nominal_start = CASE WHEN $3::timestamptz IS NOT NULL AND (nominal_at IS NULL OR ($4, $3) > (nominal_at, nominal_start)) THEN $3 ELSE nominal_start END,
-  nominal_at = CASE WHEN $3::timestamptz IS NOT NULL THEN greatest(nominal_at, $4) ELSE nominal_at END,
-  engine_id = CASE WHEN $5 <> '' AND (engine_at IS NULL OR ($4, $5 COLLATE "C") > (engine_at, engine_id)) THEN $5 ELSE engine_id END,
-  engine_at = CASE WHEN $5 <> '' THEN greatest(engine_at, $4) ELSE engine_at END
-WHERE id = $1`, u.ID, u.Parent, u.NominalStart, t, u.EngineID); err != nil {
+	// events with one time; greatest ignores a NULL. A parent and its job
+	// are taken together.
+	const newer = `$5 <> '' AND (r.parent_at IS NULL OR
+    ($4, $5 COLLATE "C", $6 COLLATE "C", $7 COLLATE "C") > (r.parent_at, r.parent, r.parent_namespace, r.parent_name))`
+	if _, err := tx.Exec(ctx, run+`
+  parent = CASE WHEN `+newer+` THEN $5 ELSE r.parent END,
+  parent_namespace = CASE WHEN `+newer+` THEN $6 ELSE r.parent_namespace END,
+  parent_name = CASE WHEN `+newer+` THEN $7 ELSE r.parent_name END,
+  parent_at = CASE WHEN $5 <> '' THEN greatest(r.parent_at, $4) ELSE r.parent_at END,
+  nominal_start = CASE WHEN $8::timestamptz IS NOT NULL AND (r.nominal_at IS NULL OR ($4, $8) > (r.nominal_at, r.nominal_start)) THEN $8 ELSE r.nominal_start END,
+  nominal_at = CASE WHEN $8::timestamptz IS NOT NULL THEN greatest(r.nominal_at, $4) ELSE r.nominal_at END,
+  engine_id = CASE WHEN $9 <> '' AND (r.engine_at IS NULL OR ($4, $9 COLLATE "C") > (r.engine_at, r.engine_id)) THEN $9 ELSE r.engine_id END,
+  engine_at = CASE WHEN $9 <> '' THEN greatest(r.engine_at, $4) ELSE r.engine_at END`,
+		u.ID, job.Namespace, job.Name, t, u.Parent, u.ParentJob.Namespace, u.ParentJob.Name, u.NominalStart, u.EngineID); err != nil {
 		return err
 	}
 	switch u.Type {
 	case lineage.Start:
-		_, err := tx.Exec(ctx, `UPDATE runs SET started_at = least(started_at, $2) WHERE id = $1`, u.ID, t)
+		_, err := tx.Exec(ctx, run+`started_at = least(r.started_at, $4)`, u.ID, job.Namespace, job.Name, t)
 		return err
 	case lineage.Complete, lineage.Fail, lineage.Abort:
 		// A FAIL or an ABORT counts over a COMPLETE, then the later event,
 		// then the greatest outcome, error and rows, any count over none.
-		_, err := tx.Exec(ctx, `UPDATE runs SET ended_at = $2, outcome = $3, error = $4, output_rows = $5
-WHERE id = $1 AND (ended_at IS NULL OR
-  ($3 <> 'complete', $2, $3 COLLATE "C", $4 COLLATE "C", $5::bigint IS NOT NULL, coalesce($5, 0)) >
-  (outcome <> 'complete', ended_at, outcome, error, output_rows IS NOT NULL, coalesce(output_rows, 0)))`, u.ID, t, string(outcomes[u.Type]), u.Error, u.Rows)
+		_, err := tx.Exec(ctx, run+`ended_at = $4, outcome = $5, error = $6, output_rows = $7
+WHERE r.ended_at IS NULL OR
+  ($5 <> 'complete', $4, $5 COLLATE "C", $6 COLLATE "C", $7::bigint IS NOT NULL, coalesce($7, 0)) >
+  (r.outcome <> 'complete', r.ended_at, r.outcome, r.error, r.output_rows IS NOT NULL, coalesce(r.output_rows, 0))`,
+			u.ID, job.Namespace, job.Name, t, string(outcomes[u.Type]), u.Error, u.Rows)
 		return err
 	}
 	return nil
@@ -367,7 +370,7 @@ ORDER BY first_seen, (job_namespace || '/' || job_name) COLLATE "C", (dataset_na
 func (s *Store) Runs(ctx context.Context, job lineage.Ref, limit int) ([]store.Run, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	rows, err := s.pool.Query(ctx, `SELECT id::text, parent, started_at, ended_at, outcome, error, nominal_start, output_rows, engine_id FROM runs
+	rows, err := s.pool.Query(ctx, `SELECT id::text, parent, parent_namespace, parent_name, started_at, ended_at, outcome, error, nominal_start, output_rows, engine_id FROM runs
 WHERE job_namespace = $1 AND job_name = $2
 ORDER BY coalesce(started_at, ended_at) DESC NULLS LAST, id DESC LIMIT $3`, job.Namespace, job.Name, limit)
 	if err != nil {
@@ -376,7 +379,7 @@ ORDER BY coalesce(started_at, ended_at) DESC NULLS LAST, id DESC LIMIT $3`, job.
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.Run, error) {
 		run := store.Run{Job: job}
 		var outcome string
-		err := r.Scan(&run.ID, &run.Parent, &run.Start, &run.End, &outcome, &run.Error, &run.NominalStart, &run.Rows, &run.EngineID)
+		err := r.Scan(&run.ID, &run.Parent, &run.ParentJob.Namespace, &run.ParentJob.Name, &run.Start, &run.End, &outcome, &run.Error, &run.NominalStart, &run.Rows, &run.EngineID)
 		run.Outcome, run.Start, run.End, run.NominalStart = store.Outcome(outcome), utcp(run.Start), utcp(run.End), utcp(run.NominalStart)
 		return run, err
 	})
@@ -386,23 +389,35 @@ ORDER BY coalesce(started_at, ended_at) DESC NULLS LAST, id DESC LIMIT $3`, job.
 	return out, classify(err)
 }
 
+// parentSQL reads the run at or after the key of up's parent, for the caller
+// to compare with it. Only the runs' key has this order, and one row ends
+// the read, so the planner reads one row of that index whatever it guesses:
+// a comparison for equality may read every run of one ID or of one job.
+const parentSQL = `(SELECT id, job_namespace, job_name, parent, parent_namespace, parent_name, nominal_start, error FROM runs
+      WHERE (id, job_namespace, job_name) >=
+        (CASE WHEN pg_input_is_valid(up.parent, 'uuid') THEN up.parent::uuid END, up.parent_namespace, up.parent_name)
+      ORDER BY id, job_namespace, job_name LIMIT 1)`
+
 // jobRunsSQL climbs from each of a job's runs, newest first, and stops at
 // the limit, so a long history is not climbed whole. A parent that is not
-// a UUID names no run.
-const jobRunsSQL = `SELECT r.id::text, r.parent, r.started_at, r.ended_at, r.outcome, r.error, r.nominal_start, r.output_rows, r.engine_id,
+// a UUID, or that is named without its job, leads to no run.
+var jobRunsSQL = `SELECT r.id::text, r.parent, r.parent_namespace, r.parent_name, r.started_at, r.ended_at, r.outcome, r.error,
+  r.nominal_start, r.output_rows, r.engine_id,
   coalesce(r.nominal_start, above.scheduled),
   CASE WHEN r.error = '' AND r.outcome = 'fail' THEN coalesce(above.reason, '') ELSE r.error END,
   CASE WHEN r.error <> '' THEN r.job_namespace WHEN r.outcome = 'fail' THEN coalesce(above.reason_namespace, '') ELSE '' END,
   CASE WHEN r.error <> '' THEN r.job_name WHEN r.outcome = 'fail' THEN coalesce(above.reason_name, '') ELSE '' END
 FROM runs r CROSS JOIN LATERAL (
   WITH RECURSIVE up AS (
-    SELECT 0 AS depth, r.parent AS parent, NULL::timestamptz AS nominal_start, '' AS error,
+    SELECT 0 AS depth, r.parent, r.parent_namespace, r.parent_name, NULL::timestamptz AS nominal_start, '' AS error,
       '' AS job_namespace, '' AS job_name, false AS same
     UNION ALL
-    SELECT up.depth + 1, p.parent, p.nominal_start, p.error, p.job_namespace, p.job_name, p.job_namespace = r.job_namespace AND p.job_name = r.job_name
-    FROM up JOIN runs p ON p.id = CASE
-      WHEN up.parent ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN up.parent::uuid END
-    WHERE up.depth < $4 AND p.id <> r.id AND NOT up.same
+    SELECT up.depth + 1, p.parent, p.parent_namespace, p.parent_name, p.nominal_start, p.error, p.job_namespace, p.job_name,
+      p.job_namespace = r.job_namespace AND p.job_name = r.job_name
+    FROM up CROSS JOIN LATERAL ` + parentSQL + ` p
+    WHERE up.depth < $4 AND NOT up.same AND up.parent_name <> ''
+      AND p.id::text = up.parent AND p.job_namespace = up.parent_namespace AND p.job_name = up.parent_name
+      AND (p.id, p.job_namespace, p.job_name) <> (r.id, r.job_namespace, r.job_name)
   )
   SELECT coalesce(bool_or(same), false) AS inner_run,
     (array_agg(nominal_start ORDER BY depth) FILTER (WHERE nominal_start IS NOT NULL))[1] AS scheduled,
@@ -429,7 +444,7 @@ func jobRuns(ctx context.Context, q querier, job lineage.Ref, limit int) ([]stor
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.JobRun, error) {
 		run := store.JobRun{Run: store.Run{Job: job}}
 		var outcome string
-		err := r.Scan(&run.ID, &run.Parent, &run.Start, &run.End, &outcome, &run.Error, &run.NominalStart, &run.Rows,
+		err := r.Scan(&run.ID, &run.Parent, &run.ParentJob.Namespace, &run.ParentJob.Name, &run.Start, &run.End, &outcome, &run.Error, &run.NominalStart, &run.Rows,
 			&run.EngineID, &run.Scheduled, &run.Reason, &run.ReasonJob.Namespace, &run.ReasonJob.Name)
 		run.Outcome, run.Start, run.End = store.Outcome(outcome), utcp(run.Start), utcp(run.End)
 		run.NominalStart, run.Scheduled = utcp(run.NominalStart), utcp(run.Scheduled)
@@ -445,41 +460,40 @@ func jobRuns(ctx context.Context, q querier, job lineage.Ref, limit int) ([]stor
 // all of them at once. Each row says whether its run is a part of a run of
 // the same job; that run is left out by the caller, which orders each job's
 // runs, since Go does so in less time than Postgres orders all the rows.
-// read and climb are the parameters that say how many runs a job and how
+// The runs are numbered, which costs less to group and join by than their
+// key. read and climb are the parameters that say how many runs a job and how
 // many levels.
 func allJobRunsSQL(jobs string, read, climb int) string {
 	return fmt.Sprintf(`WITH RECURSIVE cand AS (
-  SELECT j.namespace, j.name, c.* FROM %s CROSS JOIN LATERAL (
-    SELECT r.id, r.parent, r.started_at, r.ended_at, r.outcome, r.error, r.nominal_start, r.output_rows, r.engine_id
+  SELECT row_number() OVER () AS n, j.namespace, j.name, c.* FROM %s CROSS JOIN LATERAL (
+    SELECT r.id, r.parent, r.parent_namespace, r.parent_name, r.started_at, r.ended_at, r.outcome, r.error, r.nominal_start, r.output_rows, r.engine_id
     FROM runs r WHERE r.job_namespace = j.namespace AND r.job_name = j.name
     ORDER BY coalesce(r.started_at, r.ended_at) DESC NULLS LAST, r.id DESC LIMIT $%d) c
 ), up AS (
-  SELECT c.id AS start, c.namespace, c.name, 0 AS depth, c.parent, NULL::timestamptz AS nominal_start, '' AS error,
-    '' AS job_namespace, '' AS job_name, false AS same
-  FROM cand c WHERE c.parent <> ''
+  SELECT c.n, c.id AS start, c.namespace, c.name, 0 AS depth, c.parent, c.parent_namespace, c.parent_name,
+    NULL::timestamptz AS nominal_start, '' AS error, '' AS job_namespace, '' AS job_name, false AS same
+  FROM cand c WHERE c.parent <> '' AND c.parent_name <> ''
   UNION ALL
-  SELECT up.start, up.namespace, up.name, up.depth + 1, p.parent, p.nominal_start, p.error, p.job_namespace, p.job_name,
-    p.job_namespace = up.namespace AND p.job_name = up.name
-  FROM up CROSS JOIN LATERAL (
-    SELECT p.parent, p.nominal_start, p.error, p.job_namespace, p.job_name FROM runs p
-    WHERE p.id = CASE WHEN pg_input_is_valid(up.parent, 'uuid') THEN up.parent::uuid END
-      AND p.id::text = up.parent AND p.id <> up.start
-    LIMIT 1) p
-  WHERE up.depth < $%d AND NOT up.same
+  SELECT up.n, up.start, up.namespace, up.name, up.depth + 1, p.parent, p.parent_namespace, p.parent_name, p.nominal_start,
+    p.error, p.job_namespace, p.job_name, p.job_namespace = up.namespace AND p.job_name = up.name
+  FROM up CROSS JOIN LATERAL %s p
+  WHERE up.depth < $%d AND NOT up.same AND up.parent_name <> ''
+    AND p.id::text = up.parent AND p.job_namespace = up.parent_namespace AND p.job_name = up.parent_name
+    AND (p.id, p.job_namespace, p.job_name) <> (up.start, up.namespace, up.name)
 ), above AS (
-  SELECT start, bool_or(same) AS inner_run,
+  SELECT n, bool_or(same) AS inner_run,
     (array_agg(nominal_start ORDER BY depth) FILTER (WHERE nominal_start IS NOT NULL))[1] AS scheduled,
     (array_agg(error ORDER BY depth) FILTER (WHERE error <> ''))[1] AS reason,
     (array_agg(job_namespace ORDER BY depth) FILTER (WHERE error <> ''))[1] AS reason_namespace,
     (array_agg(job_name ORDER BY depth) FILTER (WHERE error <> ''))[1] AS reason_name
-  FROM up GROUP BY start
+  FROM up GROUP BY n
 )
-SELECT c.namespace, c.name, c.id::text, c.parent, c.started_at, c.ended_at, c.outcome, c.error, c.nominal_start,
-  c.output_rows, c.engine_id, coalesce(a.inner_run, false), coalesce(c.nominal_start, a.scheduled),
+SELECT c.namespace, c.name, c.id::text, c.parent, c.parent_namespace, c.parent_name, c.started_at, c.ended_at,
+  c.outcome, c.error, c.nominal_start, c.output_rows, c.engine_id, coalesce(a.inner_run, false), coalesce(c.nominal_start, a.scheduled),
   CASE WHEN c.error = '' AND c.outcome = 'fail' THEN coalesce(a.reason, '') ELSE c.error END,
   CASE WHEN c.error <> '' THEN c.namespace WHEN c.outcome = 'fail' THEN coalesce(a.reason_namespace, '') ELSE '' END,
   CASE WHEN c.error <> '' THEN c.name WHEN c.outcome = 'fail' THEN coalesce(a.reason_name, '') ELSE '' END
-FROM cand c LEFT JOIN above a ON a.start = c.id`, jobs, read, climb)
+FROM cand c LEFT JOIN above a ON a.n = c.n`, jobs, read, parentSQL, climb)
 }
 
 // newestFirst orders runs as the statements above do: by start, or by end
@@ -527,8 +541,8 @@ func allJobRuns(ctx context.Context, q querier, jobs source, limit int) (map[lin
 	var run store.JobRun
 	var outcome string
 	var inner bool
-	_, err = pgx.ForEachRow(rows, []any{&run.Job.Namespace, &run.Job.Name, &run.ID, &run.Parent, &run.Start, &run.End,
-		&outcome, &run.Error, &run.NominalStart, &run.Rows, &run.EngineID, &inner, &run.Scheduled, &run.Reason,
+	_, err = pgx.ForEachRow(rows, []any{&run.Job.Namespace, &run.Job.Name, &run.ID, &run.Parent, &run.ParentJob.Namespace, &run.ParentJob.Name,
+		&run.Start, &run.End, &outcome, &run.Error, &run.NominalStart, &run.Rows, &run.EngineID, &inner, &run.Scheduled, &run.Reason,
 		&run.ReasonJob.Namespace, &run.ReasonJob.Name}, func() error {
 		seen[run.Job]++
 		if inner {

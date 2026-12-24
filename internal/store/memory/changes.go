@@ -63,18 +63,18 @@ func (s *Store) Changed(_ context.Context, since store.Cursor) ([]store.HopRef, 
 		return nil, next, true, nil
 	}
 	seen := map[store.HopRef]bool{}
-	level := map[string]bool{}
+	level := map[runKey]bool{}
 	for _, n := range notes {
 		seen[n.hop] = true
 		if n.run != "" {
-			level[n.run] = true
+			level[runKey{n.run, n.hop.Ref}] = true
 		}
 	}
 	for depth := 0; depth < store.MaxParents && len(level) > 0; depth++ {
-		below := map[string]bool{}
-		for id, r := range s.runs {
-			if level[r.Parent] {
-				below[id] = true
+		below := map[runKey]bool{}
+		for k, r := range s.runs {
+			if parent, named := above(r.Run); named && level[parent] {
+				below[k] = true
 				seen[store.HopRef{Kind: store.JobHop, Ref: r.Job}] = true
 			}
 		}

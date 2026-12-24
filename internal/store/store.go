@@ -17,12 +17,16 @@
 // over none; any value over an absent one; and otherwise the greatest
 // value, text in byte order. Values that belong together come from one
 // event: a dataset's team and topic, a job's kind and integration, a run's
-// outcome, error and rows.
+// outcome, error and rows, a run's parent and that parent's job.
 //
-// Three facts are fixed by the event recorded first, whatever its time: a
-// job's team, the sender that recorded it when that one is listed, and the
-// job a run belongs to. Only a job whose team is unowned gains one, once,
-// from the first event of its own sender, still listed, that names one.
+// A run is its job and its ID: two jobs may each have a run under one ID. A
+// parent is found the same way, and one named without its job's name leads to
+// no run.
+//
+// Two facts are fixed by the event recorded first, whatever its time: a
+// job's team, and the sender that recorded it when that one is listed. Only a
+// job whose team is unowned gains one, once, from the first event of its own
+// sender, still listed, that names one.
 package store
 
 import (
@@ -42,8 +46,6 @@ var (
 	// ErrClaimed reports an event for a job another team owns, or for an
 	// unowned job another sender recorded.
 	ErrClaimed = errors.New("the job belongs to another team or sender")
-	// ErrRunMoved reports a run already recorded under another job.
-	ErrRunMoved = errors.New("the run is recorded under another job")
 	// ErrInvalid reports an event with a value no store can hold.
 	ErrInvalid = errors.New("the event cannot be recorded")
 	// ErrUnavailable reports a store that cannot be reached.
@@ -125,7 +127,7 @@ func (r Record) Check() error {
 		refs = append(refs, d.Ref)
 	}
 	if r.Run != nil {
-		text = append(text, r.Run.Parent, r.Run.Error, r.Run.EngineID)
+		text = append(text, r.Run.Parent, r.Run.ParentJob.Namespace, r.Run.ParentJob.Name, r.Run.Error, r.Run.EngineID)
 	}
 	for _, ref := range refs {
 		if err := ref.Check(); err != nil {
@@ -177,9 +179,12 @@ type EdgeClaim struct {
 
 // RunUpdate is what a run event says about its run.
 type RunUpdate struct {
-	ID           string
-	Type         lineage.Type
+	ID   string
+	Type lineage.Type
+	// Parent is the ID of the run above, and ParentJob that run's job, zero
+	// when the event names none. A run is found by both.
 	Parent       string
+	ParentJob    lineage.Ref
 	Error        string
 	NominalStart *time.Time
 	Rows         *int64
@@ -228,15 +233,17 @@ func CompareText(a, b lineage.Ref) int {
 	return cmp.Compare(a.String(), b.String())
 }
 
-// Run is a recorded run. Outcome, End, Error and Rows come from the same
-// terminal event: the latest FAIL or ABORT, or without one the latest
-// COMPLETE. Parent, NominalStart and EngineID each come from the latest
-// event giving one. The package comment says how events with the same time
-// are settled.
+// Run is a recorded run, known by its job and its ID. Outcome, End, Error and
+// Rows come from the same terminal event: the latest FAIL or ABORT, or
+// without one the latest COMPLETE. Parent and ParentJob come from the latest
+// event giving a parent, and NominalStart and EngineID each from the latest
+// giving one. The package comment says how events with the same time are
+// settled.
 type Run struct {
 	ID           string
 	Job          lineage.Ref
 	Parent       string
+	ParentJob    lineage.Ref
 	Start, End   *time.Time
 	Outcome      Outcome
 	Error        string

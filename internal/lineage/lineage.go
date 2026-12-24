@@ -250,15 +250,16 @@ func brief(err error) string {
 	return s
 }
 
-// Key identifies an event for deduplication: the run, the transition and
-// the time for a run event; the job or dataset and the time otherwise.
+// Key identifies an event for deduplication: the job, the run, the
+// transition and the time for a run event; the job or dataset and the time
+// otherwise.
 // Times are compared as instants.
 func (e Event) Key() string {
 	t := e.Time.UTC().Format(time.RFC3339Nano)
 	var parts []string
 	switch e.Kind {
 	case KindRun:
-		parts = []string{"run", e.RunID, string(e.Type), t}
+		parts = []string{"run", e.Job.Namespace, e.Job.Name, e.RunID, string(e.Type), t}
 	case KindJob:
 		parts = []string{"job", e.Job.Namespace, e.Job.Name, t}
 	default:

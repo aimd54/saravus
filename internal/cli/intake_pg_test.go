@@ -114,6 +114,59 @@ ownership:
 	}
 }
 
+// Two jobs whose events give one run ID and one time each have their run.
+func TestIntakeRecordsOneRunIDUnderTwoJobs(t *testing.T) {
+	db := pgtest.NewDB(t)
+	t.Setenv("SARAVUS_DATABASE_URL", db)
+	iss := sendertest.NewIssuer(t)
+	cfg := filepath.Join(t.TempDir(), "saravus.yaml")
+	if err := os.WriteFile(cfg, fmt.Appendf(nil, `senders:
+  - {issuer: %q, audience: saravus, kind: workload}
+ownership:
+  workloads:
+    - {match: '^team-(.+)$', team: 'team-$1'}
+`, iss.URL), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	url := start(t, "intake", "--config", cfg, "--addr", "127.0.0.1:0")
+	ev, err := recorded.Body(os.DirFS("../fixtures/recorded"), "0007-spark")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := regexp.MustCompile(`("job":\s*\{[^{}]*"name":\s*)"daily_revenue"`).ReplaceAll(ev, []byte(`$1"hourly_revenue"`))
+	for i, b := range [][]byte{ev, other} {
+		req, _ := http.NewRequest(http.MethodPost, url+"/api/v1/lineage", bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+iss.Workload(t, "team-sales", "saravus"))
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("POST %d: %d", i, res.StatusCode)
+		}
+	}
+	s, err := postgres.Open(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	runs, err := s.AllJobRuns(context.Background(), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]string{}
+	for job, rs := range runs {
+		for _, r := range rs {
+			ids[job.Name] = r.ID
+		}
+	}
+	if len(ids) != 2 || ids["daily_revenue"] == "" || ids["daily_revenue"] != ids["hourly_revenue"] {
+		t.Fatalf("runs in Postgres: %v", ids)
+	}
+}
+
 // The command applies the configuration's aliases, before ownership.
 func TestIntakeAppliesAliases(t *testing.T) {
 	db := pgtest.NewDB(t)

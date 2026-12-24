@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -29,6 +30,7 @@ import (
 	"github.com/aimd54/saravus/internal/fixtures"
 	"github.com/aimd54/saravus/internal/fixtures/recorded"
 	"github.com/aimd54/saravus/internal/intake"
+	"github.com/aimd54/saravus/internal/lineage"
 	"github.com/aimd54/saravus/internal/owner"
 	"github.com/aimd54/saravus/internal/sender"
 	"github.com/aimd54/saravus/internal/sender/sendertest"
@@ -308,15 +310,91 @@ func TestTheRateIsPerSender(t *testing.T) {
 	}
 }
 
-func TestARunUnderAnotherJobIsAConflict(t *testing.T) {
+// Each of two jobs records its run under one ID, whether or not their events
+// also have one time.
+func TestTwoJobsMaySendOneRunID(t *testing.T) {
 	r := newRig(t)
 	sales := r.token(t, "team-sales")
-	if code, _, _ := r.post(t, sales, body(t, "0007-spark")); code != http.StatusOK {
-		t.Fatal(code)
+	first, err := lineage.Parse(body(t, "0007-spark"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	moved := strings.Replace(string(body(t, "0009-spark")), "01a27a71-1b7c-70ec-b594-a1c3d4b1e349", "01a27a71-1313-7b01-87bb-f0872e10c5f2", 1)
-	if code, _, answer := r.post(t, sales, []byte(moved)); code != http.StatusConflict {
-		t.Fatalf("%d %s, want 409", code, answer)
+	send := func(job string, at time.Time) {
+		t.Helper()
+		var e map[string]any
+		if err := json.Unmarshal(body(t, "0007-spark"), &e); err != nil {
+			t.Fatal(err)
+		}
+		e["job"].(map[string]any)["name"] = job
+		e["eventTime"] = at.Format(time.RFC3339Nano)
+		b, err := json.Marshal(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code, _, answer := r.post(t, sales, b); code != http.StatusOK || strings.TrimSpace(answer) != `{"status":"stored"}` {
+			t.Errorf("%s: %d %s, want 200 stored", job, code, answer)
+		}
+	}
+	send(first.Job.Name, first.Time)
+	send("same_time", first.Time)
+	send("another_time", first.Time.Add(time.Minute))
+	for _, job := range []string{first.Job.Name, "same_time", "another_time"} {
+		rs, err := r.st.Runs(context.Background(), lineage.Ref{Namespace: first.Job.Namespace, Name: job}, 10)
+		if err != nil || len(rs) != 1 || rs[0].ID != first.RunID {
+			t.Errorf("%s: runs %+v, %v; want %s", job, rs, err, first.RunID)
+		}
+	}
+	if evs, err := r.st.Events(context.Background(), 10); err != nil || len(evs) != 3 {
+		t.Errorf("%d raw events, %v; want 3", len(evs), err)
+	}
+}
+
+// A parent keeps its ID whatever its event says of its job, and its job only
+// when that could be recorded.
+func TestAParentWithoutAUsableJobKeepsItsID(t *testing.T) {
+	const above = "01a27a71-0000-7000-8000-000000000001"
+	long := strings.Repeat("x", lineage.MaxRef)
+	run := map[string]any{"runId": strings.ToUpper(above)}
+	for name, tc := range map[string]struct {
+		facet  map[string]any
+		parent string
+		job    lineage.Ref
+	}{
+		"a job":           {map[string]any{"run": run, "job": map[string]any{"namespace": "ns", "name": "above"}}, above, lineage.Ref{Namespace: "ns", Name: "above"}},
+		"no namespace":    {map[string]any{"run": run, "job": map[string]any{"name": "above"}}, above, lineage.Ref{Name: "above"}},
+		"no job":          {map[string]any{"run": run}, above, lineage.Ref{}},
+		"a null job":      {map[string]any{"run": run, "job": nil}, above, lineage.Ref{}},
+		"no name":         {map[string]any{"run": run, "job": map[string]any{"namespace": "ns"}}, above, lineage.Ref{}},
+		"a NUL":           {map[string]any{"run": run, "job": map[string]any{"namespace": "ns", "name": "a\x00b"}}, above, lineage.Ref{}},
+		"a mangled name":  {map[string]any{"run": run, "job": map[string]any{"namespace": "ns", "name": "a\ufffdb"}}, above, lineage.Ref{}},
+		"a long name":     {map[string]any{"run": run, "job": map[string]any{"namespace": "ns", "name": long}}, above, lineage.Ref{}},
+		"a job as a text": {map[string]any{"run": run, "job": "ns/above"}, "", lineage.Ref{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			var e map[string]any
+			if err := json.Unmarshal(body(t, "0007-spark"), &e); err != nil {
+				t.Fatal(err)
+			}
+			parent := e["run"].(map[string]any)["facets"].(map[string]any)["parent"].(map[string]any)
+			delete(parent, "job")
+			maps.Copy(parent, tc.facet)
+			b, err := json.Marshal(e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if code, _, answer := r.post(t, r.token(t, "team-sales"), b); code != http.StatusOK {
+				t.Fatalf("%d %s", code, answer)
+			}
+			ev, err := lineage.Parse(b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rs, err := r.st.Runs(context.Background(), ev.Job.Ref, 10)
+			if err != nil || len(rs) != 1 || rs[0].Parent != tc.parent || rs[0].ParentJob != tc.job {
+				t.Fatalf("%+v, %v; want the parent %q of %q", rs, err, tc.parent, tc.job)
+			}
+		})
 	}
 }
 

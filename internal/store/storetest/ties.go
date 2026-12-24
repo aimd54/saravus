@@ -64,6 +64,21 @@ var tiedCases = []struct {
 		{run: store.RunUpdate{Parent: "Run-b"}}, {run: store.RunUpdate{Parent: "run-a"}}, {},
 		{run: store.RunUpdate{Parent: "run-c"}, before: time.Second},
 	}, func(w *tiedRow) { w.Run.Parent = "run-a" }},
+	{"a run's parent's job", []tied{
+		{run: store.RunUpdate{Parent: "run-a", ParentJob: lineage.Ref{Namespace: "ns", Name: "Job-b"}}},
+		{run: store.RunUpdate{Parent: "run-a", ParentJob: lineage.Ref{Namespace: "ns", Name: "job-a"}}},
+		{run: store.RunUpdate{Parent: "run-a", ParentJob: lineage.Ref{Namespace: "Other", Name: "job-c"}}},
+		{run: store.RunUpdate{Parent: "run-a"}},
+		{run: store.RunUpdate{Parent: "run-a", ParentJob: lineage.Ref{Namespace: "ns", Name: "job-z"}}, before: time.Second},
+	}, func(w *tiedRow) {
+		w.Run.Parent, w.Run.ParentJob = "run-a", lineage.Ref{Namespace: "ns", Name: "job-a"}
+	}},
+	{"a run's parent and its job come from one event", []tied{
+		{run: store.RunUpdate{Parent: "run-a", ParentJob: lineage.Ref{Namespace: "z", Name: "z"}}},
+		{run: store.RunUpdate{Parent: "run-b", ParentJob: lineage.Ref{Namespace: "a", Name: "z"}}},
+		{run: store.RunUpdate{Parent: "run-b", ParentJob: lineage.Ref{Namespace: "b", Name: "a"}}},
+		{},
+	}, func(w *tiedRow) { w.Run.Parent, w.Run.ParentJob = "run-b", lineage.Ref{Namespace: "b", Name: "a"} }},
 	{"a run's nominal start", []tied{
 		{run: store.RunUpdate{NominalStart: ptr(At(6, 2, 0, 0))}}, {run: store.RunUpdate{NominalStart: ptr(At(6, 3, 0, 0))}}, {},
 		{run: store.RunUpdate{NominalStart: ptr(At(6, 4, 0, 0))}, before: time.Second},

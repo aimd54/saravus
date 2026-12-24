@@ -147,7 +147,7 @@ func TestParseDropsAFacetOfTheWrongShape(t *testing.T) {
 	}
 }
 
-func TestKeyIsTheRunTypeAndTime(t *testing.T) {
+func TestKeyIsTheJobRunTypeAndTime(t *testing.T) {
 	fail := parse(t, "0067-airflow")
 	if fail.Type != lineage.Fail || fail.Key() != parse(t, "0067-airflow").Key() {
 		t.Fatal("an exact repeat has another key")
@@ -165,6 +165,16 @@ func TestKeyIsTheRunTypeAndTime(t *testing.T) {
 	}
 	if changed(`"FAIL"`, `"ABORT"`).Key() == fail.Key() {
 		t.Fatal("another type of the same run shares the key")
+	}
+	for what, rename := range map[string]func(*lineage.Ref){
+		"namespace": func(r *lineage.Ref) { r.Namespace += "x" },
+		"name":      func(r *lineage.Ref) { r.Name += "x" },
+	} {
+		other := parse(t, "0067-airflow")
+		rename(&other.Job.Ref)
+		if other.Key() == fail.Key() {
+			t.Errorf("a job of another %s shares the key", what)
+		}
 	}
 	// The same instant written in another zone is the same event.
 	if changed(`"eventTime": "2026-12-15T16:03:41.870376+00:00"`, `"eventTime": "2026-12-15T17:03:41.870376+01:00"`).Key() != fail.Key() {

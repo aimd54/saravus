@@ -69,11 +69,6 @@ func aRefusedOrRepeatedEventNotesNothing(t *testing.T, s store.Store) {
 	if _, err := s.Record(ctx, claimed); !errors.Is(err, store.ErrClaimed) {
 		t.Fatalf("err %v, want ErrClaimed", err)
 	}
-	moved := Sales()[10]
-	moved.Key, moved.Run = "moved", &store.RunUpdate{ID: RunID(2), Type: lineage.Other}
-	if _, err := s.Record(ctx, moved); !errors.Is(err, store.ErrRunMoved) {
-		t.Fatalf("err %v, want ErrRunMoved", err)
-	}
 	wantChanged(t, s, "refused and repeated events", at)
 }
 
@@ -89,7 +84,7 @@ func recordChain(t *testing.T, s store.Store, day, deepest int) {
 	for i := range deepest + 1 {
 		u := run(i, lineage.Start)
 		if i > 0 {
-			u.Parent = RunID(i - 1)
+			u.Parent, u.ParentJob = RunID(i-1), chain(i-1).Ref
 		}
 		recordAll(t, s, []store.Record{rec("level"+RunID(i), At(day, 0, i, 0), "team-sales", chain(i), u, nil, nil)})
 	}
@@ -111,7 +106,7 @@ func aRunNotesTheJobsBelowIt(t *testing.T, s store.Store) {
 	// A run that is its own parent, and two that are each other's.
 	for i, parent := range map[int]int{50: 50, 51: 52, 52: 51} {
 		u := run(i, lineage.Start)
-		u.Parent = RunID(parent)
+		u.Parent, u.ParentJob = RunID(parent), Spark
 		recordAll(t, s, []store.Record{rec("cycle"+RunID(i), At(3, 0, 0, 0), "team-sales", spark, u, nil, nil)})
 	}
 	wantChanged(t, s, "cycles", at, jobHop(Spark))
@@ -152,7 +147,7 @@ func pruneNotesTheJobsBelowADeletedRun(t *testing.T, s store.Store) {
 			u.Type = lineage.Start
 		}
 		below := run(10+i, lineage.Start)
-		below.Parent = RunID(i)
+		below.Parent, below.ParentJob = RunID(i), job.Ref
 		recordAll(t, s, []store.Record{
 			rec("above"+RunID(i), At(1, 0, 0, 0), "team-sales", job, u, nil, nil),
 			rec("below"+RunID(i), At(9, 0, 0, 0), "team-sales", chain(2+i), below, nil, nil),

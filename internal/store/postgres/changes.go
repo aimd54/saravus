@@ -66,7 +66,7 @@ WHERE p.closed_by IS NULL`, kinds, namespaces, names, runs)
 // the database has not reached comes from the one a dump was made of.
 // Below a changed run, it climbs down $2 levels. OFFSET 0 keeps the planner
 // to one look in an index for each transaction and each run, whatever it
-// guesses of their number.
+// guesses of their number. A parent named without its job is no run.
 const changesSQL = `WITH RECURSIVE new AS MATERIALIZED (
   SELECT kind, namespace, name, run::text AS run FROM changes
   WHERE xid >= pg_snapshot_xmax($1::pg_snapshot) AND xid < pg_snapshot_xmax(pg_current_snapshot())
@@ -77,7 +77,8 @@ const changesSQL = `WITH RECURSIVE new AS MATERIALIZED (
   SELECT run AS id, 0 AS depth, namespace, name FROM new WHERE run IS NOT NULL
   UNION
   SELECT r.id, b.depth + 1, r.job_namespace, r.job_name FROM below b CROSS JOIN LATERAL (
-    SELECT id::text AS id, job_namespace, job_name FROM runs WHERE parent = b.id AND parent <> '' OFFSET 0) r
+    SELECT id::text AS id, job_namespace, job_name FROM runs
+    WHERE ARRAY[parent, parent_namespace, parent_name] = ARRAY[b.id, b.namespace, b.name] AND parent <> '' AND parent_name <> '' OFFSET 0) r
   WHERE b.depth < $2
 )
 SELECT kind, namespace, name FROM new UNION SELECT 'job', namespace, name FROM below`

@@ -124,12 +124,17 @@ func integration(j lineage.Job) string {
 }
 
 // run reads what the event says about its run. Only Airflow's nominal
-// time is a schedule: Trino's is the query's own start and end.
+// time is a schedule: Trino's is the query's own start and end. A parent's
+// job that could not be recorded is left out: it names no run.
 func run(e lineage.Event, integration string) *store.RunUpdate {
 	u := &store.RunUpdate{ID: e.RunID, Type: e.Type, EngineID: e.FlinkJobID}
 	f := e.RunFacets
 	if f.ParentRunFacet != nil {
 		u.Parent = strings.ToLower(f.ParentRunFacet.Run.RunID)
+		job := lineage.Ref{Namespace: f.ParentRunFacet.Job.Namespace, Name: f.ParentRunFacet.Job.Name}
+		if job.Name != "" && job.Check() == nil {
+			u.ParentJob = job
+		}
 	}
 	if f.ErrorMessageRunFacet != nil && e.Type == lineage.Fail {
 		// Postgres holds no NUL.

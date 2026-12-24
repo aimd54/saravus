@@ -134,14 +134,14 @@ func TestEventsLockRowsInOneOrder(t *testing.T) {
 func TestAnEventLocksNoRowOfItsParent(t *testing.T) {
 	s := roomy(t, "")
 	at := storetest.At(1, 0, 0, 0)
-	below := func(key, job string, run, parent int) store.Record {
-		return reading(key, job, at, &store.RunUpdate{ID: storetest.RunID(run), Type: lineage.Start, Parent: storetest.RunID(parent)})
+	below := func(key, job string, run int, parentJob string, parent int) store.Record {
+		return reading(key, job, at, &store.RunUpdate{ID: storetest.RunID(run), Type: lineage.Start, Parent: storetest.RunID(parent), ParentJob: hop(parentJob)})
 	}
-	mustRecord(t, s, below("1", "one", 1, 2), below("2", "two", 2, 1))
+	mustRecord(t, s, below("1", "one", 1, "two", 2), below("2", "two", 2, "one", 1))
 	for _, tc := range []struct {
 		held string
 		r    store.Record
-	}{{"two", below("3", "one", 1, 2)}, {"one", below("4", "two", 2, 1)}} {
+	}{{"two", below("3", "one", 1, "two", 2)}, {"one", below("4", "two", 2, "one", 1)}} {
 		tc.r.Time = at.Add(time.Second)
 		release := hold(t, s, "SELECT FROM jobs j JOIN runs r ON r.job_name = j.name WHERE j.name = $1 FOR UPDATE", tc.held)
 		mustRecord(t, s, tc.r)

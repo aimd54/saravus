@@ -195,10 +195,6 @@ func (h *handler) lineage(w http.ResponseWriter, r *http.Request) {
 		log.Warn("event refused", "reason", err.Error(), "job", e.Job.String())
 		refuse(w, http.StatusForbidden, err.Error())
 		return
-	case errors.Is(err, store.ErrRunMoved):
-		log.Warn("event refused", "reason", err.Error(), "run", e.RunID)
-		refuse(w, http.StatusConflict, err.Error())
-		return
 	case errors.Is(err, store.ErrInvalid):
 		log.Warn("event refused", "reason", err.Error())
 		refuse(w, http.StatusBadRequest, store.ErrInvalid.Error())

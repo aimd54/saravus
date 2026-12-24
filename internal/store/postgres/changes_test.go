@@ -150,7 +150,7 @@ func TestARunRecordedBelowOneThatIsChanging(t *testing.T) {
 		t.Fatal(err)
 	}
 	below := event("below", 2, lineage.Fail)
-	below.Run.Parent = storetest.RunID(1)
+	below.Run.Parent, below.Run.ParentJob = storetest.RunID(1), hop("above")
 	record(t, s, below)
 	at = wantRead(t, s, "the run below", at, "dataset:below", "job:below")
 	commit(t, tx)

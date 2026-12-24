@@ -180,11 +180,13 @@ func (s *Source) Summaries(ctx context.Context, v view.Viewer) (journey.Summarie
 }
 
 // withhold removes from a run what the viewer may not read: the ID, the
-// error and the rows of a hidden job's run, whose count covers every table
-// it wrote, and the reason a run takes from one.
+// parent, the error and the rows of a hidden job's run, whose count covers
+// every table it wrote, and the reason a run takes from one.
 func (s *Source) withhold(g *graph.Graph, v view.Viewer, full bool, r store.JobRun) store.JobRun {
 	if !full {
-		r.ID, r.Parent, r.Error, r.Reason, r.Rows = view.Pseudonym(s.key, "r", r.ID), "", "", "", nil
+		// Two jobs' runs of one ID get two pseudonyms.
+		r.ID = view.Pseudonym(s.key, "r", r.ID+"\x00"+r.Job.Namespace+"\x00"+r.Job.Name)
+		r.Parent, r.ParentJob, r.Error, r.Reason, r.Rows = "", lineage.Ref{}, "", "", nil
 	}
 	if !g.Named(v, r.ReasonJob) {
 		r.Reason = ""

@@ -69,8 +69,8 @@ func yearOfJob(job, days int) []store.Record {
 		}
 		rs = append(rs,
 			at(0, nominal.Add(30*time.Second), &store.RunUpdate{ID: dag, Type: lineage.Start, NominalStart: &nominal}, false),
-			at(1, nominal.Add(time.Minute), &store.RunUpdate{ID: app, Type: lineage.Start, Parent: dag}, true),
-			at(2, nominal.Add(18*time.Minute), &store.RunUpdate{ID: app, Type: lineage.Complete, Parent: dag, Rows: &rows}, true),
+			at(1, nominal.Add(time.Minute), &store.RunUpdate{ID: app, Type: lineage.Start, Parent: dag, ParentJob: ref}, true),
+			at(2, nominal.Add(18*time.Minute), &store.RunUpdate{ID: app, Type: lineage.Complete, Parent: dag, ParentJob: ref, Rows: &rows}, true),
 			at(3, nominal.Add(20*time.Minute), &store.RunUpdate{ID: dag, Type: lineage.Complete, NominalStart: &nominal}, false),
 		)
 	}

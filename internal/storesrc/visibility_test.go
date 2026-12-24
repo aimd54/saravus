@@ -47,16 +47,30 @@ type board struct {
 	team   map[string]string
 	topics map[string]bool
 	n      int
+	// jobs names the job that last recorded each run ID.
+	jobs map[string]lineage.Ref
 }
 
 // run records one run of a job that reads and writes tables; reason fails
-// it, and parent names the run above it.
+// it, and parent is the ID of the run above it, of the job that last recorded
+// that ID.
 func (b *board) run(team, name string, kind store.JobKind, id string, at time.Time, reads, writes []string, typ lineage.Type, reason, parent string) {
 	b.t.Helper()
 	b.n++
 	rows := int64(7_654_321)
 	r := store.Record{Key: fmt.Sprint(b.n), ReceivedAt: at, Time: at, Team: team,
 		Job: &store.JobClaim{Ref: jobRef(team, name), Kind: kind}, Run: &store.RunUpdate{ID: id, EngineID: "engine of " + name, Type: typ, Error: reason, Parent: parent, Rows: &rows}}
+	if parent != "" {
+		above, ok := b.jobs[parent]
+		if !ok {
+			b.t.Fatalf("%s: no run %s above it", name, parent)
+		}
+		r.Run.ParentJob = above
+	}
+	if b.jobs == nil {
+		b.jobs = map[string]lineage.Ref{}
+	}
+	b.jobs[id] = r.Job.Ref
 	if team == "unowned" {
 		// Only a sender listed by name may leave a job without an owner.
 		r.Sender, r.Listed = "relay", true
@@ -85,7 +99,8 @@ var boardNow = storetest.At(5, 12, 0, 0)
 //	a.events -> tail (b)
 //
 // peek claims a read of b.private, which nothing else of a's touches.
-// build failed without an error of its own, under a run of b's dag.
+// build failed without an error of its own, under a run of b's dag. b's twin
+// failed under the run ID of build, and peek below twin's run.
 func shared(t testing.TB) *memory.Store {
 	b := &board{t: t, st: memory.New(), topics: map[string]bool{"a.events": true}, team: map[string]string{
 		"b.raw": "team-b", "b.mid": "team-b", "b.shared": "team-b", "b.private": "team-b", "a.daily": "team-a", "a.events": "team-a",
@@ -101,8 +116,9 @@ func shared(t testing.TB) *memory.Store {
 	b.run("team-c", "copy", store.Batch, id(7), at, []string{"a.daily"}, []string{"c.copy"}, lineage.Fail, "copy-reason", "")
 	b.run("team-b", "back", store.Batch, id(8), at, []string{"c.copy"}, []string{"b.raw"}, lineage.Complete, "", "")
 	b.run("team-c", "board", store.Dashboard, id(9), at.Add(3*time.Minute), []string{"a.daily"}, nil, lineage.Complete, "", "")
-	b.run("team-a", "peek", store.Batch, id(10), at, []string{"b.private"}, nil, lineage.Complete, "", "")
 	b.run("team-b", "tail", store.Stream, id(11), at, []string{"a.events"}, nil, lineage.Start, "", "")
+	b.run("team-b", "twin", store.Batch, id(4), at, nil, nil, lineage.Fail, "twin-reason", "")
+	b.run("team-a", "peek", store.Batch, id(10), at, []string{"b.private"}, nil, lineage.Fail, "", id(4))
 	return b.st
 }
 
@@ -120,7 +136,7 @@ func hops() map[string]secrets {
 		out[n] = secrets{id: storesrc.DatasetID(tableRef(n)), name: n}
 	}
 	for n, team := range map[string]string{"dag": "team-b", "load": "team-b", "relay": "team-b", "build": "team-a", "fix": "team-b", "patch": "team-b",
-		"copy": "team-c", "back": "team-b", "board": "team-c", "peek": "team-a", "tail": "team-b"} {
+		"copy": "team-c", "back": "team-b", "board": "team-c", "peek": "team-a", "tail": "team-b", "twin": "team-b"} {
 		out[n] = secrets{id: storesrc.JobID(jobRef(team, n)), name: n, rest: []string{n + "-reason"}}
 	}
 	for i, n := range []string{"dag", "load", "relay", "build", "fix", "patch", "copy", "back", "board", "peek", "tail"} {
@@ -183,7 +199,7 @@ func TestNothingHiddenIsServed(t *testing.T) {
 	all := hops()
 	everyName := slices.Sorted(maps.Keys(all))
 	ofA := []string{"build", "peek", "a.daily", "a.events"}
-	ofB := []string{"dag", "load", "relay", "fix", "patch", "back", "tail", "b.raw", "b.mid", "b.shared", "b.private"}
+	ofB := []string{"dag", "load", "relay", "fix", "patch", "back", "tail", "twin", "b.raw", "b.mid", "b.shared", "b.private"}
 	everyBox := ""
 	for _, team := range []string{"team-a", "team-b", "team-c", "unowned"} {
 		everyBox += "&through=upstream:" + team + "&through=downstream:" + team
@@ -309,9 +325,16 @@ func TestWhatATeamSeesOfTheOthers(t *testing.T) {
 	if b := hop["build"]; b.State != journey.StateFailed || b.Detail.Reason != "its run gave no error message" {
 		t.Errorf("build: %s, %q", b.State, b.Detail.Reason)
 	}
+	// The run of twin above peek has the ID of a run of the viewer's.
+	if _, hop := see(t, s, a, storesrc.JobID(jobRef("team-a", "peek"))); hop["peek"].Detail.Reason != "its run gave no error message" {
+		t.Errorf("peek: %q", hop["peek"].Detail.Reason)
+	}
 	_, everyone := see(t, s, view.Viewer{Admin: true}, daily)
 	if got := everyone["build"].Detail.Reason; got != "dag-reason" {
 		t.Errorf("to an administrator, build failed for %q", got)
+	}
+	if _, hop := see(t, s, view.Viewer{Admin: true}, storesrc.JobID(jobRef("team-a", "peek"))); hop["peek"].Detail.Reason != "twin-reason" {
+		t.Errorf("to an administrator, peek failed for %q", hop["peek"].Detail.Reason)
 	}
 	// build feeds b.shared through hidden hops only, so no risk gets there.
 	if n := hop["b.shared"]; n.State != journey.StateUnknown || n.AtRisk != nil || !strings.Contains(n.Detail.Reason, "was not read") ||
@@ -367,6 +390,35 @@ func TestWhatATeamSeesOfTheOthers(t *testing.T) {
 	sum, err := s.Summaries(ctx, a)
 	if err != nil || len(sum.Journeys) != 0 {
 		t.Errorf("summaries: %v %+v", err, sum.Journeys)
+	}
+}
+
+// Two hidden jobs write the viewer's table, each in a run of one ID. Nothing
+// served tells that the two runs share it.
+func TestHiddenRunsOfOneIDAreTwoRuns(t *testing.T) {
+	b := &board{t: t, st: memory.New(), team: map[string]string{"a.daily": "team-a"}}
+	at := boardNow.Add(-time.Hour)
+	for i, job := range []string{"first", "second"} {
+		b.run("team-b", job, store.Batch, storetest.RunID(1), at.Add(time.Duration(i)*time.Minute), nil, []string{"a.daily"}, lineage.Complete, "", "")
+	}
+	s := storesrc.New(b.st, health.Defaults(), time.Hour, func() time.Time { return boardNow })
+	read := func() []string {
+		h, err := s.History(ctx, view.Viewer{Teams: []string{"team-a"}}, storesrc.DatasetID(tableRef("a.daily")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, r := range h.Runs {
+			ids = append(ids, r.ID)
+		}
+		return ids
+	}
+	ids := read()
+	if len(ids) != 2 || ids[0] == ids[1] || !strings.HasPrefix(ids[0], "r-") || !strings.HasPrefix(ids[1], "r-") {
+		t.Errorf("runs %q, want two pseudonyms", ids)
+	}
+	if again := read(); !slices.Equal(again, ids) {
+		t.Errorf("read again, the runs are %q, and were %q", again, ids)
 	}
 }
 

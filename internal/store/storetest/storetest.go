@@ -44,7 +44,9 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"AnUnlistedSenderIsNotKept", anUnlistedSenderIsNotKept},
 		{"ARefusedSenderGainsNothing", aRefusedSenderGainsNothing},
 		{"ConcurrentTeamsGiveAnUnownedJobOne", concurrentTeamsGiveAnUnownedJobOne},
-		{"ARunStaysWithItsJob", aRunStaysWithItsJob},
+		{"TwoJobsEachRecordARunUnderOneID", twoJobsEachRecordARunUnderOneID},
+		{"ARunIsFoundByItsWholeKey", aRunIsFoundByItsWholeKey},
+		{"ARepeatUnderAnotherKeyChangesNoRow", aRepeatUnderAnotherKeyChangesNoRow},
 		{"AnEventNotesItsHops", anEventNotesItsHops},
 		{"ARefusedOrRepeatedEventNotesNothing", aRefusedOrRepeatedEventNotesNothing},
 		{"ARunNotesTheJobsBelowIt", aRunNotesTheJobsBelowIt},
@@ -465,15 +467,202 @@ func aClaimedJobRefusesAnotherTeam(t *testing.T, s store.Store) {
 	equal(t, "after a refused claim", snap(t, s), before)
 }
 
-func aRunStaysWithItsJob(t *testing.T, s store.Store) {
+// under is a run of job with a parent, which is a run of parentJob.
+func under(id int, typ lineage.Type, parent int, parentJob lineage.Ref) *store.RunUpdate {
+	u := run(id, typ)
+	u.Parent, u.ParentJob = RunID(parent), parentJob
+	return u
+}
+
+// Two jobs each record run 1, and each run is the parent of runs of its own.
+// The jobs without a name have a run 1 too, which a parent named without its
+// job must not lead to.
+func twoJobsEachRecordARunUnderOneID(t *testing.T, s store.Store) {
+	job := func(name string) store.JobClaim {
+		return store.JobClaim{Ref: lineage.Ref{Namespace: "team-sales", Name: name}, Kind: store.Batch}
+	}
+	one, two, belowOne, belowTwo := job("one"), job("two"), job("below-one"), job("below-two")
+	sameID, noJob, noName, noRun := job("same-id"), job("no-job"), job("no-name"), job("no-run")
+	nameless, noJobAtAll := job(""), store.JobClaim{Kind: store.Batch}
+	above := func(text string, nominal time.Time) *store.RunUpdate {
+		u := run(1, lineage.Fail)
+		u.Error, u.NominalStart = text, &nominal
+		return u
+	}
+	n := 0
+	send := func(claim store.JobClaim, day int, u *store.RunUpdate) {
+		t.Helper()
+		n++
+		recordAll(t, s, []store.Record{rec(fmt.Sprintf("two-jobs-%d", n), At(day, 9, n, 0), "team-sales", claim, u, nil, nil)})
+	}
+	send(one, 9, above("one failed", At(9, 1, 0, 0)))
+	send(two, 2, above("two failed", At(2, 2, 0, 0)))
+	send(nameless, 9, above("the nameless failed", At(9, 3, 0, 0)))
+	send(noJobAtAll, 9, above("nobody's failed", At(9, 4, 0, 0)))
+	send(belowOne, 9, under(2, lineage.Fail, 1, one.Ref))
+	send(belowTwo, 9, under(2, lineage.Fail, 1, two.Ref))
+	send(sameID, 9, under(1, lineage.Fail, 1, one.Ref))
+	send(noJob, 9, under(3, lineage.Fail, 1, lineage.Ref{}))
+	send(noName, 9, under(3, lineage.Fail, 1, nameless.Ref))
+	send(noRun, 9, under(3, lineage.Fail, 1, Dash))
+
+	type said struct {
+		ID, Own, Reason string
+		ReasonJob       lineage.Ref
+		Scheduled       *time.Time
+	}
+	check := func(what string, want map[lineage.Ref]said) {
+		t.Helper()
+		all, err := s.AllJobRuns(ctx, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for ref, w := range want {
+			rs, err := s.Runs(ctx, ref, 10)
+			if err != nil || len(rs) != 1 || rs[0].ID != w.ID || rs[0].Error != w.Own {
+				t.Errorf("%s: runs of %s: %+v, %v", what, ref, rs, err)
+			}
+			h, err := s.Hops(ctx, []store.HopRef{jobHop(ref)}, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for from, rs := range map[string][]store.JobRun{"JobRuns": jobRuns(t, s, ref, 10), "AllJobRuns": all[ref], "Hops": h.Runs[ref]} {
+				if len(rs) != 1 {
+					t.Errorf("%s: %s of %s: %+v", what, from, ref, rs)
+					continue
+				}
+				equal(t, what+": "+from+" of "+ref.String(), said{rs[0].ID, rs[0].Error, rs[0].Reason, rs[0].ReasonJob, rs[0].Scheduled}, w)
+			}
+		}
+	}
+	want := map[lineage.Ref]said{
+		one.Ref:        {RunID(1), "one failed", "one failed", one.Ref, ptr(At(9, 1, 0, 0))},
+		two.Ref:        {RunID(1), "two failed", "two failed", two.Ref, ptr(At(2, 2, 0, 0))},
+		nameless.Ref:   {RunID(1), "the nameless failed", "the nameless failed", nameless.Ref, ptr(At(9, 3, 0, 0))},
+		noJobAtAll.Ref: {RunID(1), "nobody's failed", "nobody's failed", lineage.Ref{}, ptr(At(9, 4, 0, 0))},
+		belowOne.Ref:   {RunID(2), "", "one failed", one.Ref, ptr(At(9, 1, 0, 0))},
+		belowTwo.Ref:   {RunID(2), "", "two failed", two.Ref, ptr(At(2, 2, 0, 0))},
+		sameID.Ref:     {RunID(1), "", "one failed", one.Ref, ptr(At(9, 1, 0, 0))},
+		noJob.Ref:      {ID: RunID(3)},
+		noName.Ref:     {ID: RunID(3)},
+		noRun.Ref:      {ID: RunID(3)},
+	}
+	check("recorded", want)
+
+	at := now(t, s)
+	send(one, 9, run(1, lineage.Other))
+	at = wantChanged(t, s, "the run of one", at, jobHop(one.Ref), jobHop(belowOne.Ref), jobHop(sameID.Ref))
+	send(two, 2, run(1, lineage.Other))
+	at = wantChanged(t, s, "the run of two", at, jobHop(two.Ref), jobHop(belowTwo.Ref))
+	send(nameless, 9, run(1, lineage.Other))
+	send(noJobAtAll, 9, run(1, lineage.Other))
+	at = wantChanged(t, s, "the runs of jobs without a name", at, jobHop(nameless.Ref), jobHop(noJobAtAll.Ref))
+
+	if p, err := s.Prune(ctx, At(5, 0, 0, 0).Add(store.RunRetention)); err != nil || p.Runs != 1 {
+		t.Fatalf("pruned %+v, %v; want one run", p, err)
+	}
+	wantChanged(t, s, "the run of two deleted", at, jobHop(two.Ref), jobHop(belowTwo.Ref))
+	delete(want, two.Ref)
+	want[belowTwo.Ref] = said{ID: RunID(2)}
+	check("pruned", want)
+	if rs, err := s.Runs(ctx, two.Ref, 10); err != nil || len(rs) != 0 {
+		t.Errorf("runs of two after pruning: %+v, %v", rs, err)
+	}
+}
+
+// A parent is the run that has its ID, its job's namespace and its job's
+// name, all three, at every step up and down, and an event changes the run
+// that has all three.
+func aRunIsFoundByItsWholeKey(t *testing.T, s store.Store) {
+	job := func(namespace, name string) store.JobClaim {
+		return store.JobClaim{Ref: lineage.Ref{Namespace: namespace, Name: name}, Kind: store.Batch}
+	}
+	// Run 7 of solo and run 5 of once are the next in the order of their keys
+	// after the parents that are like them and are not recorded.
+	solo, once := job("team-sales", "solo"), job("team-sales", "once")
+	parents := map[string]struct {
+		id  int
+		job lineage.Ref
+	}{
+		"its own":           {7, solo.Ref},
+		"another ID":        {4, once.Ref},
+		"another namespace": {7, lineage.Ref{Namespace: "team-other", Name: "solo"}},
+		"another name":      {7, lineage.Ref{Namespace: "team-sales", Name: "sol"}},
+		"no job":            {7, lineage.Ref{}},
+	}
+	n := 0
+	send := func(claim store.JobClaim, at time.Time, u *store.RunUpdate) {
+		t.Helper()
+		n++
+		recordAll(t, s, []store.Record{rec(fmt.Sprintf("whole-key-%d", n), at, "team-sales", claim, u, nil, nil)})
+	}
+	failed := run(7, lineage.Fail)
+	failed.Error, failed.NominalStart = "solo failed", ptr(At(9, 1, 0, 0))
+	send(solo, At(9, 2, 0, 0), failed)
+	failed = run(5, lineage.Fail)
+	failed.Error, failed.NominalStart = "once failed", ptr(At(9, 1, 0, 0))
+	send(once, At(9, 2, 0, 0), failed)
+	// A job without a namespace or a name has a run 7 too, which a parent
+	// named without its job must not lead to.
+	failed = run(7, lineage.Fail)
+	failed.Error, failed.NominalStart = "nobody's failed", ptr(At(9, 1, 0, 0))
+	send(job("", ""), At(9, 2, 0, 0), failed)
+	for name, p := range parents {
+		send(job("below", name), At(9, 3, 0, 0), under(20, lineage.Fail, p.id, p.job))
+		send(job("two below", name), At(9, 4, 0, 0), under(30, lineage.Fail, 20, lineage.Ref{Namespace: "below", Name: name}))
+	}
+	all, err := s.AllJobRuns(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name := range parents {
+		want := ""
+		if name == "its own" {
+			want = "solo failed"
+		}
+		for _, namespace := range []string{"below", "two below"} {
+			ref := lineage.Ref{Namespace: namespace, Name: name}
+			for from, rs := range map[string][]store.JobRun{"JobRuns": jobRuns(t, s, ref, 10), "AllJobRuns": all[ref]} {
+				if len(rs) != 1 || rs[0].Reason != want || (rs[0].Scheduled != nil) != (want != "") {
+					t.Errorf("%s of %s, whose parent has %s: %+v, want the reason %q", from, namespace, name, rs, want)
+				}
+			}
+		}
+	}
+
+	at := now(t, s)
+	send(solo, At(9, 2, 0, 0), run(7, lineage.Other))
+	wantChanged(t, s, "solo's run", at, jobHop(solo.Ref), jobHop(lineage.Ref{Namespace: "below", Name: "its own"}),
+		jobHop(lineage.Ref{Namespace: "two below", Name: "its own"}))
+
+	// Runs 7 of three jobs, two by two with a namespace or a name in common.
+	other, twin := job("team-other", "solo"), job("team-sales", "twin")
+	for i, claim := range []store.JobClaim{other, twin, solo} {
+		send(claim, At(9, 1, i, 0), run(7, lineage.Start))
+	}
+	for i, claim := range []store.JobClaim{other, twin, solo} {
+		if rs, err := s.Runs(ctx, claim.Ref, 10); err != nil || len(rs) != 1 || rs[0].Start == nil || !rs[0].Start.Equal(At(9, 1, i, 0)) {
+			t.Errorf("runs of %s: %+v, %v; want one started at %v", claim.Ref, rs, err, At(9, 1, i, 0))
+		}
+	}
+}
+
+// An event sent again under another key is kept as a second raw event, and
+// changes no other row.
+func aRepeatUnderAnotherKeyChangesNoRow(t *testing.T, s store.Store) {
 	recordAll(t, s, Sales())
 	before := snap(t, s)
-	r := Sales()[10] // the dashboard's event
-	r.Key, r.Run = "moved", &store.RunUpdate{ID: RunID(2), Type: lineage.Other}
-	if _, err := s.Record(ctx, r); !errors.Is(err, store.ErrRunMoved) {
-		t.Fatalf("err %v, want ErrRunMoved", err)
+	again := Sales()
+	for i := range again {
+		again[i].Key += " again"
 	}
-	equal(t, "after a refused run", snap(t, s), before)
+	if n := recordAll(t, s, again); n != len(before.Events) {
+		t.Fatalf("%d events recorded again, want %d", n, len(before.Events))
+	}
+	after := snap(t, s)
+	equal(t, "raw events", len(after.Events), 2*len(before.Events))
+	equal(t, "the graph", after.Graph, before.Graph)
+	equal(t, "the runs", after.Runs, before.Runs)
 }
 
 func pruneRemovesWhatIsPastRetention(t *testing.T, s store.Store) {
@@ -537,7 +726,11 @@ func night(t *testing.T, s store.Store, n, day int, outcome lineage.Type) {
 	send := func(job store.JobClaim, id, parent int, typ lineage.Type, at time.Time, change func(*store.RunUpdate)) {
 		u := run(id, typ)
 		if parent != 0 {
-			u.Parent = RunID(parent)
+			// The task's run ends in 1; the other parents are runs of the DAG's job.
+			u.Parent, u.ParentJob = RunID(parent), dagJob.Ref
+			if parent%10 == 1 {
+				u.ParentJob = taskJob.Ref
+			}
 		}
 		if change != nil {
 			change(u)
@@ -612,8 +805,7 @@ func aRunTakesItsScheduleAndReasonFromAbove(t *testing.T, s store.Store) {
 	// A job that completed under the failed task has no reason.
 	create := spark
 	create.Name = "daily_revenue.create"
-	u := run(24, lineage.Complete)
-	u.Parent = RunID(22)
+	u := under(24, lineage.Complete, 22, dagJob.Ref)
 	recordAll(t, s, []store.Record{rec("create", At(3, 2, 0, 50), "team-sales", create, u, nil, nil)})
 	if got := jobRuns(t, s, create.Ref, 1); len(got) != 1 || got[0].Reason != "" || got[0].Scheduled == nil {
 		t.Fatalf("the completed create: %+v", got)
@@ -626,7 +818,7 @@ func aRunTakesItsScheduleAndReasonFromAbove(t *testing.T, s store.Store) {
 func aParentThatNamesNoRunEndsTheClimb(t *testing.T, s store.Store) {
 	for i, parent := range []string{"", RunID(99), "not-a-run", RunID(3)} {
 		u := run(i, lineage.Start)
-		u.Parent = parent
+		u.Parent, u.ParentJob = parent, Spark
 		recordAll(t, s, []store.Record{rec(RunID(i), At(2, i, 0, 0), "team-sales", spark, u, nil, nil)})
 	}
 	// Run 3 names itself as its parent.
@@ -648,7 +840,7 @@ func everyJobsRunsAreReadAtOnce(t *testing.T, s store.Store) {
 	for i := range 6 {
 		u := run(40+i, lineage.Start)
 		if i > 0 {
-			u.Parent = RunID(40)
+			u.Parent, u.ParentJob = RunID(40), parts.Ref
 		}
 		recordAll(t, s, []store.Record{rec(RunID(40+i), At(5, 2, i, 0), "team-sales", parts, u, nil, nil)})
 	}
@@ -657,7 +849,7 @@ func everyJobsRunsAreReadAtOnce(t *testing.T, s store.Store) {
 	for i, parent := range []string{"", "not-a-run", RunID(50), "{" + RunID(50) + "}", strings.ToUpper(RunID(50)),
 		strings.ReplaceAll(RunID(50), "-", "")} {
 		u := run(50+i, lineage.Start)
-		u.Parent = parent
+		u.Parent, u.ParentJob = parent, odd.Ref
 		recordAll(t, s, []store.Record{rec(RunID(50+i), At(6, 2, i, 0), "team-sales", odd, u, nil, nil)})
 	}
 	tied := spark

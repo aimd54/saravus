@@ -34,6 +34,12 @@ type recordedRun struct {
 	parentAt, nominalAt, engineAt time.Time
 }
 
+// runKey is a run's identity.
+type runKey struct {
+	id  string
+	job lineage.Ref
+}
+
 type edgeKey struct {
 	job, dataset lineage.Ref
 	access       store.Access
@@ -46,7 +52,7 @@ type Store struct {
 	datasets map[lineage.Ref]*store.Dataset
 	jobs     map[lineage.Ref]*recordedJob
 	edges    map[edgeKey]*store.Edge
-	runs     map[string]*recordedRun
+	runs     map[runKey]*recordedRun
 	changes  changes
 }
 
@@ -55,7 +61,7 @@ func New() *Store {
 	return &Store{
 		events: map[string]store.Event{}, datasets: map[lineage.Ref]*store.Dataset{},
 		jobs: map[lineage.Ref]*recordedJob{}, edges: map[edgeKey]*store.Edge{},
-		runs: map[string]*recordedRun{}, changes: newChanges(),
+		runs: map[runKey]*recordedRun{}, changes: newChanges(),
 	}
 }
 
@@ -89,11 +95,6 @@ func (s *Store) Record(_ context.Context, r store.Record) (bool, error) {
 		return false, nil
 	}
 	t := us(r.Time)
-	if r.Run != nil {
-		if run, ok := s.runs[r.Run.ID]; ok && (r.Job == nil || run.Job != r.Job.Ref) {
-			return false, store.ErrRunMoved
-		}
-	}
 	// Checks are done; nothing below fails.
 	for _, d := range r.Datasets {
 		cur, ok := s.datasets[d.Ref]
@@ -148,13 +149,15 @@ func (s *Store) Record(_ context.Context, r store.Record) (bool, error) {
 }
 
 func (s *Store) applyRun(job lineage.Ref, u store.RunUpdate, t time.Time) {
-	run, ok := s.runs[u.ID]
+	k := runKey{u.ID, job}
+	run, ok := s.runs[k]
 	if !ok {
 		run = &recordedRun{Run: store.Run{ID: u.ID, Job: job}}
-		s.runs[u.ID] = run
+		s.runs[k] = run
 	}
-	if u.Parent != "" && (run.Parent == "" || cmp.Or(t.Compare(run.parentAt), cmp.Compare(u.Parent, run.Parent)) > 0) {
-		run.Parent, run.parentAt = u.Parent, t
+	if u.Parent != "" && (run.Parent == "" || cmp.Or(t.Compare(run.parentAt), cmp.Compare(u.Parent, run.Parent),
+		cmp.Compare(u.ParentJob.Namespace, run.ParentJob.Namespace), cmp.Compare(u.ParentJob.Name, run.ParentJob.Name)) > 0) {
+		run.Parent, run.ParentJob, run.parentAt = u.Parent, u.ParentJob, t
 	}
 	if n := usp(u.NominalStart); n != nil && (run.NominalStart == nil || cmp.Or(t.Compare(run.nominalAt), n.Compare(*run.NominalStart)) > 0) {
 		run.NominalStart, run.nominalAt = n, t
@@ -355,6 +358,11 @@ func (s *Store) AllJobRuns(ctx context.Context, limit int) (map[lineage.Ref][]st
 	return out, nil
 }
 
+// above is the key of r's parent, and false when r names none with its job.
+func above(r store.Run) (runKey, bool) {
+	return runKey{r.Parent, r.ParentJob}, r.Parent != "" && r.ParentJob.Name != ""
+}
+
 // climb reads the runs above r. It reports false when one of them is a run
 // of the same job.
 func (s *Store) climb(r store.Run) (store.JobRun, bool) {
@@ -364,8 +372,9 @@ func (s *Store) climb(r store.Run) (store.JobRun, bool) {
 	}
 	at := r
 	for range store.MaxParents {
-		p, ok := s.runs[at.Parent]
-		if !ok || p.ID == r.ID {
+		k, named := above(at)
+		p, ok := s.runs[k]
+		if !named || !ok || k == (runKey{r.ID, r.Job}) {
 			break
 		}
 		if p.Job == r.Job {
@@ -412,7 +421,7 @@ func (s *Store) Prune(_ context.Context, now time.Time) (store.Pruned, error) {
 		// foreign key takes it.
 		if t := latest(&r.Run); !t.IsZero() && t.Before(old) {
 			delete(s.runs, k)
-			s.changes.note(store.HopRef{Kind: store.JobHop, Ref: r.Job}, k)
+			s.changes.note(store.HopRef{Kind: store.JobHop, Ref: r.Job}, k.id)
 			p.Runs++
 		}
 	}
@@ -432,10 +441,10 @@ func (s *Store) Prune(_ context.Context, now time.Time) (store.Pruned, error) {
 			delete(s.jobs, k)
 			s.changes.note(store.HopRef{Kind: store.JobHop, Ref: k}, "")
 			p.Jobs++
-			for id, r := range s.runs {
-				if r.Job == k {
-					delete(s.runs, id) // not counted, as a cascade is not
-					s.changes.note(store.HopRef{Kind: store.JobHop, Ref: k}, id)
+			for rk := range s.runs {
+				if rk.job == k {
+					delete(s.runs, rk) // not counted, as a cascade is not
+					s.changes.note(store.HopRef{Kind: store.JobHop, Ref: k}, rk.id)
 				}
 			}
 		}

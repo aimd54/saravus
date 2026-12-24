@@ -39,6 +39,8 @@ func anEventItCannotHoldIsRefused(t *testing.T, s store.Store) {
 		"NUL in a job's name":          func(r *store.Record) { r.Job.Name = "a\x00" },
 		"NUL in an integration":        func(r *store.Record) { r.Job.Integration = "\x00" },
 		"NUL in a parent":              func(r *store.Record) { r.Run.Parent = "\x00" },
+		"NUL in a parent's job":        func(r *store.Record) { r.Run.ParentJob.Name = "\x00" },
+		"NUL in a parent's namespace":  func(r *store.Record) { r.Run.ParentJob.Namespace = "\x00" },
 		"NUL in an engine's ID":        func(r *store.Record) { r.Run.EngineID = "\x00" },
 		"NUL in an error":              func(r *store.Record) { r.Run.Error = "\x00" },
 		"NUL in a sender":              func(r *store.Record) { r.Sender = "\x00" },
