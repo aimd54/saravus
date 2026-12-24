@@ -35,7 +35,9 @@ func serve(ctx context.Context, cmd *cobra.Command, name, addr string, h http.Ha
 		return err
 	case <-ctx.Done():
 	}
-	shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// Shutdown waits over 5 seconds before it closes a connection on which no
+	// request has come.
+	shut, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shut); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
