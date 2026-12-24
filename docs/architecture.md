@@ -284,7 +284,8 @@ unowned refuse it until an administrator hands them over:
 
 `saravus relay` runs beside Trino's coordinator and is the listed sender
 for its queries ([ADR-0019](adr/0019-senders-for-many-teams.md)).
-`internal/relay` holds it.
+[docs/trino.md](trino.md) says how to set it up, and `internal/relay`
+holds it.
 
 It takes the HTTP event listener's events at `POST /trino`, reads the
 few fields it needs from each, queues what is to be recorded and
@@ -940,7 +941,10 @@ the last journey viewed in the tab.
   front of an intake that answers, refuses, waits or hangs up, and checks
   every event it is sent. One test puts the real intake and each store
   behind it, and draws a failed insert's table before and after the next
-  one succeeds.
+  one succeeds. `make characterize-relay`, which is not part of
+  `make check`, runs the relay beside a real Trino, with intake and
+  Postgres, and checks the rows that writes, failures, refused users and
+  tagged reads leave, and that a query does not wait while intake is down.
 - **The identity provider.** `internal/fixtures/identity` holds what
   Keycloak answered to token exchanges, recorded by
   `make characterize-identity`; its README lists the cases. Tests tie it

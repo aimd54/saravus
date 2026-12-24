@@ -20,6 +20,8 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 RUN="$HERE/.run/listener"
 # shellcheck source=../lib.sh
 . "$HERE/lib.sh"
+# shellcheck source=lib.sh
+. "$LISTENER/lib.sh"
 
 keep=0
 stages=(trino airflow superset)
@@ -62,17 +64,7 @@ chmod 777 "$RUN/mutator"
 : > "$RUN/mutator/seen.jsonl"
 chmod 666 "$RUN/mutator/seen.jsonl"
 
-log "the certificate and the passwords"
-openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=trino -addext subjectAltName=DNS:trino \
-  -keyout "$RUN/tls/key.pem" -out "$RUN/tls/ca.pem" > "$RUN/openssl.log" 2>&1 || die "openssl (see $RUN/openssl.log)"
-cat "$RUN/tls/key.pem" "$RUN/tls/ca.pem" > "$RUN/tls/trino.pem"
-python3 -I - > "$RUN/tls/password.db" <<'PY'
-import hashlib, os
-for user in ("alice", "bruno", "chloe", "airflow", "superset"):
-    salt = os.urandom(16)
-    print(f"{user}:1000:{salt.hex()}:{hashlib.pbkdf2_hmac('sha1', b'characterize', salt, 1000).hex()}")
-PY
-chmod 644 "$RUN"/tls/*
+prepare_users
 
 # events TYPE: how many events of TYPE wait in the recorder's directory.
 # Only a completed event has an ioMetadata.
@@ -103,16 +95,6 @@ keep_case() {
 }
 drop_recordings() { find "$RUN/recordings" -type f -delete; }
 
-# cli USER ARGS...: run Trino's client as USER. The user agent it sends
-# names the kernel's release unless os.version is set.
-cli() {
-  local user="$1"
-  shift
-  dc exec -T -e TRINO_PASSWORD=characterize -e JAVA_TOOL_OPTIONS=-Dos.version=linux trino \
-    trino --server https://trino:8443 --truststore-path /etc/trino/tls/ca.pem --user "$user" --password "$@"
-}
-# sql USER QUERY: a query that must succeed.
-sql() { cli "$1" --execute "$2" > "$RUN/cli.log" 2>&1 || die "$2 (see $RUN/cli.log)"; }
 # refused CASE USER TEXT ARGS...: a call that must fail, its message
 # holding TEXT; what the client printed is kept.
 refused() {

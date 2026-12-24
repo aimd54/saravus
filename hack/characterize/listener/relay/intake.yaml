@@ -1,0 +1,20 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+senders:
+  - issuer: https://kubernetes.internal
+    audience: saravus
+    kind: workload
+    jwksFile: /run/saravus/jwks.json
+    actsFor:
+      - namespace: trino
+        name: saravus-relay
+        jobNamespaces: [trino, dashboards]
+        rate: {perSecond: 200, burst: 1000}
+ownership:
+  workloads:
+    - {match: 'team-(.+)', team: 'team-$1'}
+datasets:
+  aliases:
+    - match: trino://trino\.internal:8080/lake\.([^.]+)\.([^.]+)
+      namespace: iceberg://lakehouse
+      name: lake.$1.$2

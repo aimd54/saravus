@@ -11,6 +11,9 @@ file, but load one by class name, so this repository has two:
 | Spark, Flink | `saravus-openlineage.jar` | `io.github.aimd54.saravus.openlineage.FileTokenProvider` |
 | Airflow | `saravus_openlineage.py` | `saravus_openlineage.FileTokenProvider` |
 
+Trino and Superset send through `saravus relay`, which
+[docs/trino.md](trino.md) sets up.
+
 Both read the file that `auth.tokenFile` names for every event, so a
 renewed token is used at once and no engine has to restart. There is no
 release yet: `make senders-check` builds and tests both, and leaves them in

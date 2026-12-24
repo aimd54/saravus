@@ -45,6 +45,10 @@ Without one it shows everything, so it listens on loopback by default.
 [docs/senders.md](docs/senders.md) sets up Spark, Flink and Airflow to send
 their events with a token that is renewed.
 
+`saravus relay` runs beside Trino and sends what its queries read and
+write, with the Superset dashboards behind them;
+[docs/trino.md](docs/trino.md) says how to set it up.
+
 See [docs/architecture.md](docs/architecture.md) for how it fits
 together.
 

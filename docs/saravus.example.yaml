@@ -83,9 +83,9 @@ datasets:
       namespace: iceberg://lakehouse
       name: lake.$1.$2
 
-# What saravus relay, beside Trino, sends to intake. The relay reads
-# ownership.people too. Its file needs no other section, and intake and web
-# do not read this one.
+# What saravus relay, beside Trino, sends to intake; docs/trino.md says how
+# to set both up. The relay reads ownership.people too. Its file needs no
+# other section, and intake and web do not read this one.
 relay:
   # Intake's base URL, over https unless it is on this machine.
   target: https://saravus-intake.internal

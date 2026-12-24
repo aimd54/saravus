@@ -107,6 +107,10 @@ characterize-outages: ## Check what each client does while intake fails (Docker;
 characterize-trino: ## Record what Trino's HTTP event listener sends (Docker; several minutes)
 	hack/characterize/listener/run.sh
 
+.PHONY: characterize-relay
+characterize-relay: ## Check saravus relay beside a real Trino (Docker; a few minutes)
+	hack/characterize/listener/relay.sh
+
 .PHONY: check
 check: fmt-check vet lint tidy-check notice-check test test-postgres senders-check web-check web lint-docs ## Every local gate; CI runs the same
 

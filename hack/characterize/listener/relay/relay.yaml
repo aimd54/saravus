@@ -1,0 +1,15 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+relay:
+  target: http://127.0.0.1:8081
+  tokenFile: /run/saravus/token
+  jobNamespace: trino
+  datasetNamespace: trino://trino.internal:8080
+  dashboards:
+    jobNamespace: dashboards
+    principals: [superset]
+    list:
+      - {id: 12, team: team-sales, name: Revenue}
+ownership:
+  people:
+    - {match: 'team-(.+)', team: 'team-$1'}

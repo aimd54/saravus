@@ -1,0 +1,39 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# What relay.sh adds to ../compose.yaml: the relay in Trino's network
+# namespace, as in one pod, and an intake there too, since the relay sends
+# its token over plain HTTP to loopback only. Paths are relative to the
+# directory of ../compose.yaml. No port is published.
+networks:
+  default:
+    ipam: !reset null
+
+x-saravus: &saravus
+  image: ${POSTGRES_IMAGE}
+  user: "${HOST_UID}:${HOST_GID}"
+  network_mode: service:trino
+  volumes:
+    - ../.run/relay:/run/saravus:ro
+
+services:
+  trino:
+    volumes:
+      - ./relay/event-listener.properties:/etc/trino/event-listener.properties:ro
+    depends_on: !reset []
+
+  postgres:
+    image: ${POSTGRES_IMAGE}
+    hostname: postgres
+    environment:
+      POSTGRES_PASSWORD: characterize
+
+  intake:
+    <<: *saravus
+    entrypoint: [/run/saravus/saravus, intake, --config, /run/saravus/intake.yaml]
+    environment:
+      SARAVUS_DATABASE_URL: postgres://postgres:characterize@postgres:5432/postgres?sslmode=disable
+
+  relay:
+    <<: *saravus
+    entrypoint: [/run/saravus/saravus, relay, --config, /run/saravus/relay.yaml]
