@@ -213,6 +213,21 @@ type Edge struct {
 	FirstSeen, LastSeen time.Time
 }
 
+// CompareEdges orders edges by when they were first seen, then by the text
+// of their job and of their dataset, then by access, in byte order.
+func CompareEdges(a, b Edge) int {
+	return cmp.Or(a.FirstSeen.Compare(b.FirstSeen), CompareText(a.Job, b.Job), CompareText(a.Dataset, b.Dataset), cmp.Compare(a.Access, b.Access))
+}
+
+// CompareText orders names by their String, which is not the order of the
+// namespaces and then the names when one of them holds a slash.
+func CompareText(a, b lineage.Ref) int {
+	if a.Namespace == b.Namespace {
+		return cmp.Compare(a.Name, b.Name)
+	}
+	return cmp.Compare(a.String(), b.String())
+}
+
 // Run is a recorded run. Outcome, End, Error and Rows come from the same
 // terminal event: the latest FAIL or ABORT, or without one the latest
 // COMPLETE. Parent, NominalStart and EngineID each come from the latest

@@ -259,11 +259,7 @@ func (s *Store) graph(named func(store.HopRef) bool) store.Graph {
 	}
 	slices.SortFunc(g.Datasets, bySeen(func(d store.Dataset) time.Time { return d.FirstSeen }, func(d store.Dataset) lineage.Ref { return d.Ref }))
 	slices.SortFunc(g.Jobs, bySeen(func(j store.Job) time.Time { return j.FirstSeen }, func(j store.Job) lineage.Ref { return j.Ref }))
-	slices.SortFunc(g.Edges, func(a, b store.Edge) int {
-		return cmp.Or(a.FirstSeen.Compare(b.FirstSeen),
-			cmp.Compare(a.Job.String(), b.Job.String()), cmp.Compare(a.Dataset.String(), b.Dataset.String()),
-			cmp.Compare(a.Access, b.Access))
-	})
+	slices.SortFunc(g.Edges, store.CompareEdges)
 	return g
 }
 
