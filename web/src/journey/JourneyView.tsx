@@ -5,7 +5,7 @@ import { ReactFlowProvider } from '@xyflow/react';
 import { useEffect, useState } from 'react';
 import { loginHref } from '../api/session';
 import type { Journey } from '../api/types';
-import { useJourney, type Transport } from '../api/useJourney';
+import { useJourney, type Live, type Transport } from '../api/useJourney';
 import { Canvas } from '../graph/Canvas';
 import { leadsOn, nothingPast, throughOf } from '../graph/label';
 import type { LayoutEngine } from '../graph/layout';
@@ -24,10 +24,27 @@ function walkedTo(j: Journey, hop: string): boolean {
   return seen.has(hop);
 }
 
+/** How long the view says that it is current again. */
+const RESUMED_MS = 5000;
+
 export function JourneyView({ id, search, engine, transport }: { id: string; search: URLSearchParams; engine: LayoutEngine; transport?: Transport }) {
   const params = parseJourneyParams(search);
   const { direction, depth, through, open } = params;
-  const live = useJourney(id, direction, depth, transport, through);
+  const latest = useJourney(id, direction, depth, transport, through);
+  // The journey held on screen, for the walk it was frozen on. The stream
+  // goes on behind it, so resuming has the latest state and any warning
+  // about the stream shows at once.
+  const walk = journeyHref(id, { ...params, open: [] });
+  const [held, setHeld] = useState<{ walk: string; journey: Journey; refreshes: number }>();
+  if (held && held.walk !== walk) setHeld(undefined);
+  const frozen = held?.walk === walk;
+  const live: Live = frozen ? { ...latest, journey: held.journey, refreshes: held.refreshes } : latest;
+  const [resumed, setResumed] = useState(false);
+  useEffect(() => {
+    if (!resumed) return;
+    const t = setTimeout(() => setResumed(false), RESUMED_MS);
+    return () => clearTimeout(t);
+  }, [resumed]);
   const [toggled, setToggled] = useState<string>();
   // The box whose button was last pressed. The journey it asks for is drawn
   // on a new canvas, which gives the button its focus back.
@@ -55,6 +72,10 @@ export function JourneyView({ id, search, engine, transport }: { id: string; sea
 
   const j = live.journey;
   const root = j?.hops.find((h) => h.id === j.root);
+  const toggleFreeze = () => {
+    setHeld(frozen || !j ? undefined : { walk, journey: j, refreshes: live.refreshes });
+    setResumed(frozen);
+  };
   const toggle = (hop: string) => {
     setToggled(hop);
     go({ open: open.includes(hop) ? open.filter((o) => o !== hop) : [...open, hop] });
@@ -68,10 +89,10 @@ export function JourneyView({ id, search, engine, transport }: { id: string; sea
 
   return (
     <section className="sv-journey">
-      <Toolbar root={root} direction={direction} depth={depth} live={live}
+      <Toolbar root={root} direction={direction} depth={depth} live={live} frozen={frozen} onFreeze={toggleFreeze}
         onDirection={(d) => go({ direction: d })} onDepth={(d) => go({ depth: d })} />
       {live.status === 'loading' && <p className="sv-status" role="status">Loading the journey…</p>}
-      {live.status === 'missing' && <p className="sv-status" role="status">No hop is named “{id}”. <a href="/">Back to the journeys</a></p>}
+      {live.status === 'missing' && !j && <p className="sv-status" role="status">No hop is named “{id}”. <a href="/">Back to the journeys</a></p>}
       {live.status === 'failed' && !j && <p className="sv-status sv-status-failed" role="status">The journey could not be loaded: {live.message}</p>}
       {live.status === 'unavailable' && !j && <p className="sv-status sv-status-failed" role="status">{sentence(live.message)}; trying again.</p>}
       {j && (
@@ -79,6 +100,12 @@ export function JourneyView({ id, search, engine, transport }: { id: string; sea
           <Canvas journey={j} open={open} toggled={toggled} engine={engine} onToggle={toggle} viewKey={href({})}
             through={through} pressed={pressed} onThrough={goThrough}
             banners={<>
+              {/* Always there, so that a change of its words is announced. */}
+              <div role="status">
+                {frozen && <p className="sv-banner">Frozen. Showing the journey as observed at {clock(j.observedAt)}; updates are not drawn.</p>}
+                {resumed && live.status === 'live' && <p className="sv-banner">Resumed. The view is current again.</p>}
+              </div>
+              {live.status === 'missing' && <p className="sv-banner" role="status">No hop is named “{id}” any more.</p>}
               {live.status === 'failed' && <p className="sv-banner" role="status">The journey could not be loaded: {live.message}</p>}
               {live.status === 'reconnecting' && (
                 <p className="sv-banner" role="status">Connection lost. Showing the journey as observed at {clock(j.observedAt)}; reconnecting.</p>

@@ -106,3 +106,68 @@ test('the live dot has a beat to play, and none while paused', async ({ page }) 
   await page.getByRole('button', { name: 'motion' }).click();
   await expect.poll(() => beat.evaluate((el) => getComputedStyle(el).animationName)).toBe('none');
 });
+
+test('a frozen view holds still while the data changes, and resumes on the latest', async ({ page }) => {
+  // Reduced motion: the droplets stand still, so any change is the data's.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('http://127.0.0.1:8098/journey/daily-revenue-dashboard?direction=upstream&depth=5&open=daily-revenue');
+  const canvas = page.getByTestId('canvas');
+  await expect(canvas).toHaveAttribute('data-open', 'daily-revenue');
+  await page.evaluate(() => document.fonts.ready);
+  const freeze = page.getByRole('button', { name: 'freeze' });
+  await freeze.focus();
+  await page.keyboard.press('Enter');
+  const said = page.getByRole('status').getByText(/^Frozen\. Showing the journey as observed at \d\d:\d\d:\d\d; updates are not drawn\.$/);
+  await expect(said).toBeVisible();
+  const resume = page.getByRole('button', { name: 'resume' });
+  await expect(resume).toBeFocused();
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'paused');
+  await expect(canvas).toHaveAttribute('data-tween', 'idle');
+  // A transition begun by the last update drawn ends within this.
+  await page.waitForTimeout(500);
+  const time = await said.textContent();
+  const before = await page.screenshot();
+  // The same journey in a second page, not frozen, moves on meanwhile.
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  const states = () => other.locator('.sv-compact').allTextContents();
+  await expect(other.locator('[data-hop]')).toHaveCount(9);
+  const first = await states();
+  await expect.poll(states, { timeout: 12_000 }).not.toEqual(first);
+  await other.close();
+  await page.bringToFront();
+  expect((await page.screenshot()).equals(before), 'frozen, the page changed').toBe(true);
+
+  await expect(resume).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('status').getByText('Resumed. The view is current again.')).toBeVisible();
+  await expect(said).toBeHidden();
+  await expect(page.locator('.sv-live')).toContainText('live');
+  await page.keyboard.press('Space');
+  await expect(said).toBeVisible();
+  expect(await said.textContent()).not.toBe(time);
+});
+
+test('a connection lost while frozen is said beside the freeze', async ({ page }) => {
+  let up = true;
+  await page.route(/\/api\/v1\/journeys\/[^?]+\?/, (r) => {
+    if (!up) return r.fulfill({ status: 502, body: 'bad gateway' });
+    // A stream that ends at once, which the browser opens again 3 s later.
+    if (r.request().url().includes('/live?')) return r.fulfill({ contentType: 'text/event-stream', body: 'retry: 3000\n\n' });
+    return r.continue();
+  });
+  await page.goto('/journey/daily-revenue-dashboard?direction=upstream&depth=5');
+  await expect(page.locator('[data-hop]')).toHaveCount(9);
+  await page.getByRole('button', { name: 'freeze' }).click();
+  up = false;
+  const frozen = page.getByText('Frozen. Showing the journey as observed at 02:40:00; updates are not drawn.');
+  const lost = page.getByText('Connection lost. Showing the journey as observed at 02:40:00; reconnecting.');
+  await expect(lost).toBeVisible({ timeout: 10_000 });
+  await expect(frozen).toBeVisible();
+  // One above the other, neither covered.
+  const a = (await frozen.boundingBox())!;
+  const b = (await lost.boundingBox())!;
+  expect(b.y).toBeGreaterThanOrEqual(a.y + a.height);
+  await page.getByRole('button', { name: 'less depth' }).click();
+  await expect(frozen).toBeHidden();
+});

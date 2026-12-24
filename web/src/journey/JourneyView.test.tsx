@@ -5,11 +5,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Transport } from '../api/useJourney';
 import type { LayoutEngine } from '../graph/layout';
 import { MotionProvider } from '../motion/Motion';
-import { useLocation } from '../router';
+import { navigate, useLocation } from '../router';
+import { clock } from '../time';
 import { JourneyView } from './JourneyView';
 
 const body = readFileSync(join(__dirname, '../../../internal/demo/testdata/journey.json'), 'utf8');
@@ -248,4 +249,155 @@ it('an at-risk tab past a box opens its own journey, since no depth goes on from
   fireEvent.click(await riskTab(container, 'logistics-parcel-scans'));
   expect(location.pathname).toBe('/journey/logistics-parcel-scans');
   expect(new URL(location.href).searchParams.getAll('through')).toEqual([]);
+});
+
+// The same journey observed a minute later, with one job recovered and a
+// count changed.
+const later = () => {
+  const j = JSON.parse(body) as { observedAt: string; hops: { id: string; state?: string; atRisk?: object; figure?: object; beyond?: object }[] };
+  j.observedAt = new Date(Date.parse(j.observedAt) + 60_000).toISOString();
+  const job = j.hops.find((h) => h.id === 'daily-revenue')!;
+  job.state = 'ok';
+  job.beyond = { upstream: 4, downstream: 0 };
+  for (const h of j.hops) delete h.atRisk;
+  return JSON.stringify(j);
+};
+const observed = (text: string) => clock(new Date((JSON.parse(text) as { observedAt: string }).observedAt));
+const markup = (c: HTMLElement) => [c.querySelector('.react-flow__nodes')!.innerHTML, c.querySelector('.sv-toolbar')!.innerHTML];
+const freeze = () => fireEvent.click(screen.getByRole('button', { name: 'freeze' }));
+const resume = () => fireEvent.click(screen.getByRole('button', { name: 'resume' }));
+const nine = async (c: HTMLElement) => {
+  await drawn(c);
+  expect(c.querySelectorAll('[data-hop]')).toHaveLength(9);
+};
+
+describe('a frozen view', () => {
+  beforeEach(() => at('direction=upstream&depth=5&open=gold-revenue'));
+
+  it('says so with its observation time, and draws no update until resumed', async () => {
+    const { container } = view();
+    await nine(container);
+    act(() => FakeSource.last.emit('journey', body));
+    freeze();
+    const said = screen.getByText(`Frozen. Showing the journey as observed at ${observed(body)}; updates are not drawn.`);
+    expect(said.closest('[role="status"]')).not.toBeNull();
+    expect(container.querySelector('.sv-live')).toHaveTextContent(`frozen · observed ${observed(body)}`);
+    const before = markup(container);
+    const beat = container.querySelector('.sv-beat');
+    act(() => FakeSource.last.emit('journey', later()));
+    // Past a tick of the live indicator's clock.
+    await act(() => new Promise((r) => setTimeout(r, 1200)));
+    expect(markup(container)).toEqual(before);
+    expect(container.querySelector('.sv-beat')).toBe(beat);
+
+    resume();
+    expect(container.querySelector('[data-hop="daily-revenue"]')).toHaveClass('sv-st-ok');
+    expect(container.querySelector('.sv-risk-tab')).toBeNull();
+    expect(screen.queryByText(/^Frozen\./)).toBeNull();
+    expect(screen.getByText('Resumed. The view is current again.').closest('[role="status"]')).not.toBeNull();
+    expect(container.querySelector('.sv-live')).toHaveTextContent('live');
+    // Its words go by themselves; the test's own limit is the only one.
+    while (screen.queryByText(/^Resumed\./)) await act(() => new Promise<void>((next) => { setTimeout(next, 50); }));
+  }, 20_000);
+
+  it('announces from a region that is there before the freeze', async () => {
+    const { container } = view();
+    await nine(container);
+    const region = container.querySelector('.sv-banners > [role="status"]');
+    expect(region).toBeEmptyDOMElement();
+    freeze();
+    expect(region).toHaveTextContent(/^Frozen\./);
+  });
+
+  it('keeps the warning of a dropped stream, and claims nothing current on resuming', async () => {
+    const { container } = view();
+    await nine(container);
+    act(() => FakeSource.last.emit('journey', body));
+    freeze();
+    act(() => FakeSource.last.emit('journey', later()));
+    act(() => FakeSource.last.onerror?.());
+    expect(screen.getByText(`Connection lost. Showing the journey as observed at ${observed(body)}; reconnecting.`)).toBeInTheDocument();
+    expect(screen.getByText(/^Frozen\./)).toBeInTheDocument();
+    expect(container.querySelector('.sv-live')).toHaveTextContent(`reconnecting · observed ${observed(body)}`);
+    resume();
+    expect(screen.getByText(`Connection lost. Showing the journey as observed at ${observed(later())}; reconnecting.`)).toBeInTheDocument();
+    expect(screen.queryByText(/current again/)).toBeNull();
+  });
+
+  it('keeps the way to log in when the session ends', async () => {
+    let n = 0;
+    const { container } = view({
+      fetch: (async () => (n++ === 0 ? new Response(body) : new Response('{"error":"log in first"}', { status: 401 }))) as typeof fetch,
+      EventSource: FakeSource as unknown as typeof EventSource,
+    });
+    await nine(container);
+    freeze();
+    act(() => FakeSource.last.emit('failed', '{"error":"log in first","status":401}'));
+    expect(await screen.findByRole('link', { name: 'Log in again' })).toBeInTheDocument();
+    expect(screen.getByText(/^Frozen\./)).toBeInTheDocument();
+  });
+
+  it('stays on screen when the hop is gone, and says that it is', async () => {
+    let n = 0;
+    const { container } = view({
+      fetch: (async () => (n++ === 0 ? new Response(body) : new Response('{"error":"no such hop"}', { status: 404 }))) as typeof fetch,
+      EventSource: FakeSource as unknown as typeof EventSource,
+    });
+    await nine(container);
+    freeze();
+    act(() => FakeSource.last.emit('failed', '{"error":"no such hop","status":404}'));
+    expect((await screen.findByText(/No hop is named “daily-revenue-dashboard” any more/)).closest('.sv-banner')).not.toBeNull();
+    expect(container.querySelectorAll('[data-hop]')).toHaveLength(9);
+  });
+
+  it.each(['Both', 'less depth'])('ends with a change of the walk (%s), and does not come back with it', async (name) => {
+    const { container } = view();
+    await nine(container);
+    freeze();
+    const was = location.search;
+    fireEvent.click(screen.getByRole('button', { name }));
+    expect(screen.queryByText(/^Frozen\./)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'resume' })).toBeNull();
+    act(() => navigate(`/journey/daily-revenue-dashboard${was}`));
+    await nine(container);
+    expect(screen.queryByText(/^Frozen\./)).toBeNull();
+    expect(screen.getByRole('button', { name: 'freeze' })).toBeEnabled();
+  });
+
+  it('ends when a box is opened, and the focus stays on its button', async () => {
+    at('direction=upstream&depth=5');
+    const { container } = view(across);
+    await drawn(container);
+    freeze();
+    expect(screen.getByText(/^Frozen\./)).toBeInTheDocument();
+    boxButton().focus();
+    await userEvent.keyboard('{Enter}');
+    await drawn(container);
+    expect(container.querySelector('[data-hop="logistics-parcel-scans"]')).not.toBeNull();
+    expect(boxButton()).toHaveAttribute('aria-expanded', 'true');
+    expect(boxButton()).toHaveFocus();
+    expect(screen.queryByText(/^Frozen\./)).toBeNull();
+    expect(screen.getByRole('button', { name: 'freeze' })).toBeEnabled();
+  });
+
+  it('keeps saying that an opened box shows nothing, and ends when the box is closed', async () => {
+    at('direction=upstream&depth=5&through=upstream:unowned');
+    const { container } = view(across);
+    await drawn(container);
+    freeze();
+    expect([...container.querySelectorAll('.sv-banner')].map((b) => b.textContent)).toEqual([
+      `Frozen. Showing the journey as observed at ${observed(crossing)}; updates are not drawn.`,
+      'No other hop you may see was found through a part no team owns.',
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'the next hops through a part no team owns' }));
+    await drawn(container);
+    expect(new URL(location.href).searchParams.getAll('through')).toEqual([]);
+    expect(container.querySelector('.sv-banner')).toBeNull();
+    expect(screen.getByRole('button', { name: 'freeze' })).toBeEnabled();
+  });
+
+  it('is not offered before there is a journey', () => {
+    view();
+    expect(screen.getByRole('button', { name: 'freeze' })).toBeDisabled();
+  });
 });

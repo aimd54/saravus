@@ -1,7 +1,7 @@
 // Copyright The saravus Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { Pause, Play } from 'lucide-react';
+import { Pause, Play, RefreshCw, Snowflake } from 'lucide-react';
 import type { Direction, Hop } from '../api/types';
 import type { Live } from '../api/useJourney';
 import { useMotion } from '../motion/Motion';
@@ -10,8 +10,8 @@ import { LiveIndicator } from './LiveIndicator';
 
 const LABELS: Record<Direction, string> = { upstream: 'Upstream', both: 'Both', downstream: 'Downstream' };
 
-export function Toolbar(p: { root?: Hop; direction: Direction; depth: number; live: Live;
-  onDirection(d: Direction): void; onDepth(d: number): void }) {
+export function Toolbar(p: { root?: Hop; direction: Direction; depth: number; live: Live; frozen: boolean;
+  onFreeze(): void; onDirection(d: Direction): void; onDepth(d: number): void }) {
   const motion = useMotion();
   return (
     <header className="sv-toolbar">
@@ -27,10 +27,13 @@ export function Toolbar(p: { root?: Hop; direction: Direction; depth: number; li
         <span className="sv-num">depth {p.depth}</span>
         <button type="button" aria-label="more depth" disabled={p.depth >= MAX_DEPTH} onClick={() => p.onDepth(p.depth + 1)}>+</button>
       </div>
+      <button type="button" className={p.frozen ? 'sv-freeze sv-freeze-on' : 'sv-freeze'} disabled={!p.live.journey} onClick={p.onFreeze}>
+        {p.frozen ? <RefreshCw size={11} aria-hidden="true" /> : <Snowflake size={11} aria-hidden="true" />}{p.frozen ? 'resume' : 'freeze'}
+      </button>
       <button type="button" className="sv-motion" aria-pressed={!motion.paused} onClick={motion.toggle}>
         {motion.paused ? <Play size={11} aria-hidden="true" /> : <Pause size={11} aria-hidden="true" />}motion
       </button>
-      <LiveIndicator live={p.live} />
+      <LiveIndicator live={p.live} frozen={p.frozen} />
     </header>
   );
 }

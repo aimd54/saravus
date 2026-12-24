@@ -867,6 +867,16 @@ changes ripples for 600 milliseconds, and the live dot beats once per
 refresh. With motion paused, the droplets stop, layout changes apply at
 once and the ripples do not show.
 
+### Freezing a journey
+
+The freeze button holds the journey as last observed: its cards, edges and
+times stay as they are, with a banner that gives the observation time. The
+stream goes on behind it. Resuming draws the latest state at once, and says
+that the view is current when the stream is live. A lost connection, a store
+out of reach and an ended session are still said meanwhile. Cards fold and
+unfold as usual, and droplets follow the motion button. Another root,
+direction or depth, or opening or closing a box, ends the freeze.
+
 ### The layout and the anchoring rule
 
 ELK's layered algorithm lays the journey out left to right, with model

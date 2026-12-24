@@ -85,3 +85,30 @@ test('a box opened on nothing says so', async ({ page }) => {
   await expect(page.locator('.sv-banner')).toHaveText(['No other hop you may see was found through a part no team owns.']);
   await expect(page.locator('[data-hop="unowned"]')).toContainText('nothing to show');
 });
+
+test('opening a box or closing it ends a freeze, and a frozen view keeps the banner of a box opened on nothing', async ({ page }) => {
+  await drawn(page, `${CROSSING}&through=upstream:unowned`);
+  const freeze = page.getByRole('button', { name: 'freeze' });
+  const frozen = page.getByText(/^Frozen\. Showing the journey as observed at/);
+  const nothing = page.getByText('No other hop you may see was found through a part no team owns.');
+  await freeze.click();
+  await expect(frozen).toBeVisible();
+  await expect(nothing).toBeVisible();
+  // One above the other, neither covered.
+  const a = (await frozen.boundingBox())!;
+  const b = (await nothing.boundingBox())!;
+  expect(b.y).toBeGreaterThanOrEqual(a.y + a.height);
+
+  await page.getByRole('button', { name: "the next hops through team-finance's part" }).press('Enter');
+  await laidOut(page, 7);
+  await expect(frozen).toBeHidden();
+  await expect(nothing).toBeVisible();
+
+  await freeze.click();
+  await expect(frozen).toBeVisible();
+  await page.getByRole('button', { name: 'the next hops through a part no team owns' }).press('Space');
+  await expect(nothing).toBeHidden();
+  await expect(frozen).toBeHidden();
+  await laidOut(page, 7);
+  await expect(freeze).toBeEnabled();
+});
