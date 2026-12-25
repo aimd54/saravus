@@ -99,14 +99,14 @@ func (d *Demo) step() int {
 	return d.cur
 }
 
-// Subscribe returns a channel told of every refresh, none for recorded
-// events, and a function that stops it.
-func (d *Demo) Subscribe() (refreshes, events <-chan struct{}, stop func()) {
+// subscribe returns a channel told of every refresh, and a function that stops
+// it.
+func (d *Demo) subscribe() (refreshes <-chan struct{}, stop func()) {
 	c := make(chan struct{}, 1)
 	d.mu.Lock()
 	d.subs[c] = struct{}{}
 	d.mu.Unlock()
-	return c, nil, func() {
+	return c, func() {
 		d.mu.Lock()
 		delete(d.subs, c)
 		d.mu.Unlock()
@@ -152,11 +152,14 @@ func (d *Demo) graph() (journey.Graph, time.Time) {
 	return g, now
 }
 
-// Follow is Journey. The demo records no events, so nothing changes a
-// journey between refreshes.
-func (d *Demo) Follow(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int, through ...journey.Through) (journey.Journey, func(context.Context, view.Viewer) (bool, error), error) {
-	j, err := d.Journey(ctx, v, root, dir, depth, through...)
-	return j, func(context.Context, view.Viewer) (bool, error) { return true, nil }, err
+// Follow gives a journey again at every refresh. The demo records no events, so
+// nothing changes one in between.
+func (d *Demo) Follow(root string, dir journey.Direction, depth int, through ...journey.Through) (told <-chan struct{}, next func(context.Context, view.Viewer) (journey.Journey, bool, error), stop func()) {
+	told, stop = d.subscribe()
+	return told, func(ctx context.Context, v view.Viewer) (journey.Journey, bool, error) {
+		j, err := d.Journey(ctx, v, root, dir, depth, through...)
+		return j, err == nil, err
+	}, stop
 }
 
 // Journey walks the graph from root.

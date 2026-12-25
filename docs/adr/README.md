@@ -33,4 +33,5 @@ changes only through a new record superseding it.
 | [0025](0025-metrics-that-name-nobody.md) | Metrics on an address of their own, naming nobody | accepted |
 | [0026](0026-upgrades-one-release-at-a-time.md) | Ready means started, and upgrades go one release at a time | accepted |
 | [0029](0029-the-first-load-does-not-wait.md) | The first load does not wait for hops that cannot be read | accepted |
+| [0030](0030-open-journeys-share-their-drawings.md) | Open journeys share their drawings | accepted |
 | [0031](0031-links-to-other-tools.md) | Links to other tools come from the configuration alone | accepted |

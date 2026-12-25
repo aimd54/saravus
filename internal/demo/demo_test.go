@@ -205,8 +205,8 @@ func told(t *testing.T, ticks <-chan struct{}, what string) {
 
 func TestStoppedSubscriptionIsForgotten(t *testing.T) {
 	d := newDemo(t, Options{Refresh: time.Minute})
-	ticks, _, stop := d.Subscribe()
-	_, _, other := d.Subscribe()
+	ticks, stop := d.subscribe()
+	_, other := d.subscribe()
 	defer other()
 	d.refresh()
 	told(t, ticks, "before stopping")
@@ -227,7 +227,7 @@ func TestStoppedSubscriptionIsForgotten(t *testing.T) {
 
 func TestAdvanceAfterEveryNRefreshes(t *testing.T) {
 	d := newDemo(t, Options{Advance: true, AdvanceEvery: 2, Refresh: time.Minute})
-	ticks, _, stop := d.Subscribe()
+	ticks, stop := d.subscribe()
 	defer stop()
 	first := summaries(t, d).ObservedAt
 	d.refresh()

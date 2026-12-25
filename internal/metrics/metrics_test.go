@@ -106,6 +106,8 @@ type fakeSource struct {
 	err error
 	// broken gives answers that are not fit to serve.
 	broken bool
+	// quiet is set while an open journey has nothing to send.
+	quiet bool
 }
 
 var hop = journey.Hop{ID: "x", Role: journey.RoleDashboard, Kind: journey.KindDashboard, KindLabel: "DASHBOARD",
@@ -122,8 +124,10 @@ func (f *fakeSource) journey() journey.Journey {
 func (f *fakeSource) Journey(context.Context, view.Viewer, string, journey.Direction, int, ...journey.Through) (journey.Journey, error) {
 	return f.journey(), f.err
 }
-func (f *fakeSource) Follow(context.Context, view.Viewer, string, journey.Direction, int, ...journey.Through) (journey.Journey, server.Same, error) {
-	return f.journey(), nil, f.err
+func (f *fakeSource) Follow(string, journey.Direction, int, ...journey.Through) (<-chan struct{}, server.Next, func()) {
+	return nil, func(context.Context, view.Viewer) (journey.Journey, bool, error) {
+		return f.journey(), f.err == nil && !f.quiet, f.err
+	}, func() {}
 }
 func (f *fakeSource) Summaries(context.Context, view.Viewer) (journey.Summaries, error) {
 	if f.broken {
@@ -359,7 +363,9 @@ func TestWebCountsWhatItDraws(t *testing.T) {
 		t.Helper()
 		src.err = err
 		_, e1 := s.Journey(ctx, view.Viewer{}, "x", journey.Both, 1)
-		_, _, e2 := s.Follow(ctx, view.Viewer{}, "x", journey.Both, 1)
+		_, next, stop := s.Follow("x", journey.Both, 1)
+		_, _, e2 := next(ctx, view.Viewer{})
+		stop()
 		_, e3 := s.Summaries(ctx, view.Viewer{})
 		_, e4 := s.History(ctx, view.Viewer{}, "x")
 		for _, e := range []error{e1, e2, e3, e4} {
@@ -378,6 +384,11 @@ func TestWebCountsWhatItDraws(t *testing.T) {
 	draw(left, context.Canceled)
 	src.broken = true
 	draw(t.Context(), nil)
+	src.err, src.quiet = nil, true
+	_, next, _ := s.Follow("x", journey.Both, 1)
+	if _, ok, err := next(t.Context(), view.Viewer{}); ok || err != nil {
+		t.Fatalf("nothing to send: %v %v", ok, err)
+	}
 	stream := m.Streams()
 	stream()
 	stream()

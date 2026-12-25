@@ -25,22 +25,19 @@ import (
 type Source interface {
 	// through names the boxes to open; one that matches no box is ignored.
 	Journey(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int, through ...journey.Through) (journey.Journey, error)
-	// Follow is Journey for a stream, with what tells whether a recorded
-	// event changed it.
-	Follow(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int, through ...journey.Through) (journey.Journey, Same, error)
+	// Follow is Journey for a stream. told has a value once next may have a
+	// journey to give, at every refresh and after recorded events, and stop
+	// ends that.
+	Follow(root string, dir journey.Direction, depth int, through ...journey.Through) (told <-chan struct{}, next Next, stop func())
 	Summaries(ctx context.Context, v view.Viewer) (journey.Summaries, error)
 	History(ctx context.Context, v view.Viewer, id string) (journey.History, error)
-	// Subscribe returns a channel told of every refresh, one told of
-	// recorded events between them, and a function that stops both. A source
-	// without recorded events returns a nil channel for them.
-	Subscribe() (refreshes, events <-chan struct{}, stop func())
 }
 
-// Same reports whether the recorded events still draw a journey for v as
-// they did when it was built. Neither the passing of time nor a figure read
-// live counts as a change: each would show v that an event came in which
-// they may not see.
-type Same = func(ctx context.Context, v view.Viewer) (bool, error)
+// Next gives a journey as v sees it: always the first time, once a refresh,
+// and when an event changed it for them. It gives false otherwise. Neither the
+// passing of time nor a figure read live counts as such a change: each would
+// show v that an event came in which they may not see.
+type Next = func(ctx context.Context, v view.Viewer) (j journey.Journey, ok bool, err error)
 
 // Options tunes the handler.
 type Options struct {

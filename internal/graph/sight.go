@@ -79,6 +79,8 @@ type sight struct {
 type scratch struct {
 	classed marks
 	classes []view.Class
+	// used is what the answer so far follows from.
+	used Consulted
 	// up, down and kept are the hops an Around draws, searched those a
 	// search behind a box has met, and consulted those risk can come from.
 	up, down, kept, searched, consulted marks
@@ -122,6 +124,7 @@ func (g *Graph) look(v view.Viewer, now, clock time.Time) (s *sight, done func()
 	if len(w.classes) < n {
 		w.classes, w.place = make([]view.Class, n), make([]int32, n)
 	}
+	w.used = Consulted{hops: newSet(n)}
 	return &sight{scratch: w, g: g, v: v, now: instant(now), clock: max(instant(now), instant(clock))}, func() {
 		g.work.Put(w)
 		g.mu.RUnlock()
@@ -149,6 +152,7 @@ func (s *sight) owns(team string) bool { return s.v.Admin || s.v.Owns(team) }
 // view.Classify.
 func (s *sight) class(i int32) view.Class {
 	if s.classed.add(i) {
+		s.used.hops.add(i)
 		s.classes[i] = s.classify(s.at(i))
 	}
 	return s.classes[i]
@@ -340,8 +344,10 @@ func (s *sight) judged(n *slot) *judged {
 func (s *sight) source(n *slot, job lineage.Ref, team string) *slot {
 	i, ok := s.g.refs[jobRef(job)]
 	if !ok {
+		s.used.absent = append(s.used.absent, jobRef(job))
 		return nil
 	}
+	s.used.hops.add(i)
 	if o := s.at(i); o.team == team || team == owner.Unowned && o.held > n.held {
 		return o
 	}

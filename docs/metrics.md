@@ -65,7 +65,9 @@ serves nothing but the page, so it can be one that Prometheus reaches.
 | relay | `saravus_relay_queue_max_queries` | none | how many may wait, `relay.queue` |
 
 `view` is `journey`, `list` or `history`. A journey counts once for a
-request and once each time an open stream sends it; one that web built and
+request and once each time an open stream sends it. People who look at the
+same thing with the same teams share one drawing, so for some of them its
+duration is only the time they waited. A journey that web built and
 found unfit to serve counts as a failure. A question for a hop that does not
 exist, or that the person may not see, is in no `saravus_web_draw_*` measure and opens no stream.
 A drawing fails for the `reason` `store_unreachable`, `not_loaded` before the

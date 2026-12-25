@@ -336,10 +336,11 @@ func TestAScheduleReadOfAnotherOwnerIsWithheld(t *testing.T) {
 		h.Teams[jobRef(by)] = then
 		g.Apply([]store.HopRef{jobRef(mine)}, h)
 		i := g.refs[jobRef(mine)]
-		s := &sight{g: g, v: teamA}
+		s, done := g.look(teamA, noon, noon)
 		if got := s.judged(&g.slots[i]) == &g.slots[i].judged; got != want {
 			t.Errorf("read of %s: counts %v, want %v", then, got, want)
 		}
+		done()
 	}
 }
 

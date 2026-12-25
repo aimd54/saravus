@@ -287,7 +287,7 @@ func (k *keeper) confirm(ctx context.Context, there bool) {
 		stuck = append(stuck, k.load.stuck...)
 	}
 	if drawn.graph.Remove(stuck) {
-		k.s.changes.tell()
+		k.s.changed()
 	}
 }
 
@@ -296,7 +296,7 @@ func (k *keeper) withhold(ctx context.Context, there bool, hops []store.HopRef) 
 	if !k.s.drawn.Load().graph.Remove(hops) {
 		return
 	}
-	k.s.changes.tell()
+	k.s.changed()
 	if k.load != nil {
 		return
 	}
@@ -530,7 +530,7 @@ func (k *keeper) show(ctx context.Context, read []store.HopRef) {
 	}
 	k.s.drawn.Store(&drawn{k.graph, level})
 	if loaded || len(read) > 0 {
-		k.s.changes.tell()
+		k.s.changed()
 	}
 }
 

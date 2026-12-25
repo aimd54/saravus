@@ -220,7 +220,7 @@ func TestNothingHiddenIsServed(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// A stream sends its second journey at the refresh.
-			src := storesrc.NewLevel(shared(t), health.Defaults(), 20*time.Millisecond, func() time.Time { return boardNow })
+			src := storesrc.NewLevel(shared(t), health.Defaults(), 20*time.Millisecond, ticking())
 			src.Linking(boardLinks(t))
 			h := httptest.NewServer(server.New(src, fstest.MapFS{}, slog.New(slog.DiscardHandler),
 				server.Options{Viewer: func(context.Context) view.Viewer { return c.viewer }}))
@@ -551,21 +551,23 @@ func TestOnlyWhatAViewerSeesChangesTheirJourney(t *testing.T) {
 	now := boardNow
 	s := storesrc.NewLevel(b.st, health.Defaults(), time.Hour, func() time.Time { return now }).Reading(drifting{n: new(atomic.Int64)}, time.Second)
 	root := storesrc.DatasetID(tableRef("a.daily"))
-	follow := func(v view.Viewer) (journey.Journey, server.Same) {
+	follow := func(v view.Viewer) (journey.Journey, server.Next) {
 		t.Helper()
-		j, same, err := s.Follow(ctx, v, root, journey.Both, 10)
-		if err != nil {
-			t.Fatal(err)
+		_, next, stop := s.Follow(root, journey.Both, 10)
+		t.Cleanup(stop)
+		j, ok, err := next(ctx, v)
+		if err != nil || !ok {
+			t.Fatal(ok, err)
 		}
-		return j, same
+		return j, next
 	}
-	check := func(same server.Same, v view.Viewer, want bool, what string) {
+	check := func(next server.Next, v view.Viewer, want bool, what string) {
 		t.Helper()
-		if got, err := same(ctx, v); err != nil || got != want {
-			t.Fatalf("%s: same %v (%v), want %v", what, got, err, want)
+		if _, got, err := next(ctx, v); err != nil || got != want {
+			t.Fatalf("%s: another to send %v (%v), want %v", what, got, err, want)
 		}
 	}
-	j, same := follow(a)
+	j, next := follow(a)
 	live := slices.ContainsFunc(j.Hops, func(h journey.Hop) bool {
 		return h.Name == "pump" && slices.ContainsFunc(h.Detail.Numbers, func(n journey.Number) bool { return n.Label == "records" })
 	})
@@ -573,20 +575,20 @@ func TestOnlyWhatAViewerSeesChangesTheirJourney(t *testing.T) {
 		t.Fatal("the journey holds no live figure")
 	}
 	_, all := follow(view.Everything())
-	check(same, a, true, "nothing recorded")
+	_, moved := follow(a)
+	check(next, a, false, "nothing recorded")
 	now = boardNow.Add(48 * time.Hour)
-	check(same, a, true, "two days later")
+	check(next, a, false, "two days later")
 	b.run("team-b", "load", store.Batch, storetest.RunID(21), now, []string{"b.raw"}, []string{"b.mid"}, lineage.Complete, "", "")
 	b.run("team-b", "secret", store.Batch, storetest.RunID(22), now, nil, []string{"b.secret"}, lineage.Complete, "", "")
-	check(same, a, true, "events of hidden jobs")
-	check(all, view.Everything(), false, "the same events, for someone who sees them")
-	check(same, view.Viewer{Teams: []string{"team-b"}}, false, "a viewer whose teams changed")
+	check(next, a, false, "events of hidden jobs")
+	check(all, view.Everything(), true, "the same events, for someone who sees them")
+	check(moved, view.Viewer{Teams: []string{"team-b"}}, true, "a viewer whose teams changed")
 	b.run("team-a", "build", store.Batch, storetest.RunID(23), now, []string{"b.shared"}, []string{"a.daily"}, lineage.Complete, "", "")
-	check(same, a, false, "a run of their own job")
-	_, same = follow(a)
-	check(same, a, true, "the journey drawn after it")
+	check(next, a, true, "a run of their own job")
+	check(next, a, false, "the journey drawn after it")
 	b.run("team-b", "relay", store.Batch, storetest.RunID(24), now, []string{"b.private"}, []string{"b.shared"}, lineage.Complete, "", "")
-	check(same, a, false, "a hidden job that now leads to another of their hops")
+	check(next, a, true, "a hidden job that now leads to another of their hops")
 }
 
 // varied is a random graph. fixed decides what team a sees; hidden decides

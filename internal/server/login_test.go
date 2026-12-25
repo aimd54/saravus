@@ -221,7 +221,7 @@ func TestAStreamEndsWithItsSession(t *testing.T) {
 			g.Set(func(b *oidctest.Behaviour) { b.Ended = true })
 			g.advance(5 * time.Minute)
 		}, `"status":401`},
-		"at a recorded event": {time.Hour, func(f *fake) { f.events <- struct{}{} }, func(_ *testing.T, g *guarded) {
+		"at a recorded event": {time.Hour, func(f *fake) { f.event() }, func(_ *testing.T, g *guarded) {
 			g.Set(func(b *oidctest.Behaviour) { b.Ended = true })
 			g.advance(5 * time.Minute)
 		}, `"status":401`},
@@ -241,7 +241,6 @@ func TestAStreamEndsWithItsSession(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := liveFake(oneHop())
-			f.events = make(chan struct{}, 1)
 			f.same = func(journey.Journey) (bool, error) { return true, nil }
 			g := serveLogin(t, f, tc.alive)
 			g.get(t, "/")

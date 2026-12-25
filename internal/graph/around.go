@@ -34,6 +34,11 @@ type Drawing struct {
 	Hops  []Hop  // in the graph's order
 	Edges []Edge // between Hops, in the store's order; only from Around
 	Boxes []Box  // the upstream ones first, then by team
+	// Consulted is what the drawing follows from beside its Query. It names
+	// hops hidden from the viewer, and is for Changed.Meets alone.
+	Consulted Consulted
+	// Applied is how many changes the graph had taken.
+	Applied uint64
 
 	risk risk
 }
@@ -121,6 +126,7 @@ func (g *Graph) Around(q Query) (*Drawing, error) {
 			Near: s.places(b.near), Behind: s.places(b.behind)})
 	}
 	d.risk = s.risks(hops)
+	d.Consulted, d.Applied = s.used, g.applied
 	return d, nil
 }
 

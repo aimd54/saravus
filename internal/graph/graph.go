@@ -32,6 +32,8 @@ type Graph struct {
 	ids   map[hopID]int32
 	// applied counts the calls of Apply.
 	applied uint64
+	// changed is what changed since the last TakeChanged.
+	changed Changed
 
 	work sync.Pool // of *scratch
 }

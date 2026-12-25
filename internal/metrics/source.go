@@ -96,11 +96,18 @@ func (s *source) Journey(ctx context.Context, v view.Viewer, root string, dir jo
 	return j, err
 }
 
-func (s *source) Follow(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int, through ...journey.Through) (journey.Journey, server.Same, error) {
-	start := time.Now()
-	j, same, err := s.Source.Follow(ctx, v, root, dir, depth, through...)
-	s.done(ctx, drawJourney, time.Since(start), err, func() error { return journey.Validate(j) })
-	return j, same, err
+func (s *source) Follow(root string, dir journey.Direction, depth int, through ...journey.Through) (<-chan struct{}, server.Next, func()) {
+	told, next, stop := s.Source.Follow(root, dir, depth, through...)
+	return told, func(ctx context.Context, v view.Viewer) (journey.Journey, bool, error) {
+		start := time.Now()
+		j, ok, err := next(ctx, v)
+		// A drawing with nothing to send tells of an event that this person
+		// may not see, so it leaves no trace.
+		if ok || err != nil {
+			s.done(ctx, drawJourney, time.Since(start), err, func() error { return journey.Validate(j) })
+		}
+		return j, ok, err
+	}, stop
 }
 
 func (s *source) Summaries(ctx context.Context, v view.Viewer) (journey.Summaries, error) {

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aimd54/saravus/internal/graph"
 	"github.com/aimd54/saravus/internal/health"
 	"github.com/aimd54/saravus/internal/journey"
 	"github.com/aimd54/saravus/internal/store"
@@ -83,13 +84,77 @@ func (l *Level) Journey(ctx context.Context, v view.Viewer, root string, dir jou
 	return l.Source.Journey(ctx, v, root, dir, depth, through...)
 }
 
-func (l *Level) Follow(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int, through ...journey.Through) (journey.Journey, func(context.Context, view.Viewer) (bool, error), error) {
-	l.Level(ctx)
-	j, same, err := l.Source.Follow(ctx, v, root, dir, depth, through...)
-	return j, func(ctx context.Context, v view.Viewer) (bool, error) {
+func (l *Level) Follow(root string, dir journey.Direction, depth int, through ...journey.Through) (<-chan struct{}, func(context.Context, view.Viewer) (journey.Journey, bool, error), func()) {
+	told, next, stop := l.Source.Follow(root, dir, depth, through...)
+	return told, func(ctx context.Context, v view.Viewer) (journey.Journey, bool, error) {
 		l.Level(ctx)
-		return same(ctx, v)
-	}, err
+		return next(ctx, v)
+	}, stop
+}
+
+// Refresh has every open journey drawn at this moment, as each refresh does.
+func (s *Source) Refresh() {
+	s.boards.mu.Lock()
+	defer s.boards.mu.Unlock()
+	for _, b := range s.boards.open {
+		b.tick()
+	}
+}
+
+// Open is how many drawings the open journeys share.
+func (s *Source) Open() int {
+	s.boards.mu.Lock()
+	defer s.boards.mu.Unlock()
+	return len(s.boards.open)
+}
+
+// Draws is how often the drawings of open journeys were drawn.
+func (s *Source) Draws() int64 { return s.boards.draws.Load() }
+
+// Busy takes every worker that draws open journeys, until release.
+func (s *Source) Busy() (release func()) {
+	for range cap(s.boards.workers) {
+		s.boards.workers <- struct{}{}
+	}
+	return func() {
+		for range cap(s.boards.workers) {
+			<-s.boards.workers
+		}
+	}
+}
+
+// Drop has everything loaded again at the next turn.
+func (l *Level) Drop() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.k.at = ""
+}
+
+// Drawing runs f, which may draw one journey at a time, and calls after once
+// each drawing is made, before the next can begin.
+func (s *Source) Drawing(f, after func()) {
+	workers := s.boards.workers
+	defer func() { s.boards.workers = workers }()
+	gate, done := make(chan struct{}), make(chan struct{})
+	s.boards.workers = gate
+	go func() { defer close(done); f() }()
+	for {
+		select {
+		case <-gate: // one begins
+			gate <- struct{}{} // and ends
+			after()
+		case <-done:
+			return
+		}
+	}
+}
+
+// Shared reports whether two people who look at the same thing have one
+// drawing.
+func Shared(a, b view.Viewer) bool {
+	x, _ := keyOf(a, graph.Query{})
+	y, _ := keyOf(b, graph.Query{})
+	return x == y
 }
 
 func (l *Level) Summaries(ctx context.Context, v view.Viewer) (journey.Summaries, error) {

@@ -30,10 +30,7 @@ import (
 	"github.com/aimd54/saravus/internal/view"
 )
 
-type (
-	storeHop = store.HopRef
-	storeRef = lineage.Ref
-)
+type storeHop = store.HopRef
 
 var errRead = errors.New("the read took too long")
 
@@ -1031,19 +1028,22 @@ func TestAStreamFollowsTheNewGraph(t *testing.T) {
 	run := row(t, st, 5)
 	s := storesrc.NewLevel(st, health.Defaults(), time.Hour, c.now)
 	s.Level(ctx)
-	_, same, err := s.Source.Follow(ctx, view.Everything(), storesrc.JobID(jobRef("team-a", "job00003")), journey.Both, 1)
-	if err != nil {
-		t.Fatal(err)
+	told, next, stop := s.Source.Follow(storesrc.JobID(jobRef("team-a", "job00003")), journey.Both, 1)
+	defer stop()
+	if _, ok, err := next(ctx, view.Everything()); err != nil || !ok {
+		t.Fatal(ok, err)
 	}
+	<-told
 	st.lose.Store(true)
 	s.Level(ctx)
-	if ok, err := same(ctx, view.Everything()); err != nil || !ok {
-		t.Errorf("loaded again as it was: the same %v, %v", ok, err)
+	if _, ok, err := next(ctx, view.Everything()); err != nil || ok || len(told) != 1 {
+		t.Errorf("loaded again as it was: another to send %v, %v, told %d times", ok, err, len(told))
 	}
+	<-told
 	run(3, 2)
 	s.Level(ctx)
-	if ok, err := same(ctx, view.Everything()); err != nil || ok {
-		t.Errorf("after a run: the same %v, %v", ok, err)
+	if j, ok, err := next(ctx, view.Everything()); err != nil || !ok || len(told) != 1 || !slices.ContainsFunc(j.Hops, func(h journey.Hop) bool { return runOf(h) == 2 }) {
+		t.Errorf("after a run: another to send %v, %v, told %d times", ok, err, len(told))
 	}
 }
 

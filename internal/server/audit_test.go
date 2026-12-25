@@ -180,6 +180,7 @@ func TestAHopShownAgainInAnOpenStreamIsLogged(t *testing.T) {
 		if n == 2 {
 			return journey.Journey{}, journey.ErrNotFound
 		}
+		j.ObservedAt = time.Unix(int64(n), 0).UTC()
 		return j, nil
 	}
 	g := serveLogin(t, f, time.Hour)

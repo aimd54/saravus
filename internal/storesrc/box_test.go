@@ -410,9 +410,11 @@ func TestAnOpenedBoxIsFollowed(t *testing.T) {
 	b.run("team-b", "other", store.Batch, storetest.RunID(2), at, []string{"a.second"}, nil, lineage.Complete, "", "")
 	s := storesrc.NewLevel(b.st, health.Defaults(), time.Hour, func() time.Time { return boardNow }).Reading(answering{}, time.Second)
 	a := view.Viewer{Teams: []string{"team-a"}}
-	j, same, err := s.Follow(ctx, a, storesrc.DatasetID(tableRef("a.end")), journey.Upstream, 3, journey.Through{Side: journey.Upstream, Team: "team-b"})
-	if err != nil {
-		t.Fatal(err)
+	_, next, stop := s.Follow(storesrc.DatasetID(tableRef("a.end")), journey.Upstream, 3, journey.Through{Side: journey.Upstream, Team: "team-b"})
+	defer stop()
+	j, ok, err := next(ctx, a)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
 	}
 	if !slices.ContainsFunc(j.Hops, func(h journey.Hop) bool { return h.Name == "a.first" }) {
 		t.Errorf("the box shows %v", told(j))
@@ -421,9 +423,9 @@ func TestAnOpenedBoxIsFollowed(t *testing.T) {
 		return j.Hops[slices.IndexFunc(j.Hops, func(h journey.Hop) bool { return h.Box != nil })].ID
 	}
 	first := box(j)
-	for _, want := range []bool{true, false} {
-		if got, err := same(ctx, a); err != nil || got != want {
-			t.Errorf("same %v (%v), want %v", got, err, want)
+	for _, want := range []bool{false, true} {
+		if _, got, err := next(ctx, a); err != nil || got != want {
+			t.Errorf("another to send %v (%v), want %v", got, err, want)
 		}
 		b.run("team-b", "between", store.Batch, storetest.RunID(3), at, []string{"a.first", "a.second"}, []string{"a.end"}, lineage.Complete, "", "")
 	}
@@ -447,7 +449,7 @@ func TestNoHiddenNameIsServed(t *testing.T) {
 	streams, boxes := 0, 0
 	for seed := range uint64(4) {
 		g := randomLake(rand.New(rand.NewPCG(seed, 2)))
-		src := storesrc.NewLevel(g.record(t), health.Defaults(), 10*time.Millisecond, func() time.Time { return boardNow })
+		src := storesrc.NewLevel(g.record(t), health.Defaults(), 10*time.Millisecond, ticking())
 		q := url.Values{"direction": {"both"}, "depth": {"10"}}
 		for _, team := range []string{"team-a", "team-b", "team-c", "unowned"} {
 			q["through"] = append(q["through"], "upstream:"+team, "downstream:"+team)

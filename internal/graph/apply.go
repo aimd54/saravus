@@ -121,11 +121,13 @@ func (g *Graph) replace(refs []store.HopRef, nodes []*node, edges []store.Edge, 
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.applied++
+	g.changed.names = append(g.changed.names, refs...)
 	named := make([]int32, 0, len(refs))
 	for _, r := range refs {
 		if i, ok := g.refs[r]; ok && g.slots[i].named != g.applied {
 			g.slots[i].named = g.applied
 			named = append(named, i)
+			g.changed.add(i)
 		}
 	}
 	g.detach(named)
@@ -226,6 +228,7 @@ func (g *Graph) detach(named []int32) {
 		for _, e := range slices.Concat(s.in, s.out) {
 			if o := &g.slots[e.to]; o.named != g.applied && !cleared[e.to] {
 				cleared[e.to] = true
+				g.changed.add(e.to)
 				o.in, o.out = slices.DeleteFunc(o.in, gone), slices.DeleteFunc(o.out, gone)
 			}
 		}
@@ -247,6 +250,7 @@ func (g *Graph) hold(n *node) {
 	}
 	s := &g.slots[i]
 	s.node, s.named, s.held = n, g.applied, g.applied
+	g.changed.add(i)
 }
 
 func (g *Graph) remove(i int32) {
@@ -270,6 +274,7 @@ func (g *Graph) attach(edges []store.Edge, teams map[store.HopRef]string) {
 		s := &g.slots[i]
 		if s.moreIn == 0 && s.moreOut == 0 {
 			grown = append(grown, i)
+			g.changed.add(i)
 		}
 		return s
 	}

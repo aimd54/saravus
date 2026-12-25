@@ -125,3 +125,88 @@ func BenchmarkDraw(b *testing.B) {
 		}
 	}
 }
+
+// busy is held with a run of one job more each time it is asked what changed.
+type busy struct {
+	held
+	n     int
+	noted []store.HopRef
+}
+
+func (s *busy) Changed(_ context.Context, since store.Cursor) ([]store.HopRef, store.Cursor, bool, error) {
+	noted := s.noted
+	s.noted = nil
+	return noted, "read", since == "", nil
+}
+
+// run records a run of the i-th job, which ended a while ago.
+func (s *busy) run(i int) {
+	s.n++
+	j := s.graph.Jobs[i].Ref
+	start := boardNow.Add(-time.Hour + time.Duration(s.n)*time.Microsecond)
+	end := start.Add(time.Minute)
+	last := store.JobRun{Run: store.Run{ID: fmt.Sprintf("more-%d", s.n), Job: j, Start: &start, End: &end, Outcome: store.Completed}, Scheduled: &start}
+	s.runs[j] = append([]store.JobRun{last}, s.runs[j][:41]...)
+	s.noted = append(s.noted, store.HopRef{Kind: store.JobHop, Ref: j})
+}
+
+// BenchmarkOpenJourneys times what 300 open journeys cost, one after the other:
+// 3 people at each of 100 journeys of 21 hops. An event is a run of one job,
+// read and applied, and a refresh draws every journey at another instant.
+func BenchmarkOpenJourneys(b *testing.B) {
+	for _, jobs := range []int{1000, 5000} {
+		st := &busy{held: chains(jobs)}
+		at := boardNow
+		src := storesrc.NewLevel(st, health.Defaults(), time.Hour, func() time.Time { return at })
+		src.Level(ctx)
+		var pages []*page
+		for i := range 300 {
+			p := &page{s: src.Source, v: view.Everything(), root: storesrc.DatasetID(tableRef(fmt.Sprintf("t%05d.10", i%100))), dir: journey.Upstream, depth: 20}
+			p.open()
+			defer p.stop()
+			pages = append(pages, p)
+		}
+		all := func(b *testing.B) (sent int) {
+			for _, p := range pages {
+				select {
+				case <-p.told:
+				default:
+					continue
+				}
+				j, ok, err := p.next(ctx, p.v)
+				if err != nil || ok && len(j.Hops) != 21 {
+					b.Fatal(len(j.Hops), err)
+				}
+				if ok {
+					sent++
+				}
+			}
+			return sent
+		}
+		for _, p := range pages {
+			if _, _, err := p.next(ctx, p.v); err != nil {
+				b.Fatal(err)
+			}
+		}
+		all(b)
+		b.Run(fmt.Sprintf("event/%d", jobs), func(b *testing.B) {
+			for i := 0; b.Loop(); i++ {
+				st.run(i * 7 % 1000)
+				src.Level(ctx)
+				if n := all(b); n != 3 {
+					b.Fatalf("%d sent, want 3", n)
+				}
+			}
+		})
+		b.Run(fmt.Sprintf("refresh/%d", jobs), func(b *testing.B) {
+			for b.Loop() {
+				at = at.Add(time.Millisecond)
+				src.Level(ctx)
+				src.Refresh()
+				if n := all(b); n != 300 {
+					b.Fatalf("%d sent, want 300", n)
+				}
+			}
+		})
+	}
+}

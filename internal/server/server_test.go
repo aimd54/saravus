@@ -35,11 +35,12 @@ type fake struct {
 	hist *journey.History
 	// same, when set, answers whether the recorded events still draw a journey.
 	same    func(j journey.Journey) (bool, error)
-	ticks   chan struct{}
-	events  chan struct{}
+	told    chan struct{}
 	stopped chan struct{}
 
-	mu     sync.Mutex
+	mu sync.Mutex
+	// due counts the refreshes not taken yet.
+	due    int
 	calls  int
 	gotDir journey.Direction
 	gotDep int
@@ -134,31 +135,54 @@ func (f *fake) History(_ context.Context, v view.Viewer, id string) (journey.His
 	}, nil
 }
 
-func (f *fake) Follow(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int, through ...journey.Through) (journey.Journey, Same, error) {
-	j, err := f.Journey(ctx, v, root, dir, depth, through...)
-	return j, func(_ context.Context, v view.Viewer) (bool, error) {
+// Follow gives a journey the first time and for each refresh. For an event it
+// asks same about the last one. Unless a script shapes them, each is observed a
+// second after the one before.
+func (f *fake) Follow(root string, dir journey.Direction, depth int, through ...journey.Through) (<-chan struct{}, Next, func()) {
+	var last journey.Journey
+	first := true
+	return f.told, func(ctx context.Context, v view.Viewer) (journey.Journey, bool, error) {
 		f.ask(v)
-		return f.same(j)
-	}, err
+		f.mu.Lock()
+		due := first || f.due > 0
+		if !first && f.due > 0 {
+			f.due--
+		}
+		f.mu.Unlock()
+		first = false
+		if !due {
+			if same, err := f.same(last); err == nil && same {
+				return journey.Journey{}, false, nil
+			}
+		}
+		j, err := f.Journey(ctx, v, root, dir, depth, through...)
+		if f.script == nil {
+			j.ObservedAt = j.ObservedAt.Add(time.Duration(f.called()) * time.Second)
+		}
+		last = j
+		return j, err == nil, err
+	}, func() { close(f.stopped) }
 }
 
-func (f *fake) Subscribe() (refreshes, events <-chan struct{}, stop func()) {
-	return f.ticks, f.events, func() { close(f.stopped) }
-}
-
-// refresh tells the subscriber of a refresh, unless it has stopped, as a
-// real source drops a subscriber once stopped.
+// refresh tells the stream of a refresh, unless it has stopped, as a real
+// source forgets one that has.
 func (f *fake) refresh() {
 	select {
 	case <-f.stopped:
 	default:
-		f.ticks <- struct{}{}
+		f.mu.Lock()
+		f.due++
+		f.mu.Unlock()
+		f.told <- struct{}{}
 	}
 }
 
+// event tells the stream of a recorded event.
+func (f *fake) event() { f.told <- struct{}{} }
+
 // liveFake is a fake whose subscription a test can drive and watch.
 func liveFake(j journey.Journey) *fake {
-	return &fake{j: j, ticks: make(chan struct{}, 1), events: make(chan struct{}), stopped: make(chan struct{})}
+	return &fake{j: j, told: make(chan struct{}, 1), stopped: make(chan struct{})}
 }
 
 func oneHop() journey.Journey {
@@ -267,7 +291,7 @@ func TestBoxesToOpen(t *testing.T) {
 	for _, c := range []struct {
 		what string
 		send func()
-	}{{"on connect", func() {}}, {"a refresh", f.refresh}, {"an event", func() { f.events <- struct{}{} }}} {
+	}{{"on connect", func() {}}, {"a refresh", f.refresh}, {"an event", f.event}} {
 		c.send()
 		journeyEvent(t, in, c.what)
 		if got := f.opened(); !slices.Equal(got, want) {
@@ -464,7 +488,7 @@ func TestLiveSendsOnlyTheEventsThatChangeTheJourney(t *testing.T) {
 	event := func(a answer, against int, what string) {
 		t.Helper()
 		answers <- a
-		f.events <- struct{}{}
+		f.event()
 		select {
 		case j := <-compared:
 			if want := start.Add(time.Duration(against) * time.Minute); !j.ObservedAt.Equal(want) {
@@ -490,6 +514,24 @@ func TestLiveSendsOnlyTheEventsThatChangeTheJourney(t *testing.T) {
 	sent(4, "an event that cannot be compared")
 	if n := f.called(); n != 4 {
 		t.Fatalf("the journey was built %d times, want 4", n)
+	}
+}
+
+// A journey equal to the last one sent is not sent again, whatever the source
+// takes it for.
+func TestLiveSendsNoJourneyTwice(t *testing.T) {
+	f := liveFake(oneHop())
+	f.script = func(n int, j journey.Journey) (journey.Journey, error) {
+		j.ObservedAt = time.Unix(int64(n/3), 0).UTC()
+		return j, nil
+	}
+	in := lines(openLive(t, serve(t, f, ui).URL+"/api/v1/journeys/dash/live").Body)
+	block(t, in, "the retry hint")
+	journeyEvent(t, in, "on connect")
+	f.refresh() // equal
+	f.refresh()
+	if j := journeyEvent(t, in, "after two refreshes"); j.ObservedAt.Unix() != 1 {
+		t.Errorf("sent the journey observed %v, want the one that differs", j.ObservedAt)
 	}
 }
 

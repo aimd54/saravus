@@ -764,7 +764,11 @@ journey. Each carries the whole document. A recorded event that changes
 nothing the viewer sees sends nothing, so the timing of a stream does not
 show when other teams are active. Figures read live and the passing of
 time are not compared: they reach the viewer at the next refresh, or with
-the next change. When building a journey fails, the stream sends a
+the next change. A journey equal to the last one sent is not sent again.
+People with the same teams who look at the same thing share the recorded part
+of a journey, and it is drawn again only when a hop it consulted changed
+([ADR-0030](adr/0030-open-journeys-share-their-drawings.md)).
+When building a journey fails, the stream sends a
 `failed` event with the message and the status a plain request would have
 got, then closes; the client closes its `EventSource` and asks with a plain
 request. A dropped stream is the `EventSource`'s to reconnect. When the
@@ -795,15 +799,16 @@ A change to the document fails on one side of the wire until both agree.
 ### Source
 
 The server reads journeys through the `Source` interface in
-`internal/server`: `Journey`, `Follow`, `Summaries`, `History` and
-`Subscribe`. `Subscribe` tells a stream of refreshes and of recorded
-events on separate channels, and `Follow` returns a journey with a
-function that says whether the recorded events still draw it the same.
+`internal/server`: `Journey`, `Follow`, `Summaries` and `History`.
+`Follow` gives a stream a channel that says when there may be something to
+send, and a function that then gives the journey, or says that nothing
+changed in it for this viewer.
 `internal/demo` implements it for `demo` and `internal/storesrc` for
 `web`. The server validates what a source returns before answering, so an
-invalid journey answers 500 and is logged. All but `Subscribe` take the
-viewer, whom the server asks for at every request, refresh and recorded
-event; without one it asks as someone who sees nothing. The viewer is the
+invalid journey answers 500 and is logged. Each takes the viewer, `Follow`
+each time a journey is asked of it. The server asks who that is at every
+request, refresh and recorded event; without a viewer it asks as someone who
+sees nothing. The viewer is the
 session's (see "Login and sessions"); `web` without a login asks as
 someone who sees every hop.
 
@@ -1464,6 +1469,16 @@ journey goes 20 hops upstream from a table, 21 hops in all:
 
 Each figure is one run; the last row has a single one. A year is the most
 a store keeps.
+
+`BenchmarkOpenJourneys` times what 300 open journeys cost, by the same
+graphs as below: 3 people at each of 100 journeys of 21 hops, one after the
+other. Medians of three runs of the same build, for one event with its read
+and all that it has drawn, and for one refresh of them all:
+
+| Jobs | One event | One refresh |
+|---:|---:|---:|
+| 1,000 | 0.59 ms | 12.1 ms |
+| 5,000 | 1.4 ms | 13.9 ms |
 
 `BenchmarkDraw`, `BenchmarkLoad` and `BenchmarkApply` leave the store out.
 Medians of three runs of the same build, with 42 runs a job:

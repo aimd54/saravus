@@ -13,6 +13,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -218,26 +219,45 @@ func TestAHistoryNeedsTheStore(t *testing.T) {
 	}
 }
 
-func TestSubscribeTellsEventsFromRefreshes(t *testing.T) {
+// An open journey is told of every refresh, and of an event in between.
+func TestAnOpenJourneyIsToldOfRefreshesAndEvents(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		st := memory.New()
-		s := keep(t, st, 50*time.Millisecond)
-		refreshes, events, stop := s.Subscribe()
+		rs := storetest.Sales()
+		record := func(r store.Record) {
+			if _, err := st.Record(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+		}
+		record(rs[0])
+		s := keep(t, st, 10*time.Second)
+		time.Sleep(2500 * time.Millisecond)
+		told, next, stop := s.Follow(storesrc.DatasetID(storetest.Ingest), journey.Both, 3)
 		defer stop()
-		<-events // the first load
-		time.Sleep(2 * time.Second)
-		synctest.Wait()
-		if len(refreshes) != 1 || len(events) != 0 {
-			t.Fatalf("nothing recorded: %d refreshes and %d events wait", len(refreshes), len(events))
+		opened := time.Now()
+		sent := []time.Duration{}
+		take := func() {
+			_, ok, err := next(ctx, view.Everything())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok {
+				sent = append(sent, time.Since(opened).Round(time.Second))
+			}
 		}
-		if _, err := st.Record(ctx, storetest.Sales()[0]); err != nil {
-			t.Fatal(err)
+		take()
+		time.AfterFunc(13*time.Second, func() { record(rs[2]) })
+		for end := time.After(25 * time.Second); ; {
+			select {
+			case <-told:
+				take()
+				continue
+			case <-end:
+			}
+			break
 		}
-		time.Sleep(2 * time.Second)
-		synctest.Wait()
-		// An event nobody has taken yet does not hide the refresh.
-		if len(refreshes) != 1 || len(events) != 1 {
-			t.Fatalf("an event recorded: %d refreshes and %d events wait", len(refreshes), len(events))
+		if want := []time.Duration{0, 10 * time.Second, 14 * time.Second, 20 * time.Second}; !slices.Equal(sent, want) {
+			t.Errorf("sent after %v, want %v", sent, want)
 		}
 	})
 }

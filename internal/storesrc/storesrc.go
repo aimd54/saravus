@@ -10,12 +10,9 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -41,7 +38,7 @@ type Source struct {
 	st      store.Store
 	drawn   atomic.Pointer[drawn] // nil until a whole graph is held
 	kept    atomic.Pointer[Kept]
-	changes watch
+	boards  *boards
 	now     func() time.Time
 	refresh time.Duration
 	rules   health.Rules
@@ -82,7 +79,7 @@ func (s *Source) Linking(l config.Links) *Source {
 func New(st store.Store, rules health.Rules, refresh time.Duration, now func() time.Time) *Source {
 	key := make([]byte, 32)
 	_, _ = rand.Read(key) // never fails
-	return &Source{st: st, rules: rules, refresh: refresh, now: now, key: key}
+	return &Source{st: st, rules: rules, refresh: refresh, now: now, key: key, boards: newBoards()}
 }
 
 // DatasetID is a dataset's hop ID.
@@ -99,51 +96,19 @@ func wrap(err error) error {
 }
 
 func (s *Source) Journey(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int, through ...journey.Through) (journey.Journey, error) {
-	j, _, err := s.Follow(ctx, v, root, dir, depth, through...)
-	return j, err
-}
-
-// Follow is Journey, with what tells whether the recorded events still draw
-// it the same.
-func (s *Source) Follow(ctx context.Context, v view.Viewer, root string, dir journey.Direction, depth int, through ...journey.Through) (journey.Journey, func(context.Context, view.Viewer) (bool, error), error) {
 	held, err := s.current()
 	if err != nil {
-		return journey.Journey{}, nil, err
+		return journey.Journey{}, err
 	}
 	q := graph.Query{Now: held.level, Clock: s.now(), Root: root, Direction: dir, Depth: depth, Through: through}
 	d, err := s.around(held.graph, v, q)
 	if err != nil {
-		return journey.Journey{}, nil, err
-	}
-	j := s.journey(q, d)
-	drawn, err := digest(j)
-	if err != nil {
-		return journey.Journey{}, nil, err
-	}
-	// Judged at the same instants, two drawings differ only by what was
-	// recorded between them.
-	same := func(_ context.Context, v view.Viewer) (bool, error) {
-		held, err := s.current()
-		if err != nil {
-			return false, err
-		}
-		d, err := s.around(held.graph, v, q)
-		if err != nil {
-			return false, err
-		}
-		again, err := digest(s.journey(q, d))
-		return again == drawn, err
+		return journey.Journey{}, err
 	}
 	if s.live != nil {
-		j = s.journey(q, s.read(ctx, v, q.Now, d))
+		d = s.read(ctx, v, q.Now, d)
 	}
-	return j, same, nil
-}
-
-// digest stands for everything a journey says.
-func digest(j journey.Journey) ([sha256.Size]byte, error) {
-	b, err := json.Marshal(j)
-	return sha256.Sum256(b), err
+	return s.journey(q, d), nil
 }
 
 // around draws the hops of the journey the recorded events alone give.
@@ -282,33 +247,4 @@ func (s *Source) History(ctx context.Context, v view.Viewer, hopID string) (jour
 		h.Runs = append(h.Runs, journey.HistoryRun{ID: r.ID, Start: start, End: end, State: runState(r.Outcome), Rows: r.Rows, Reason: r.Reason})
 	}
 	return h, nil
-}
-
-// Subscribe tells of refreshes and of recorded events, each on its own
-// channel, so that one waiting to be taken never stands for the other.
-func (s *Source) Subscribe() (refreshes, events <-chan struct{}, stop func()) {
-	changes, unsubscribe := s.changes.subscribe()
-	ticks, recorded := make(chan struct{}, 1), make(chan struct{}, 1)
-	done := make(chan struct{})
-	go func() {
-		t := time.NewTicker(s.refresh)
-		defer t.Stop()
-		for {
-			var out chan struct{}
-			select {
-			case <-done:
-				return
-			case <-changes:
-				out = recorded
-			case <-t.C:
-				out = ticks
-			}
-			select {
-			case out <- struct{}{}:
-			default:
-			}
-		}
-	}()
-	var once sync.Once
-	return ticks, recorded, func() { once.Do(func() { unsubscribe(); close(done) }) }
 }

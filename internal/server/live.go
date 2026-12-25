@@ -4,7 +4,7 @@
 package server
 
 import (
-	"context"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -17,18 +17,19 @@ import (
 
 // live streams the journey as Server-Sent Events: once on connect, then
 // once per refresh and after each recorded event that changes it, with an
-// alive event between, until the client leaves. It subscribes before the
-// first build, so no refresh falls between the two. It asks who the viewer
-// is before each event, so it ends with their session.
+// alive event between, until the client leaves. A journey equal to the last
+// one sent is not sent again. It asks who the viewer is before each event, so
+// it ends with their session.
 func (s *server) live(w http.ResponseWriter, r *http.Request, v view.Viewer) {
 	q, err := parse(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	refreshes, events, stop := s.src.Subscribe()
+	told, next, stop := s.src.Follow(q.root, q.dir, q.depth, q.through...)
 	defer stop()
-	j, same, status, msg := s.follow(r.Context(), v, q)
+	j, _, err := next(r.Context(), v)
+	status, msg := s.answer(q, j, err)
 	defer s.saw(r.Context(), q.root, pageJourney, status)()
 	if status != http.StatusOK {
 		writeError(w, status, msg)
@@ -43,11 +44,13 @@ func (s *server) live(w http.ResponseWriter, r *http.Request, v view.Viewer) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
+	var last []byte
 	send := func(j journey.Journey) error {
 		b, err := json.Marshal(j)
-		if err != nil {
+		if err != nil || bytes.Equal(b, last) {
 			return err
 		}
+		last = b
 		if _, err := fmt.Fprintf(w, "event: journey\ndata: %s\n\n", b); err != nil {
 			return err
 		}
@@ -84,10 +87,14 @@ func (s *server) live(w http.ResponseWriter, r *http.Request, v view.Viewer) {
 		v = now
 		return true
 	}
-	// again sends v the journey as it stands, and reports whether the
-	// stream goes on.
+	// again sends v the journey as it stands, when there is one to send, and
+	// reports whether the stream goes on.
 	again := func() bool {
-		j, same, status, msg = s.follow(r.Context(), v, q)
+		j, ok, err := next(r.Context(), v)
+		if err == nil && !ok {
+			return true
+		}
+		status, msg := s.answer(q, j, err)
 		defer s.saw(r.Context(), q.root, pageJourney, status)()
 		if status != http.StatusOK {
 			// The hop went away or the source failed. A stream cannot
@@ -106,30 +113,12 @@ func (s *server) live(w http.ResponseWriter, r *http.Request, v view.Viewer) {
 			if !known() || alive() != nil {
 				return
 			}
-		case _, ok := <-refreshes:
-			if !ok || !known() || !again() {
-				return
-			}
-		case _, ok := <-events:
-			if !ok || !known() {
-				return
-			}
-			// What cannot be compared is built, which says what is wrong.
-			if unchanged, err := same(r.Context(), v); err == nil && unchanged {
-				continue
-			}
-			if !again() {
+		case <-told:
+			if !known() || !again() {
 				return
 			}
 		}
 	}
-}
-
-// follow builds the journey a stream sends.
-func (s *server) follow(ctx context.Context, v view.Viewer, q query) (journey.Journey, Same, int, string) {
-	j, same, err := s.src.Follow(ctx, v, q.root, q.dir, q.depth, q.through...)
-	status, msg := s.answer(q, j, err)
-	return j, same, status, msg
 }
 
 // sendError writes the event that ends a stream, carrying what a plain
