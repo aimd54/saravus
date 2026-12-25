@@ -1,0 +1,224 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+
+name: Release
+
+# A tag is checked, built and published, each in a job of its own, so that
+# what builds the release cannot publish it and what publishes it builds
+# nothing. A pull request that touches the release only builds it. No job
+# reads a cache, which a pull request could have written.
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .goreleaser.yaml
+      - Dockerfile
+      - Makefile
+      - charts/**
+      - hack/chart/**
+      - hack/release/**
+      - senders/**
+
+# Default to no permissions; each job requests exactly what it needs.
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A release that has begun to publish is left to finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  snapshot:
+    name: Release snapshot
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+      - name: Build and check every file, publishing nothing
+        run: hack/release/build.sh snapshot
+
+  # "CI gate" on the commit proves nothing: it accepts skipped jobs. This job
+  # runs as the tagged commit has it, so it stops a mistake and not somebody
+  # who may push a tag: a ruleset for v* tags has to.
+  allowed:
+    name: Release allowed
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      checks: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Stop for a private repository, a commit not on main, or a check that did not pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: go run ./hack/release/gate
+
+  build:
+    name: Release build
+    needs: allowed
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+      - name: Build and check every file
+        run: hack/release/build.sh "$GITHUB_REF_NAME"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            hack/release/.run/files
+            hack/release/.run/image.tar
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Release publish
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      attestations: write # record the attestations
+      contents: write # create the release
+      id-token: write # sign as this workflow, without a key
+      packages: write # push the image and the chart
+    env:
+      GH_TOKEN: ${{ github.token }}
+      IMAGE: ghcr.io/aimd54/saravus
+      CHARTS: ghcr.io/aimd54/charts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: hack/release/.run
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.7
+      - name: Draft the release with its files
+        run: |
+          set -euo pipefail
+          commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)"
+          if [ "$commit" != "$GITHUB_SHA" ]; then
+            echo "the tag moved from $GITHUB_SHA to $commit"
+            exit 1
+          fi
+          (cd hack/release/.run/files && sha256sum --strict -c checksums.txt)
+          kind=()
+          case "$GITHUB_REF_NAME" in *-rc.*) kind=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes "${kind[@]}" hack/release/.run/files/*
+      - name: Push the image and the chart
+        id: push
+        env:
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          hack/release/push.sh "${GITHUB_REF_NAME#v}" "$IMAGE" "$CHARTS" > pushed
+          cat pushed
+          cat pushed >> "$GITHUB_OUTPUT"
+      - name: Sign the image, the chart and the checksums
+        env:
+          IMAGE_DIGEST: ${{ steps.push.outputs.image }}
+          CHART_DIGEST: ${{ steps.push.outputs.chart }}
+        run: |
+          set -euo pipefail
+          cosign sign --yes "$IMAGE@$IMAGE_DIGEST"
+          cosign sign --yes "$CHARTS/saravus@$CHART_DIGEST"
+          cosign sign-blob --yes --bundle checksums.txt.sigstore.json hack/release/.run/files/checksums.txt
+          gh release upload "$GITHUB_REF_NAME" checksums.txt.sigstore.json
+      - name: Name the bills of materials
+        id: bills
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          for arch in amd64 arm64; do
+            echo "$arch=hack/release/.run/files/saravus-image_${version}_linux_$arch.spdx.json" >> "$GITHUB_OUTPUT"
+          done
+          echo "interface=hack/release/.run/files/saravus-interface_$version.spdx.json" >> "$GITHUB_OUTPUT"
+      - name: Attest how the files were built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: hack/release/.run/files/checksums.txt
+      - name: Attest how the image was built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.image }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: Attest how the chart was built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.CHARTS }}/saravus
+          subject-digest: ${{ steps.push.outputs.chart }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: Attest what the image holds, for amd64
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.amd64 }}
+          sbom-path: ${{ steps.bills.outputs.amd64 }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: Attest what the image holds, for arm64
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.arm64 }}
+          sbom-path: ${{ steps.bills.outputs.arm64 }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: Attest what the interface holds
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.image }}
+          sbom-path: ${{ steps.bills.outputs.interface }}
+          push-to-registry: true
+          create-storage-record: false
+      # Last: with immutable releases on, a published release no longer
+      # changes. Without them it can.
+      - name: Publish the release
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false

@@ -44,17 +44,27 @@ build: web ## Build the binary into bin/
 IMAGE    ?= $(BINARY):dev
 PLATFORM ?= linux/$(shell go env GOARCH)
 
-.PHONY: image
-image: ## Build the image into the local Docker, as IMAGE (PLATFORM=linux/arm64 for another platform)
-	docker buildx build --load --platform $(PLATFORM) -t $(IMAGE) \
-	  --build-arg LDFLAGS='$(LDFLAGS)' \
+IMAGE_ARGS = --build-arg LDFLAGS='$(LDFLAGS)' \
 	  --build-arg VERSION=$(VERSION) \
 	  --build-arg REVISION=$(shell git rev-parse HEAD 2>/dev/null || echo unknown) \
-	  --build-arg DATE=$(DATE) .
+	  --build-arg DATE=$(DATE)
+
+.PHONY: image
+image: ## Build the image into the local Docker, as IMAGE (PLATFORM=linux/arm64 for another platform)
+	docker buildx build --load --platform $(PLATFORM) -t $(IMAGE) $(IMAGE_ARGS) .
+
+.PHONY: image-archive
+image-archive:
+	docker buildx build --builder $(BUILDER) --platform linux/amd64,linux/arm64 --provenance=false --sbom=false \
+	  --output type=oci,dest=$(IMAGE_ARCHIVE) $(IMAGE_ARGS) .
 
 .PHONY: image-check
 image-check: ## Check the image that make image built: its user, time zones, interface and licences
 	hack/check-image.sh $(IMAGE) $(VERSION)
+
+.PHONY: release-snapshot
+release-snapshot: ## Build and check what a release holds, publishing nothing (Docker; several minutes)
+	hack/release/build.sh snapshot
 
 .PHONY: embed-check
 embed-check: web ## Fail if an embedded font lacks its licence text

@@ -65,8 +65,9 @@ metrics of themselves on a second address;
 [docs/metrics.md](docs/metrics.md) lists them, with alert rules and what to
 do when one fires.
 
-`charts/saravus` is a Helm chart for `intake` and `web` in Kubernetes; its
-[values.yaml](charts/saravus/values.yaml) describes the settings.
+`charts/saravus` is a Helm chart for `intake` and `web` in Kubernetes.
+[docs/install.md](docs/install.md) installs it, and
+[docs/operate.md](docs/operate.md) covers upgrades, backups and what to watch.
 
 See [docs/architecture.md](docs/architecture.md) for how it fits
 together.

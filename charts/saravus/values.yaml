@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # The chart creates no Secret. Values that name one name a Secret that is
-# already in the release's namespace.
+# already in the release's namespace. docs/install.md goes through them.
 
 image:
   repository: ghcr.io/aimd54/saravus

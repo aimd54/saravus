@@ -20,6 +20,8 @@
 /web/playwright-report/
 /hack/characterize/.run/
 /hack/chart/.run/
+/hack/release/.run/
+/dist/
 /senders/build/
 
 # Tool state written by mise, except the lock sidecars mise.lock points to

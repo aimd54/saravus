@@ -1,0 +1,40 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# The archives and checksums.txt of a release. hack/release/build.sh runs it
+# once the other files are made, and goreleaser publishes nothing: the
+# release workflow does, in a job of its own.
+version: 2
+project_name: saravus
+
+builds:
+  - main: ./cmd/saravus
+    env: [CGO_ENABLED=0]
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    # As LDFLAGS in the Makefile.
+    ldflags:
+      - -s -w
+      - -X github.com/aimd54/saravus/internal/version.version={{ .Version }}
+      - -X github.com/aimd54/saravus/internal/version.commit={{ .ShortCommit }}
+      - -X github.com/aimd54/saravus/internal/version.date={{ .CommitDate }}
+    mod_timestamp: '{{ .CommitTimestamp }}'
+
+archives:
+  - formats: [tar.gz]
+    name_template: '{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
+    files: [LICENSE, NOTICE]
+
+checksum:
+  name_template: checksums.txt
+  extra_files:
+    - glob: ./hack/release/.run/files/*
+
+snapshot:
+  version_template: '{{ .Env.RELEASE_VERSION }}'
+
+changelog:
+  disable: true
+release:
+  disable: true

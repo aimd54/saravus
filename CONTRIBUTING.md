@@ -96,6 +96,13 @@
   named time zone without the base image's zone data, and that it serves
   the interface with a read-only root and no capability. CI runs both, on
   amd64 and arm64, and `make check` runs neither.
+- `make release-snapshot` builds what a release holds, under a version that
+  names the commit: the archives, the image for both platforms, the chart, the
+  token providers, the bills of materials and `checksums.txt`. It checks them,
+  pushes the image and the chart to a registry that it starts and removes, and
+  publishes nothing. It needs Docker, Node and jq, and takes several minutes.
+  A pull request that touches the release runs it. The pins are in
+  `hack/release/pins.env`.
 - `make e2e-web` runs the Playwright suite in its pinned container
   image, which is also what CI runs, so screenshots match.
 
@@ -126,6 +133,40 @@ before goes on using the same database.
   `-- migrate: no transaction`, that holds one `CREATE INDEX CONCURRENTLY`
   under a name not in use. Postgres cannot do that on a partitioned table.
 - A file never changes once a release has it.
+
+## Releases
+
+`.github/workflows/release.yml` publishes a tag `vX.Y.Z` or `vX.Y.Z-rc.N`.
+
+Before the first release, the repository needs all of this in its settings:
+
+- It is public.
+- **A tag ruleset restricts the creation, the update and the deletion of `v*`
+  to the maintainers.** The workflow and its gate run as they are in the tagged
+  commit. Whoever can push such a tag can put it on a commit without the gate
+  and publish from it, so the gate only catches mistakes.
+- **Immutable releases are on.** Without them the files and the tag of a
+  published release can still be changed.
+
+Then, for each release:
+
+1. Start `ci.yml` by hand on the commit of `main` to release, and wait until
+   every job has passed. The checks of `docs.yml` and `codeql.yml` must have
+   passed on it too.
+2. Push the tag. The gate in `hack/release/gate` stops the release of a
+   private repository, of a commit that is not on `main`, and of one where a
+   check of its list is missing or ended in anything but success, a skipped one
+   included.
+3. The release is a draft until every file is attached and signed, and is
+   published last.
+
+If a release fails after its image was pushed, delete the draft and take a new
+version: a version is never pushed twice. If it stops because it "cannot tell
+whether" the image exists, nothing was pushed: delete the draft, and run the
+job again once the registry answers. The first release may stop there. What
+ghcr.io answers about a package that does not exist yet, to a token that may
+write packages, is **untested**. A new job in one of those
+workflows has to join the list, or a test fails.
 
 ## Source headers
 

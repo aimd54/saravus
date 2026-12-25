@@ -1400,14 +1400,28 @@ the suite in that image. `make check` does not run this suite.
 
 ### CI
 
-Four workflows are in `.github/workflows`: `ci.yml`, `codeql.yml`,
-`docs.yml` and `scorecard.yml`, with Dependabot configured beside them.
+Five workflows are in `.github/workflows`: `ci.yml`, `codeql.yml`,
+`docs.yml`, `release.yml` and `scorecard.yml`, with Dependabot configured
+beside them.
 `ci.yml` and `docs.yml` together run the same gates as `make check`, split
 into jobs; `ci.yml` adds a vulnerability scan and the Playwright suite in
 the pinned image, where that job also builds the binary. Its `postgres`
 job runs the tests tagged `postgres` against a service container of the
 same image, by digest, as `make test-postgres`. Its `chart` job runs
 `make chart-check` and `make chart-e2e`.
+
+`release.yml` publishes a version from its tag
+([ADR-0024](adr/0024-the-image-and-releases.md)). `hack/release/gate` first
+stops for a commit that is not on `main` or did not pass every check. It runs
+from the tagged commit, so it catches mistakes, and a ruleset for `v*` tags has
+to keep others from publishing. `hack/release/build.sh` then builds
+and checks every file, in a job that can only read the repository. The job
+that publishes builds nothing: `hack/release/push.sh` pushes the image and
+the chart that the build left, only if the registry says that the version is
+not there. What gets signed and attested is the digest of the image that was
+built, and that of the chart that helm pushed, once the registry gives the
+same. On a pull request that touches any of this, the workflow runs the
+build alone and publishes nothing.
 
 ## Live state
 
