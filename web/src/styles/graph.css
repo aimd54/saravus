@@ -66,6 +66,12 @@
 .sv-role-collapsed .sv-chip { top: auto; bottom: -20px; translate: none; }
 .sv-role-collapsed .sv-chip-up { left: 10px; }
 .sv-role-collapsed .sv-chip-down { right: 10px; }
+/* The same place on a hop that an opened box shows: its edge to the box joins
+   the middle of the other side. */
+.sv-own { top: auto; bottom: -20px; translate: none; display: inline-flex; align-items: center; gap: 3px; text-decoration: none; }
+.sv-own.sv-chip-up { left: 10px; }
+.sv-own.sv-chip-down { right: 10px; }
+.sv-own:hover { color: var(--sv-text); }
 
 /* Unfolded content: compact text fades out over the first third, the full
    text in over the last 40%. */

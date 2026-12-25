@@ -137,5 +137,5 @@ PLAYWRIGHT_IMAGE := mcr.microsoft.com/playwright:v1.64.1-noble
 
 .PHONY: e2e-web
 e2e-web: build ## Run the Playwright suite in its pinned image (E2E_ARGS=--update-snapshots to approve)
-	docker run --rm --ipc=host --init -v "$(CURDIR)":/src -w /src/web -u "$$(id -u):$$(id -g)" -e HOME=/tmp \
+	docker run --rm --ipc=host --init --ulimit core=0 -v "$(CURDIR)":/src -w /src/web -u "$$(id -u):$$(id -g)" -e HOME=/tmp \
 	  $(PLAYWRIGHT_IMAGE) npx playwright test $(E2E_ARGS)

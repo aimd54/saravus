@@ -83,6 +83,14 @@ export function navigate(to: string, opts: { replace?: boolean } = {}) {
   for (const l of listeners) l();
 }
 
+/** Opens a link in this page on a plain click. One with a modifier key or
+ *  another button is the browser's, for a new tab or window. */
+export function follow(e: Pick<MouseEvent, 'button' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey' | 'preventDefault'>, to: string) {
+  if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  navigate(to);
+}
+
 export function useLocation(): URL {
   const href = useSyncExternalStore(subscribe, () => location.pathname + location.search);
   return useMemo(() => new URL(href, location.origin), [href]);

@@ -901,6 +901,12 @@ show", and a banner says whether nothing was found or the search stopped
 before it found anything. Opening draws the journey again, and the focus
 stays on the button.
 
+A hop that an opened box shows has a link to its own journey, where the path
+goes on: "journey", below the card, toward the side away from the box, and
+beside "Full history" once the card is unfolded. The interface knows such a
+hop by its edge to the box, on the side of the box away from the root. A
+screen reader hears the link as "journey of" and the hop's name.
+
 For a screen reader, a card is named by its kind, name and state, with "at
 risk" and "unfolded" when they hold, and described by what Enter does. A box
 is named by its team, and its description says that it does not unfold and,
@@ -951,7 +957,9 @@ stream goes on behind it. Resuming draws the latest state at once, and says
 that the view is current when the stream is live. A lost connection, a store
 out of reach and an ended session are still said meanwhile. Cards fold and
 unfold as usual, and droplets follow the motion button. Another root,
-direction or depth, or opening or closing a box, ends the freeze.
+direction or depth, or opening or closing a box, ends the freeze. So does
+following a hop's link to its own journey, and Back then returns to a live
+view.
 
 ### The layout and the anchoring rule
 
@@ -980,8 +988,11 @@ A journey's whole view is in its URL:
     /journey/<id>?direction=upstream&depth=3&through=upstream:<team>&open=<hop>,<hop>
 
 `direction`, `depth` and each `through` choose the journey, and `open` lists
-the unfolded cards. Changes to these replace the current history entry; an
-at-risk tab that opens the hop's own journey adds one. A full-history page
+the unfolded cards. Changes to these replace the current history entry. An
+at-risk tab that opens the hop's own journey adds one, and so does the link of
+a hop that an opened box shows, so Back returns to the box as it was opened.
+That link keeps the journey's direction and depth, with no `through` and no
+`open`, and can be opened in a new tab. A full-history page
 keeps the journey's URL in `from` and returns to it, open cards included.
 The zoom and pan are not in the URL; the page keeps them while it stays open
 and restores them once on that return, by the link or the browser's Back.
@@ -1092,7 +1103,8 @@ the last journey viewed in the tab.
 - **End to end.** Playwright runs the built binary as a real demo: one held
   at the failed step, one at the step before it and one moving on the
   timeline. It covers unfolding and folding by mouse and keyboard, the chips
-  and the at-risk tab, the keyboard's reach and its focus mark, selecting
+  and the at-risk tab, the link of a hop past a box, followed in the page and
+  in a new tab, the keyboard's reach and its focus mark, selecting
   text in a card, the return from full history, the degraded states, a
   stopped and a refused server, a layout worker that does not load, the
   large journey, an update that adds and removes hops around unfolded,

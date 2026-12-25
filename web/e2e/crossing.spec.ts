@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const CROSSING = '/journey/delivery-performance?direction=upstream&depth=7';
 
@@ -131,41 +131,44 @@ async function serve(page: Page, side: 'upstream' | 'downstream', opened: boolea
   await drawn(page, `/journey/delivery-performance?direction=${side}&depth=7${opened ? `&through=${side}:team-finance` : ''}`, opened ? 7 : 6);
 }
 
+/** Where a control under a card lies, in the card's own pixels. */
+const placeOf = (control: Locator) => control.evaluate((el) => {
+  const card = el.closest('[data-hop]')!.getBoundingClientRect();
+  const scale = card.width / 148;
+  const b = el.getBoundingClientRect();
+  const middle = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+  // Between the control and the nearest point of any edge, arrowheads
+  // being wider than the line by their half height.
+  let edges = Infinity;
+  const tips: number[] = [];
+  for (const g of document.querySelectorAll('.react-flow__edge')) {
+    const line = g.querySelector<SVGPathElement>('.sv-edge-line')!;
+    const m = line.getScreenCTM()!;
+    const length = line.getTotalLength();
+    for (let d = 0; d <= length; d += 0.5) {
+      const p = line.getPointAtLength(d).matrixTransform(m);
+      const dx = Math.max(b.left - p.x, 0, p.x - b.right);
+      const dy = Math.max(b.top - p.y, 0, p.y - b.bottom);
+      edges = Math.min(edges, Math.hypot(dx, dy) / scale);
+    }
+    if (g.getAttribute('data-id')!.endsWith('>team-finance')) {
+      // The arrowhead's tip lies a line's width past the end of its edge.
+      tips.push((card.left - line.getPointAtLength(length).matrixTransform(m).x) / scale - parseFloat(getComputedStyle(line).strokeWidth));
+    }
+  }
+  return {
+    edges, tips, below: (b.top - card.bottom) / scale, width: b.width / scale, height: b.height / scale,
+    left: (b.left - card.left) / scale, right: (card.right - b.right) / scale, hit: !!middle && el.contains(middle),
+  };
+});
+
 for (const side of ['upstream', 'downstream'] as const) {
   for (const opened of [false, true]) {
     test(`the button of a box ${side}, ${opened ? 'opened' : 'closed'}, keeps clear of its outline and its edges`, async ({ page }) => {
       await serve(page, side, opened);
       const button = page.getByRole('button', { name: "the next hops through team-finance's part", expanded: opened });
       await button.focus();
-      const at = await button.evaluate((el) => {
-        const card = el.closest('[data-hop]')!.getBoundingClientRect();
-        const scale = card.width / 148;
-        const b = el.getBoundingClientRect();
-        const middle = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
-        // Between the button and the nearest point of any edge, arrowheads
-        // being wider than the line by their half height.
-        let edges = Infinity;
-        const tips: number[] = [];
-        for (const g of document.querySelectorAll('.react-flow__edge')) {
-          const line = g.querySelector<SVGPathElement>('.sv-edge-line')!;
-          const m = line.getScreenCTM()!;
-          const length = line.getTotalLength();
-          for (let d = 0; d <= length; d += 0.5) {
-            const p = line.getPointAtLength(d).matrixTransform(m);
-            const dx = Math.max(b.left - p.x, 0, p.x - b.right);
-            const dy = Math.max(b.top - p.y, 0, p.y - b.bottom);
-            edges = Math.min(edges, Math.hypot(dx, dy) / scale);
-          }
-          if (g.getAttribute('data-id')!.endsWith('>team-finance')) {
-            // The arrowhead's tip lies a line's width past the end of its edge.
-            tips.push((card.left - line.getPointAtLength(length).matrixTransform(m).x) / scale - parseFloat(getComputedStyle(line).strokeWidth));
-          }
-        }
-        return {
-          edges, tips, below: (b.top - card.bottom) / scale, width: b.width / scale, height: b.height / scale,
-          hit: middle === el,
-        };
-      });
+      const at = await placeOf(button);
       expect.soft(at.edges).toBeGreaterThan(5);
       expect.soft(at.below).toBeGreaterThan(2);
       expect.soft(at.tips).toHaveLength(side === 'downstream' || opened ? 1 : 0);
@@ -176,4 +179,60 @@ for (const side of ['upstream', 'downstream'] as const) {
       await expect(button).toBeFocused();
     });
   }
+
+  test(`the link of a hop shown ${side} keeps clear of its outline and its edges, on the side the path goes on`, async ({ page }) => {
+    await serve(page, side, true);
+    const at = await placeOf(ownJourney(page));
+    expect.soft(at.edges).toBeGreaterThan(5);
+    expect.soft(at.below).toBeGreaterThan(2);
+    expect.soft(side === 'upstream' ? at.left : at.right).toBeCloseTo(10, 0);
+    expect.soft(at.height).toBeGreaterThanOrEqual(16);
+    expect.soft(at.hit).toBe(true);
+  });
 }
+
+const OPENED = `${CROSSING}&through=upstream:team-finance`;
+const OWN = /\/journey\/logistics-parcel-scans\?direction=upstream&depth=7$/;
+const ownJourney = (page: Page) => page.getByRole('link', { name: 'journey of logistics.parcel_scans' });
+
+test('the keyboard goes on to the journey of a hop past a box, and Back returns to the box opened', async ({ page }) => {
+  await drawn(page, OPENED, 7);
+  await page.locator('.react-flow__node[data-id="logistics-parcel-scans"]').focus();
+  await page.keyboard.press('Tab');
+  await expect(ownJourney(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(OWN);
+  await expect(page.locator('[data-hop="team-finance"]')).toHaveCount(0);
+  await expect(page.locator('[data-hop="logistics-parcel-scans"]')).toBeVisible();
+  await expect(ownJourney(page)).toHaveCount(0);
+  await page.goBack();
+  await laidOut(page, 7);
+  await expect(page).toHaveURL(/through=upstream:team-finance$/);
+});
+
+test('the link of a hop past a box opens in a new tab, and leaves this page as it is', async ({ page, context }) => {
+  await drawn(page, OPENED, 7);
+  const before = page.url();
+  for (const click of [{ modifiers: ['ControlOrMeta'] }, { button: 'middle' }] as const) {
+    const opening = context.waitForEvent('page');
+    await ownJourney(page).click(click as Parameters<Locator['click']>[0]);
+    const tab = await opening;
+    await expect(tab).toHaveURL(OWN);
+    await expect(tab.locator('[data-hop="logistics-parcel-scans"]')).toBeVisible();
+    await tab.close();
+  }
+  expect(page.url()).toBe(before);
+  await expect(page.getByTestId('canvas')).toHaveAttribute('data-open', '');
+});
+
+test('an unfolded card past a box has the link beside its history, and following it ends a freeze', async ({ page }) => {
+  await drawn(page, `${OPENED}&open=logistics-parcel-scans`, 7);
+  await expect(page.locator('.sv-links').filter({ has: ownJourney(page) })).toContainText('Full history');
+  await page.getByRole('button', { name: 'freeze' }).click();
+  await expect(page.getByText(/^Frozen\./)).toBeVisible();
+  await ownJourney(page).click();
+  await expect(page).toHaveURL(OWN);
+  await expect(page.locator('[data-hop="logistics-parcel-scans"]')).toBeVisible();
+  await expect(page.getByText(/^Frozen\./)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'freeze' })).toBeEnabled();
+});

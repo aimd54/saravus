@@ -3,7 +3,7 @@
 
 import { expect, it } from 'vitest';
 import type { Hop } from '../api/types';
-import { edgeLabel, hopLabel, leadsOn, nothingPast, pastLabel, throughOf } from './label';
+import { edgeLabel, hopLabel, leadsOn, nothingPast, pastLabel, shownBy, throughOf } from './label';
 
 const box = (team: string): Hop => ({ id: 'b-1', role: 'collapsed', kind: 'team', kindLabel: '', name: team, team, evidence: [] });
 const placed = (team: string, side: 'upstream' | 'downstream', continues = false): Hop => ({ ...box(team), box: { side, continues } });
@@ -31,6 +31,12 @@ it('tells a box that shows hops by the edges on its far side', () => {
   expect(leadsOn(placed('t', 'upstream'), [edge('d-1', 'b-1')])).toBe(true);
   expect(leadsOn(placed('t', 'downstream'), [edge('d-1', 'b-1')])).toBe(false);
   expect(leadsOn(placed('t', 'downstream'), [edge('b-1', 'd-1')])).toBe(true);
+});
+it('finds the hops a box shows on its far side, never those it is next to', () => {
+  const edges = [['d-far', 'b-1'], ['d-other', 'd-far'], ['b-1', 'd-near'], ['d-near', 'd-root']].map(([from, to]) =>
+    ({ id: `${from}>${to}`, from: from!, to: to!, flow: 'idle' as const }));
+  expect(shownBy(placed('t', 'upstream'), edges)).toEqual(['d-far']);
+  expect(shownBy(placed('t', 'downstream'), edges)).toEqual(['d-near']);
 });
 it('says what a box leads to, and why it shows nothing', () => {
   expect(pastLabel(placed('team-finance', 'upstream'))).toBe("the next hops through team-finance's part");

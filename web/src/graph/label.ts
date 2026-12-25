@@ -24,9 +24,17 @@ const end = (h: Hop) => {
 /** What the address calls a box; empty for any other hop. */
 export const throughOf = (h: Hop) => (h.box ? `${h.box.side}:${h.team}` : '');
 
-/** Whether the journey draws a hop past a box, which only an opened one has. */
-export const leadsOn = (box: Hop, edges: readonly Edge[]) =>
-  edges.some((e) => (box.box?.side === 'upstream' ? e.to : e.from) === box.id);
+/** The hops the journey draws past a box, which only an opened one has: those
+ *  its edges join on the side away from the root. */
+export const shownBy = (box: Hop, edges: readonly Edge[]) => (box.box?.side === 'upstream'
+  ? edges.filter((e) => e.to === box.id).map((e) => e.from)
+  : edges.filter((e) => e.from === box.id).map((e) => e.to));
+
+/** Whether the journey draws a hop past a box. */
+export const leadsOn = (box: Hop, edges: readonly Edge[]) => shownBy(box, edges).length > 0;
+
+/** What the link to a hop's own journey is called. */
+export const journeyLabel = (h: Hop) => `journey of ${h.name}`;
 
 /** What the button of a box shows or hides. */
 export const pastLabel = (box: Hop) => `the next hops through ${end(box)}`;

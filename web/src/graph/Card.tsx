@@ -1,15 +1,16 @@
 // Copyright The saravus Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Route } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
-import type { Hop, State } from '../api/types';
+import type { Hop, Side, State } from '../api/types';
+import { follow } from '../router';
 import { ago, figureText } from '../time';
 import { useNameFit } from './fit';
 import { flatness, foldCorner, padding, rrect, silhouette } from './geometry';
 import { Glyph, STATE_WORD } from './Glyph';
 import { KindIcon } from './KindIcon';
-import { pastLabel, UNOWNED } from './label';
+import { journeyLabel, pastLabel, UNOWNED } from './label';
 
 export interface Ripple { key: number; state: State }
 
@@ -22,6 +23,13 @@ export interface Past {
    *  journey, which replaced the one it was in. */
   focus: boolean;
   onToggle(): void;
+}
+
+/** The link to the journey of a hop that an opened box shows. */
+export interface Own {
+  href: string;
+  /** The side of the root that the box lies on. */
+  side: Side;
 }
 
 export interface CardProps {
@@ -39,6 +47,8 @@ export interface CardProps {
   onHistory?: (id: string) => void;
   /** Only for a box. */
   past?: Past;
+  /** Only for a hop that an opened box shows. */
+  own?: Own;
 }
 
 const BADGE_BELOW = 0.6;
@@ -104,6 +114,11 @@ export function Card(p: CardProps) {
           onClick={(e) => { e.stopPropagation(); p.past?.onToggle(); }}>{p.past.opened ? '−' : '+'}</button>
       )}
 
+      {p.own && !p.unfolded && (
+        <a className={`sv-chip sv-chip-${p.own.side === 'upstream' ? 'up' : 'down'} sv-own`} href={p.own.href} aria-label={journeyLabel(hop)}
+          onClick={(e) => follow(e, p.own!.href)}><Route size={9} aria-hidden="true" />journey</a>
+      )}
+
       <div className="sv-compact" style={{ paddingLeft: pad.left, paddingRight: pad.right }} aria-hidden={p.unfolded}>
         <div className="sv-kind"><KindIcon kind={hop.kind} />{hop.kindLabel}</div>
         <div className="sv-name" title={hop.name}>{fit(hop.name, w - pad.left - pad.right)}</div>
@@ -151,7 +166,7 @@ function useOverflows(ref: RefObject<HTMLElement | null>, on: boolean, hop: Hop)
   return on && overflows;
 }
 
-function Full({ hop, now, unfolded, onHistory }: CardProps) {
+function Full({ hop, now, unfolded, onHistory, own }: CardProps) {
   const d = hop.detail;
   const isJob = hop.role === 'job';
   const main = useRef<HTMLDivElement>(null);
@@ -221,6 +236,7 @@ function Full({ hop, now, unfolded, onHistory }: CardProps) {
       </div>
       <div className="sv-links">
         {d?.links.map((l) => <a key={l.url} href={l.url} target="_blank" rel="noreferrer">{l.label}</a>)}
+        {own && <a href={own.href} aria-label={journeyLabel(hop)} onClick={(e) => follow(e, own.href)}>Journey</a>}
         <button type="button" onClick={(e) => { e.stopPropagation(); onHistory?.(hop.id); }}>Full history</button>
       </div>
     </>

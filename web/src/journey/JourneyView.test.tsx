@@ -251,6 +251,60 @@ it('an at-risk tab past a box opens its own journey, since no depth goes on from
   expect(new URL(location.href).searchParams.getAll('through')).toEqual([]);
 });
 
+describe('the link of a hop that an opened box shows', () => {
+  const own = '/journey/logistics-parcel-scans?direction=upstream&depth=5';
+  const link = () => screen.getByRole('link', { name: 'journey of logistics.parcel_scans' });
+  const links = () => screen.queryAllByRole('link', { name: /^journey of/ });
+  beforeEach(() => at('direction=upstream&depth=5&through=upstream:team-finance'));
+
+  it('is on that hop alone, and gone once the box is closed', async () => {
+    const { container } = view(across);
+    await drawn(container);
+    expect(links()).toEqual([link()]);
+    expect(link().closest('[data-hop]')).toHaveAttribute('data-hop', 'logistics-parcel-scans');
+    fireEvent.click(boxButton());
+    await drawn(container);
+    expect(container.querySelectorAll('[data-hop]')).toHaveLength(6);
+    expect(links()).toEqual([]);
+  });
+
+  it.each(['upstream', 'both', 'downstream'])('keeps the direction %s and the depth, with no box or card open', async (direction) => {
+    at(`direction=${direction}&depth=7&through=upstream:team-finance&open=delivery-report`);
+    const { container } = view(across);
+    await drawn(container);
+    expect(link()).toHaveAttribute('href', `/journey/logistics-parcel-scans?direction=${direction}&depth=7`);
+  });
+
+  it('opens with Enter, on a history entry of its own', async () => {
+    const { container } = view(across);
+    await drawn(container);
+    const entries = history.length;
+    link().focus();
+    await userEvent.keyboard('{Enter}');
+    expect(location.pathname + location.search).toBe(own);
+    expect(history.length).toBe(entries + 1);
+  });
+
+  it('moves to the links of the unfolded card', async () => {
+    at('direction=upstream&depth=5&through=upstream:team-finance&open=logistics-parcel-scans');
+    const { container } = view(across);
+    await drawn(container);
+    expect(links()).toEqual([link()]);
+    expect(link().closest('.sv-links')).not.toBeNull();
+    expect(link()).toHaveAttribute('href', own);
+    fireEvent.click(link());
+    expect(location.pathname + location.search).toBe(own);
+  });
+
+  it('opens from a frozen view', async () => {
+    const { container } = view(across);
+    await drawn(container);
+    freeze();
+    fireEvent.click(link());
+    expect(location.pathname + location.search).toBe(own);
+  });
+});
+
 // The same journey observed a minute later, with one job recovered and a
 // count changed.
 const later = () => {

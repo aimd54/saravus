@@ -99,6 +99,7 @@ export function JourneyView({ id, search, engine, transport }: { id: string; sea
         <ReactFlowProvider>
           <Canvas journey={j} open={open} toggled={toggled} engine={engine} onToggle={toggle} viewKey={href({})}
             through={through} pressed={pressed} onThrough={goThrough}
+            journeyOf={(hop) => journeyHref(hop, { direction, depth, through: [], open: [] })}
             banners={<>
               {/* Always there, so that a change of its words is announced. */}
               <div role="status">

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { historyHref, journeyHref, match, navigate, parseJourneyParams, safeReturn } from './router';
+import { follow, historyHref, journeyHref, match, navigate, parseJourneyParams, safeReturn } from './router';
 
 describe('routes', () => {
   it.each([
@@ -58,5 +58,20 @@ describe('navigate', () => {
     expect(history.length).toBe(entries);
     navigate('/');
     expect(history.length).toBe(entries + 1);
+  });
+});
+
+describe('follow', () => {
+  const click = (init: MouseEventInit = {}) => {
+    history.replaceState(null, '', '/');
+    const e = new MouseEvent('click', { cancelable: true, ...init });
+    follow(e, '/journey/x');
+    return { here: location.pathname, prevented: e.defaultPrevented };
+  };
+  it('opens a plain click in this page', () => {
+    expect(click()).toEqual({ here: '/journey/x', prevented: true });
+  });
+  it.each([{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }])('leaves %o to the browser', (init) => {
+    expect(click(init)).toEqual({ here: '/', prevented: false });
   });
 });

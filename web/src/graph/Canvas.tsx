@@ -10,7 +10,7 @@ import { SharedDefs } from './Defs';
 import { FlowEdge, type FlowEdgeType } from './Edge';
 import { UNFOLDED } from './geometry';
 import { HopNode, type HopNodeType } from './HopNode';
-import { BOX_GOES_ON, BOX_HELP, CARD_HELP, edgeLabel, hopLabel, leadsOn, throughOf } from './label';
+import { BOX_GOES_ON, BOX_HELP, CARD_HELP, edgeLabel, hopLabel, leadsOn, shownBy, throughOf } from './label';
 import type { LayoutEngine } from './layout';
 import { pathOrder } from './pathOrder';
 import { useLayout } from './useLayout';
@@ -42,6 +42,9 @@ export interface CanvasProps {
   pressed?: string;
   /** A box's button was pressed. */
   onThrough?: (box: string) => void;
+  /** The address of a hop's own journey, for the link of a hop that an
+   *  opened box shows. */
+  journeyOf?: (hop: string) => string;
   /** Messages shown over the canvas, above any of its own. */
   banners?: ReactNode;
   /** Names this view of the journey, so a return from full history finds
@@ -98,6 +101,9 @@ export function Canvas(p: CanvasProps) {
   const hopById = useMemo(() => new Map(journey.hops.map((h) => [h.id, h])), [journey.hops]);
   // The order of the nodes is the order of Tab; the layout has its own.
   const along = useMemo(() => pathOrder(journey.hops, journey.edges), [journey.hops, journey.edges]);
+  // The hops that opened boxes show, with the side they are shown on.
+  const behind = useMemo(() => new Map(journey.hops.flatMap((h) => (h.box ? shownBy(h, journey.edges).map((id) => [id, h.box!.side] as const) : []))),
+    [journey.hops, journey.edges]);
   const boxHelp = useId();
   const boxGoesOn = useId();
   const nodes: HopNodeType[] = along.map((id) => hopById.get(id)!).filter((h) => frame[h.id]).map((h) => {
@@ -106,13 +112,15 @@ export function Canvas(p: CanvasProps) {
     const past = box === '' ? undefined : {
       opened: !!p.through?.includes(box), shows: leadsOn(h, journey.edges), focus: p.pressed === box, onToggle: () => p.onThrough?.(box),
     };
+    const side = behind.get(h.id);
+    const own = side && p.journeyOf && { href: p.journeyOf(h.id), side };
     return {
       id: h.id, type: 'hop', position: { x: b.x, y: b.y }, width: b.width, height: b.height,
       draggable: false, connectable: false, selected: selected === h.id,
       ariaLabel: hopLabel(h, open.has(h.id)),
       ...(h.role === 'collapsed' && { domAttributes: { 'aria-describedby': past?.opened || h.box?.continues ? boxGoesOn : boxHelp } }),
       data: { hop: h, now: journey.observedAt, unfolded: open.has(h.id), width: b.width, height: b.height, ripple: ripples[h.id],
-        onSelectCause: (cause) => selectCause(cause, h.id), onExpand: p.onExpand, onHistory: toHistory, past },
+        onSelectCause: (cause) => selectCause(cause, h.id), onExpand: p.onExpand, onHistory: toHistory, past, own },
     } satisfies HopNodeType;
   });
   const edges: FlowEdgeType[] = journey.edges.filter((e) => frame[e.from] && frame[e.to]).map((e) => ({
