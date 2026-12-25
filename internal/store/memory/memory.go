@@ -94,23 +94,23 @@ func (s *Store) Record(_ context.Context, r store.Record) (bool, error) {
 	if _, ok := s.events[r.Key]; ok {
 		return false, nil
 	}
-	t := us(r.Time)
+	t, minute := us(r.Time), store.Minute(r.Time)
 	// Checks are done; nothing below fails.
 	for _, d := range r.Datasets {
 		cur, ok := s.datasets[d.Ref]
 		if !ok {
-			cur = &store.Dataset{Ref: d.Ref, Team: d.Team, Topic: d.Topic, FirstSeen: t, LastSeen: t}
+			cur = &store.Dataset{Ref: d.Ref, Team: d.Team, Topic: d.Topic, FirstSeen: t, LastSeen: minute}
 			s.datasets[d.Ref] = cur
 		}
-		if cmp.Or(t.Compare(cur.LastSeen), byOwner(d, *cur)) > 0 {
+		if cmp.Or(minute.Compare(cur.LastSeen), byOwner(d, *cur)) > 0 {
 			cur.Team, cur.Topic = d.Team, d.Topic
 		}
-		cur.FirstSeen, cur.LastSeen = minT(cur.FirstSeen, t), maxT(cur.LastSeen, t)
+		cur.FirstSeen, cur.LastSeen = minT(cur.FirstSeen, t), maxT(cur.LastSeen, minute)
 	}
 	if r.Job != nil {
 		j, ok := s.jobs[r.Job.Ref]
 		if !ok {
-			j = &recordedJob{Job: store.Job{Ref: r.Job.Ref, Team: r.Team, Kind: store.Batch, FirstSeen: t, LastSeen: t}, sender: r.JobSender()}
+			j = &recordedJob{Job: store.Job{Ref: r.Job.Ref, Team: r.Team, Kind: store.Batch, FirstSeen: t, LastSeen: minute}, sender: r.JobSender()}
 			s.jobs[r.Job.Ref] = j
 		}
 		if j.Team == owner.Unowned {
@@ -120,7 +120,7 @@ func (s *Store) Record(_ context.Context, r store.Record) (bool, error) {
 			cmp.Compare(r.Job.Kind, j.Kind), cmp.Compare(r.Job.Integration, j.Integration)) > 0 {
 			j.Kind, j.Integration, j.kindAt = r.Job.Kind, r.Job.Integration, t
 		}
-		j.FirstSeen, j.LastSeen = minT(j.FirstSeen, t), maxT(j.LastSeen, t)
+		j.FirstSeen, j.LastSeen = minT(j.FirstSeen, t), maxT(j.LastSeen, minute)
 		for _, e := range r.Edges {
 			k := edgeKey{r.Job.Ref, e.Dataset, e.Access}
 			cur, ok := s.edges[k]
@@ -179,7 +179,7 @@ func (s *Store) applyRun(job lineage.Ref, u store.RunUpdate, t time.Time) {
 	}
 }
 
-// byOwner orders what two events of one time say of a dataset: a team
+// byOwner orders what two events of one minute say of a dataset: a team
 // over none, then by value.
 func byOwner(a, b store.Dataset) int {
 	return cmp.Or(compareBool(a.Team != owner.Unowned, b.Team != owner.Unowned),

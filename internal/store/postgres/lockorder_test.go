@@ -94,7 +94,8 @@ func mustRecord(t *testing.T, s *Store, rs ...store.Record) {
 // held here. Were rows locked in the order an event names them, each would
 // have its first and wait for the other's.
 func TestEventsLockRowsInOneOrder(t *testing.T) {
-	at := storetest.At(1, 0, 0, 0)
+	before := storetest.At(1, 0, 0, 0)
+	at := before.Add(time.Minute)
 	renamed, err := alias.Compile([]config.Alias{{Match: "ns/a-first", Namespace: "ns", Name: "z"}})
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +119,7 @@ func TestEventsLockRowsInOneOrder(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := roomy(t, "")
-			mustRecord(t, s, reading("known", "known", at, nil, tc.known...))
+			mustRecord(t, s, reading("known", "known", before, nil, tc.known...))
 			release := hold(t, s, "SELECT FROM datasets WHERE name IN ('m1', 'm2') FOR UPDATE")
 			meet(t, s, release, recording(s, tc.first), recording(s, tc.next))
 			events, err := s.Events(context.Background(), 10)

@@ -57,15 +57,15 @@ func wantTeam(t *testing.T, s store.Store, what, want string) {
 }
 
 func anUnownedJobTakesATeamFromItsOwnSender(t *testing.T, s store.Store) {
-	recordAll(t, s, []store.Record{from(relay, owner.Unowned, 1), from(relay, owner.Unowned, 2)})
+	recordAll(t, s, []store.Record{from(relay, owner.Unowned, 1), from(relay, owner.Unowned, 9)})
 	wantTeam(t, s, "before a team is named", owner.Unowned)
 	wantRefused(t, s, "a team named by another sender", from(other, "team-sales", 3))
 	wantRefused(t, s, "another sender naming no team", from(other, owner.Unowned, 3))
-	// The team is taken whatever the event's own time.
-	recordAll(t, s, []store.Record{from(relay, "team-sales", 0)})
+	// The team is taken from an event that changes nothing else of the job.
+	recordAll(t, s, []store.Record{from(relay, "team-sales", 2)})
 	wantTeam(t, s, "after a team is named", "team-sales")
 	wantRefused(t, s, "a second team", from(relay, "team-ingest", 4))
-	recordAll(t, s, []store.Record{from(relay, "team-sales", 5), from(relay, owner.Unowned, 6)})
+	recordAll(t, s, []store.Record{from(relay, "team-sales", 10), from(relay, owner.Unowned, 11)})
 	wantTeam(t, s, "after its sender names none", "team-sales")
 	wantRefused(t, s, "another sender naming no team for an owned job", from(other, owner.Unowned, 7))
 	evs, err := s.Events(ctx, 1)

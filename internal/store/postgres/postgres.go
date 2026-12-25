@@ -114,18 +114,23 @@ func (s *Store) Record(ctx context.Context, r store.Record) (bool, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	ok, err := s.record(ctx, r)
-	if deadlocked(err) {
-		ok, err = s.record(ctx, r)
+	for try := 1; ; try++ {
+		ok, err := s.record(ctx, r)
+		if err == nil || try == tries || !passing(err) {
+			return ok, classify(err)
+		}
 	}
-	return ok, classify(err)
 }
 
-// deadlocked reports whether Postgres ended a transaction for others to go
-// on. Nothing of it was kept.
-func deadlocked(err error) bool {
+// tries is how often a transaction is begun before its error is given.
+const tries = 5
+
+// passing reports an error that a new transaction does not meet: a deadlock
+// Postgres ended, or a job or dataset pruned between the read that found it
+// and the row that names it.
+func passing(err error) bool {
 	var pg *pgconn.PgError
-	return errors.As(err, &pg) && pg.Code == "40P01"
+	return errors.As(err, &pg) && (pg.Code == "40P01" || pg.Code == "23503")
 }
 
 // claimed reports ErrClaimed when r may not write to its job.
@@ -149,7 +154,8 @@ func (s *Store) claimed(ctx context.Context, tx pgx.Tx, r store.Record) error {
 // record locks rows in one order, so that events that share some wait for
 // each other and never deadlock: datasets by name, then the job, its edges by
 // dataset, and the run. Prune deletes edges and datasets in the same order.
-// The notes of what changed come last.
+// The notes of what changed come last. A dataset or a job the event does not
+// change is read and not locked: it could only have changed further since.
 func (s *Store) record(ctx context.Context, r store.Record) (bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -164,11 +170,15 @@ VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (key) DO NOTHING`, r.Key, r.Received
 	if tag.RowsAffected() == 0 {
 		return false, s.claimed(ctx, tx, r)
 	}
-	// Row comparisons order events by time, then by what they say, in byte
-	// order. A dataset's team counts over none.
+	minute := store.Minute(r.Time)
+	// Row comparisons order events by time, a dataset's by minute, then by what
+	// they say, in byte order. A dataset's team counts over none.
 	for _, d := range slices.SortedStableFunc(slices.Values(r.Datasets), func(a, b store.Dataset) int { return byName(a.Ref, b.Ref) }) {
 		if _, err := tx.Exec(ctx, `INSERT INTO datasets (namespace, name, team, topic, first_seen, last_seen)
-VALUES ($1, $2, $3, $4, $5, $5)
+SELECT n.* FROM (VALUES ($1, $2, $3, $4::boolean, $5::timestamptz, $7::timestamptz)) AS n(namespace, name, team, topic, first_seen, last_seen)
+LEFT JOIN datasets d ON d.namespace = n.namespace AND d.name = n.name
+WHERE d.namespace IS NULL OR n.first_seen < d.first_seen OR
+  (n.last_seen, n.team <> $6, n.team COLLATE "C", n.topic) > (d.last_seen, d.team <> $6, d.team, d.topic)
 ON CONFLICT (namespace, name) DO UPDATE SET
   team = CASE WHEN (excluded.last_seen, excluded.team <> $6, excluded.team COLLATE "C", excluded.topic) >
     (datasets.last_seen, datasets.team <> $6, datasets.team, datasets.topic) THEN excluded.team ELSE datasets.team END,
@@ -176,22 +186,28 @@ ON CONFLICT (namespace, name) DO UPDATE SET
     (datasets.last_seen, datasets.team <> $6, datasets.team, datasets.topic) THEN excluded.topic ELSE datasets.topic END,
   first_seen = least(datasets.first_seen, excluded.first_seen),
   last_seen = greatest(datasets.last_seen, excluded.last_seen)`,
-			d.Namespace, d.Name, d.Team, d.Topic, r.Time, owner.Unowned); err != nil {
+			d.Namespace, d.Name, d.Team, d.Topic, r.Time, owner.Unowned, minute); err != nil {
 			return false, err
 		}
 	}
 	if r.Job != nil {
 		// An unowned job takes the team its own sender names. The conflict
 		// locks the row, so of two events naming a team the second sees the
-		// first's.
+		// first's. No row comes back for a job the event does not change, and
+		// its owner is then read: a team once named stays.
 		var team, sender string
 		// An event that gives no job type has no kind_at; greatest ignores a NULL.
 		var kindAt *time.Time
 		if r.Job.Kind != "" {
 			kindAt = &r.Time
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO jobs (namespace, name, team, kind, integration, kind_at, first_seen, last_seen, sender)
-VALUES ($1, $2, $3, $4, $5, $7, $6, $6, $8)
+		err := tx.QueryRow(ctx, `INSERT INTO jobs (namespace, name, team, kind, integration, kind_at, first_seen, last_seen, sender)
+SELECT n.* FROM (VALUES ($1, $2, $3, $4, $5, $7::timestamptz, $6::timestamptz, $10::timestamptz, $8))
+  AS n(namespace, name, team, kind, integration, kind_at, first_seen, last_seen, sender)
+LEFT JOIN jobs j ON j.namespace = n.namespace AND j.name = n.name
+WHERE j.namespace IS NULL OR n.first_seen < j.first_seen OR n.last_seen > j.last_seen OR
+  (j.team = $9 AND n.team <> $9 AND j.sender <> '' AND j.sender = n.sender) OR
+  (n.kind_at, n.kind COLLATE "C", n.integration COLLATE "C") > (coalesce(j.kind_at, '-infinity'), j.kind, j.integration)
 ON CONFLICT (namespace, name) DO UPDATE SET
   team = CASE WHEN jobs.team = $9 AND jobs.sender <> '' AND jobs.sender = excluded.sender THEN excluded.team ELSE jobs.team END,
   kind = CASE WHEN (excluded.kind_at, excluded.kind COLLATE "C", excluded.integration COLLATE "C") >
@@ -201,10 +217,15 @@ ON CONFLICT (namespace, name) DO UPDATE SET
   kind_at = greatest(jobs.kind_at, excluded.kind_at),
   first_seen = least(jobs.first_seen, excluded.first_seen),
   last_seen = greatest(jobs.last_seen, excluded.last_seen)
-RETURNING team, sender`, r.Job.Namespace, r.Job.Name, r.Team, string(cmp.Or(r.Job.Kind, store.Batch)), r.Job.Integration, r.Time, kindAt, r.JobSender(), owner.Unowned).Scan(&team, &sender); err != nil {
+RETURNING team, sender`, r.Job.Namespace, r.Job.Name, r.Team, string(cmp.Or(r.Job.Kind, store.Batch)), r.Job.Integration, r.Time, kindAt, r.JobSender(), owner.Unowned, minute).Scan(&team, &sender)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			if err := s.claimed(ctx, tx, r); err != nil {
+				return false, err
+			}
+		case err != nil:
 			return false, err
-		}
-		if !r.MayWrite(team, sender) {
+		case !r.MayWrite(team, sender):
 			return false, store.ErrClaimed
 		}
 		for _, e := range slices.SortedStableFunc(slices.Values(r.Edges), func(a, b store.EdgeClaim) int {

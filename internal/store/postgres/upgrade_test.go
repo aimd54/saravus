@@ -350,8 +350,7 @@ func TestEachMigrationLocksOneExistingTableAtMost(t *testing.T) {
 	}
 }
 
-// An event that Postgres ends to undo a deadlock is recorded by a second
-// try.
+// An event that Postgres ends to undo a deadlock is recorded by another try.
 func TestAnEventIsTriedAgainAfterADeadlock(t *testing.T) {
 	ctx, s := context.Background(), roomy(t, "")
 	mustRecord(t, s, reading("known", "daily", storetest.At(1, 0, 0, 0), nil, refs("a", "b")...))

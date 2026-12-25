@@ -8,11 +8,12 @@
 //
 // Recording follows event time, never arrival: a run's outcome is its
 // latest FAIL or ABORT, or without one its latest COMPLETE, and every
-// LastSeen is the latest event time seen. An older event arriving later
-// changes nothing it would undo, and recording the same events again, in
-// any order, gives the same rows.
+// LastSeen is the latest event time seen, for a job or a dataset the minute
+// of it. An older event arriving later changes nothing it would undo, and
+// recording the same events again, in any order, gives the same rows.
 //
-// Events with the same time that disagree are settled by what they say. A
+// Events with the same time that disagree are settled by what they say, and
+// so are events of the same minute on a dataset's team and topic. A
 // FAIL counts over an ABORT, and either over a COMPLETE; a dataset's team
 // over none; any value over an absent one; and otherwise the greatest
 // value, text in byte order. Values that belong together come from one
@@ -193,7 +194,10 @@ type RunUpdate struct {
 	EngineID string
 }
 
-// Dataset is a recorded dataset.
+// Minute is the start of the minute t falls in.
+func Minute(t time.Time) time.Time { return t.UTC().Truncate(time.Minute) }
+
+// Dataset is a recorded dataset. FirstSeen is exact, LastSeen a minute.
 type Dataset struct {
 	lineage.Ref
 	Team string
@@ -204,7 +208,8 @@ type Dataset struct {
 }
 
 // Job is a recorded job. Team is fixed by the first event, or when that one
-// named none, by the first from its sender that did.
+// named none, by the first from its sender that did. FirstSeen is exact,
+// LastSeen a minute.
 type Job struct {
 	lineage.Ref
 	Team                string

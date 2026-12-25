@@ -120,8 +120,10 @@ func TestATransactionThatCommitsLateIsRead(t *testing.T) {
 	tx := begin(t, s)
 	exec(t, tx, "SELECT 1 FROM datasets WHERE name = 'late' FOR UPDATE")
 	done := make(chan error, 1)
+	complete := event("late", 1, lineage.Complete)
+	complete.Time = complete.Time.Add(time.Minute)
 	go func() {
-		_, err := s.Record(context.Background(), event("late", 1, lineage.Complete))
+		_, err := s.Record(context.Background(), complete)
 		done <- err
 	}()
 	waiting(t, s, 1)

@@ -643,7 +643,9 @@ concurrently, changes nothing. It then locks rows in one order, whatever
 order the event names them in: datasets by name, the job, the job's edges by
 dataset, and the run. The notes of what changed come last (see "The list of
 changes"). Events that share rows wait for each other and do not deadlock.
-`Prune` deletes edges and datasets in that order too. Listings order text
+`Prune` deletes edges and datasets in that order too. A transaction that
+Postgres ends for a deadlock all the same, or that finds a job or a dataset
+deleted since it read it, is done again. Listings order text
 with `COLLATE "C"`, so the order does not depend on the database's locale.
 
 `runs.engine_id` holds the ID the engine gave a run: a Flink job ID alone, or
@@ -651,6 +653,13 @@ the ID of a Spark application, an Airflow DAG run or a Trino query after the
 engine's integration and a slash, as in `SPARK/app-20261016021402-0007`. A
 Flink job ID holds no slash, and only those are compared with the Flink job
 that last wrote a table.
+
+`last_seen` of a job and a dataset is kept to the minute
+([ADR-0027](adr/0027-dates-to-the-minute.md)). A job's or a dataset's row is
+read without a lock, and written only when the event changes it, so events
+that name one busy dataset do not wait for each other. Events of one minute
+that disagree on a dataset's team or topic are settled by what they say, like
+events of one time. The time a job's kind and integration come from is exact.
 
 Retention: raw events are kept 14 days, for debugging; runs, and edges
 and nodes not seen again, are kept a year.
@@ -707,7 +716,7 @@ An `intake` of the previous version may be recording events meanwhile, so
 a migration locks at most one table that was there before it: holding
 one and waiting for another could deadlock with an event. A test applies each
 file to Postgres and refuses one that locks two. Should Postgres still end an
-event's transaction to undo a deadlock, intake tries the event once more.
+event's transaction to undo a deadlock, intake tries the event again.
 
 Events wait while a plain `CREATE INDEX` reads their table, and get a 503 when
 that takes over 5 seconds. A file marked to run outside a transaction builds

@@ -68,6 +68,9 @@ func TestAnEventThatCommitsLateIsDrawn(t *testing.T) {
 		for len(held.Datasets) == 0 {
 			held = s.event()
 		}
+		// In a minute of its own, the event changes its datasets' rows.
+		c.add(time.Minute)
+		held.Time = c.now()
 		tx, err := conn.Begin(ctx)
 		if err != nil {
 			t.Fatal(err)

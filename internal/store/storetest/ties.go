@@ -22,7 +22,7 @@ var tieAt = At(6, 9, 0, 0)
 // Zero fields say nothing, except that the dataset is unowned and the
 // event is RUNNING.
 type tied struct {
-	before      time.Duration // how long before tieAt the event is
+	before      time.Duration // how long before tieAt the event is, or after when negative
 	team        string
 	topic       bool
 	kind        store.JobKind
@@ -51,6 +51,23 @@ var tiedCases = []struct {
 		func(w *tiedRow) { w.Dataset.Team, w.Dataset.Topic = "team-a", true }},
 	{"a dataset's team and topic come from one event", []tied{{team: "team-a", topic: true}, {team: "team-b"}, {topic: true}},
 		func(w *tiedRow) { w.Dataset.Team = "team-b" }},
+	{"a dataset's team in one minute", []tied{{team: "team-b", topic: true}, {team: "team-a", before: -30 * time.Second}, {before: -59 * time.Second}},
+		func(w *tiedRow) { w.Dataset.Team, w.Dataset.Topic = "team-b", true }},
+	{"a dataset's team in the next minute", []tied{{team: "team-b", before: -59 * time.Second}, {team: "team-a", before: -time.Minute}},
+		func(w *tiedRow) { w.Dataset.Team = "team-a" }},
+	{"the kind of a job that Airflow and its Spark application name in one minute, Airflow last", []tied{
+		{kind: store.Batch, integration: "AIRFLOW"}, {kind: store.Batch, integration: "SPARK", before: -10 * time.Second},
+		{kind: store.Batch, integration: "SPARK", before: -30 * time.Second}, {kind: store.Batch, integration: "AIRFLOW", before: -40 * time.Second},
+	}, func(w *tiedRow) { w.Job.Integration = "AIRFLOW" }},
+	{"the kind of a job that Airflow and its Spark application name in one minute, Spark last", []tied{
+		{kind: store.Batch, integration: "AIRFLOW"}, {kind: store.Batch, integration: "SPARK", before: -10 * time.Second},
+		{kind: store.Batch, integration: "AIRFLOW", before: -30 * time.Second}, {kind: store.Batch, integration: "SPARK", before: -40 * time.Second},
+	}, func(w *tiedRow) { w.Job.Integration = "SPARK" }},
+	{"a job's kind, before events of its minute that give none", []tied{
+		{kind: store.Stream, integration: "FLINK"}, {kind: store.Batch, integration: "SPARK", before: -30 * time.Second}, {before: -40 * time.Second},
+	}, func(w *tiedRow) { w.Job.Integration = "SPARK" }},
+	{"a run's parent in one minute", []tied{{run: store.RunUpdate{Parent: "run-b"}}, {run: store.RunUpdate{Parent: "run-a"}, before: -30 * time.Second}},
+		func(w *tiedRow) { w.Run.Parent = "run-a" }},
 	{"a job's kind", []tied{{kind: store.Batch}, {kind: store.Stream}, {kind: store.Dashboard}, {}},
 		func(w *tiedRow) { w.Job.Kind = store.Stream }},
 	{"a job's integration", []tied{
@@ -125,17 +142,21 @@ var tiedCases = []struct {
 	}},
 }
 
-// Events with one event time that disagree leave the same rows in every
+// Events of one time or one minute that disagree leave the same rows in every
 // order of arrival. Each order names a dataset, a job and a run of its own.
 func tiedEventsGiveTheSameRowsInAnyOrder(t *testing.T, s store.Store) {
 	n := 1000
 	for _, tc := range tiedCases {
 		t.Run(tc.name, func(t *testing.T) {
 			events := make([]store.Record, len(tc.events))
-			first := tieAt
+			first := tieAt.Add(-tc.events[0].before)
+			last := first
 			for i, e := range tc.events {
 				at := tieAt.Add(-e.before)
 				first = minTime(first, at)
+				if at.After(last) {
+					last = at
+				}
 				u := e.run
 				if u.Type == "" {
 					u.Type = lineage.Running
@@ -162,9 +183,9 @@ func tiedEventsGiveTheSameRowsInAnyOrder(t *testing.T, s store.Store) {
 					recordAll(t, s, []store.Record{r})
 				}
 				want := tiedRow{
-					Dataset: store.Dataset{Ref: ds, Team: owner.Unowned, FirstSeen: first, LastSeen: tieAt},
-					Job:     store.Job{Ref: job, Team: "team-sales", Kind: store.Batch, FirstSeen: first, LastSeen: tieAt},
-					Edge:    store.Edge{Job: job, Dataset: ds, Access: store.Writes, FirstSeen: first, LastSeen: tieAt},
+					Dataset: store.Dataset{Ref: ds, Team: owner.Unowned, FirstSeen: first, LastSeen: store.Minute(last)},
+					Job:     store.Job{Ref: job, Team: "team-sales", Kind: store.Batch, FirstSeen: first, LastSeen: store.Minute(last)},
+					Edge:    store.Edge{Job: job, Dataset: ds, Access: store.Writes, FirstSeen: first, LastSeen: last},
 					Run:     store.Run{ID: RunID(n), Job: job},
 				}
 				tc.want(&want)
