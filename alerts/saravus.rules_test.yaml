@@ -90,7 +90,7 @@ tests:
           - exp_labels: {severity: critical, instance: a, job: saravus}
             exp_annotations:
               summary: 'a runs and cannot reach Postgres'
-              description: 'Without Postgres, intake answers 503. A web that has loaded its graph reports that it is ready and shows what it last read.'
+              description: 'Without Postgres, intake answers 503 to every event, and web shows what it last read. Both go on reporting that they are ready.'
               runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusstoreunreachable
   - name: 'events fail on both intakes'
     interval: 1m

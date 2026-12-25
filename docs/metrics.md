@@ -89,6 +89,7 @@ last two have a `reason`:
 | `reason` | Outcome | Meaning |
 |---|---|---|
 | `store_unreachable` | failed | Postgres cannot be reached |
+| `not_started` | failed | intake has not brought the database's schema up to date yet |
 | `issuer_unreachable` | failed | the sender's issuer gives no keys |
 | `not_stored` | failed | Postgres refused the event for a reason nobody expected; intake's log has it |
 | `not_json` | refused | not declared as JSON |
@@ -149,8 +150,9 @@ end of its log.
 ### SaravusNotStarted
 
 A process has run for 5 minutes and cannot do its work yet. SaravusIntakeDown
-and SaravusWebDown stay quiet, since the process is there. Intake's own port
-refuses connections meanwhile; `web` answers 503 for every journey.
+and SaravusWebDown stay quiet, since the process is there. Meanwhile
+`/readyz` answers 503, and so do intake for every event and `web` for every
+journey.
 
 First: if SaravusStoreUnreachable fires for the same instance, begin there.
 Then, for `web`, read its log. After `reading every hop of the store` and
@@ -177,10 +179,12 @@ table. Let a migration that makes progress finish.
 ### SaravusStoreUnreachable
 
 A running `intake` or `web` has had no answer from Postgres for 2 minutes.
-Intake answers 503 meanwhile, and events are lost once senders stop retrying.
-`web` stays ready once it has loaded the graph: it shows journeys and lists as
-it last read them, with a notice after 5 minutes, and no histories. Its
-`/readyz` does not tell of the outage, and this alert does.
+Intake answers 503 to every event meanwhile, and events are lost once senders
+stop retrying. `web` shows journeys and lists as it last read them, with a
+notice after 5 minutes, and no histories. Once started, both stay ready:
+`/readyz` does not tell of the outage, and this alert does. Without
+`--metrics-addr`, watch Postgres itself, or intake's log for `event not
+stored`.
 
 First: see whether every instance is concerned. If all are, look at
 Postgres. If one is, look at the network between it and Postgres, and at
@@ -192,9 +196,10 @@ with every connection in use for 5 seconds looks the same.
 Intake answers 5xx to events it had no reason to refuse. The reason says
 where to look.
 
-First: for `store_unreachable`, see SaravusStoreUnreachable. For
-`issuer_unreachable`, ask the issuer's key address from intake's network.
-For `not_stored`, read the lines `event not stored` in intake's log.
+First: for `store_unreachable`, see SaravusStoreUnreachable, and for
+`not_started`, SaravusNotStarted. For `issuer_unreachable`, ask the issuer's
+key address from intake's network. For `not_stored`, read the lines `event not
+stored` in intake's log.
 
 ### SaravusEventsRefused
 

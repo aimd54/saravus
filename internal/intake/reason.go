@@ -12,19 +12,20 @@ import (
 )
 
 const (
-	notJSON   = "send the event as application/json"
-	lateBody  = "the body did not arrive in time"
-	badBody   = "the body could not be read"
-	noToken   = "a bearer token is required"
-	badToken  = "the token is not valid"
-	overRate  = "too many events from this sender"
-	noIssuer  = "the sender's issuer cannot be reached"
-	notStored = "the event could not be stored"
-	tooLarge  = "an event may hold at most"
+	notJSON    = "send the event as application/json"
+	lateBody   = "the body did not arrive in time"
+	badBody    = "the body could not be read"
+	noToken    = "a bearer token is required"
+	badToken   = "the token is not valid"
+	overRate   = "too many events from this sender"
+	noIssuer   = "the sender's issuer cannot be reached"
+	notStored  = "the event could not be stored"
+	notStarted = "intake is still starting"
+	tooLarge   = "an event may hold at most"
 )
 
 // reasons are how intake's refusals begin.
-var reasons = []string{notJSON, lateBody, badBody, noToken, badToken, overRate, noIssuer, notStored, tooLarge,
+var reasons = []string{notJSON, lateBody, badBody, noToken, badToken, overRate, noIssuer, notStored, notStarted, tooLarge,
 	errNotListed.Error(), errBadTeam.Error(), errOutside.Error(), errKept.Error(),
 	owner.ErrNoTeam.Error(), owner.ErrNotMember.Error(), lineage.ErrInvalid.Error(),
 	store.ErrClaimed.Error(), store.ErrInvalid.Error(), store.ErrUnavailable.Error()}

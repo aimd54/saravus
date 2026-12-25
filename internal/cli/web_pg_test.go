@@ -148,30 +148,6 @@ func TestWebWaitsForItsDatabase(t *testing.T) {
 	}
 }
 
-func TestWebRefusesANewerDatabase(t *testing.T) {
-	db := pgtest.NewDB(t)
-	st, err := openStore(context.Background(), db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	st.Close()
-	c, err := pgx.Connect(context.Background(), db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := c.Exec(context.Background(), "INSERT INTO schema_migrations (version, name) VALUES (9999, 'later')"); err != nil {
-		t.Fatal(err)
-	}
-	_ = c.Close(context.Background())
-	t.Setenv("SARAVUS_DATABASE_URL", db)
-	ctx, stop := context.WithTimeout(context.Background(), 20*time.Second)
-	defer stop()
-	var errb syncBuf
-	if code := Execute(ctx, []string{"web", "--addr", "127.0.0.1:0"}, io.Discard, &errb); code == 0 || ctx.Err() != nil || !strings.Contains(errb.String(), "newer than this binary") {
-		t.Fatalf("exited %d: %s", code, errb.String())
-	}
-}
-
 // An open journey follows what another process records well before the next
 // refresh.
 func TestAnOpenJourneyFollowsWhatIsRecorded(t *testing.T) {

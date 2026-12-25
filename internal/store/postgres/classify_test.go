@@ -27,3 +27,11 @@ func TestWhatPostgresSaysOfAnEvent(t *testing.T) {
 		}
 	}
 }
+
+// A kept connection that broke is known by this error alone, the first time
+// it is used.
+func TestABrokenConnectionIsAnUnreachableStore(t *testing.T) {
+	if err := classify(fmt.Errorf("saving: %w", pgconn.ErrConnClosed)); !errors.Is(err, store.ErrUnavailable) {
+		t.Fatalf("%v, want ErrUnavailable", err)
+	}
+}

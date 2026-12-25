@@ -43,17 +43,22 @@ Its commands, the first two of which are the roles
 - `saravus version` prints the version, commit and build date.
 
 `intake` and `web` read the database URL from `SARAVUS_DATABASE_URL` and
-bring the schema up to date first. Without a login, `web` shows every
+bring the schema up to date. Without a login, `web` shows every
 team's names to whoever can reach it, so it listens on loopback by
 default, like the other serving commands. Each serving command answers
-`GET /healthz` with `ok` while the process runs. `GET /readyz` answers
-`ok`, except that `intake` answers 503 while the store cannot be reached,
-and `web` 503 until it has read the whole store once. `relay` answers both
-with `ok`, on loopback like the rest of it.
+`GET /healthz` with `ok` while the process runs. `GET /readyz` answers 503
+until the role has started, then `ok` until the process stops, whether or
+not Postgres answers ([ADR-0026](adr/0026-upgrades-one-release-at-a-time.md)).
+`intake` has started once the schema is up to date, and `web` once it has
+also read the whole store. `relay` answers both with `ok`, on loopback like
+the rest of it.
 
-`web` serves from its start, before it has reached the database: it tries
-again until the schema is up to date, and then loads the graph. A database
-it cannot use, such as one at a newer migration, ends it.
+`intake` and `web` listen before they have reached the database, and try
+again until the schema is up to date. Meanwhile `intake` answers 503 with
+`Retry-After` to every event it would record. A database they cannot use,
+such as one at a newer migration or one that refuses the password, ends them,
+and so does a configuration they cannot read. A database whose address is
+wrong looks like one that is away, and they wait for it.
 
 `saravus intake` takes these flags:
 
@@ -203,7 +208,7 @@ The answers:
 | 415 | the body is not declared as JSON |
 | 429 | the sender is above its rate, with `Retry-After` |
 | 500 | the store refused the event for another reason |
-| 503 | the store or the sender's issuer cannot be reached, with `Retry-After` |
+| 503 | intake is still starting, or the store or the sender's issuer cannot be reached, with `Retry-After` |
 
 Every refusal is a JSON object with an `error` message. The rate is a token
 bucket per sender (`intake.rate.perSecond` and `burst`, or a listed sender's
@@ -689,7 +694,7 @@ the journeys differs.
 | Route | Answer |
 |---|---|
 | `GET /healthz` | `ok` as plain text |
-| `GET /readyz` | `ok`; for `web`, 503 until the graph is loaded |
+| `GET /readyz` | `ok`; for `web`, 503 until the graph is first loaded |
 | `GET /api/v1/journeys` | the home view: dashboards and end tables, worst first |
 | `GET /api/v1/journeys/{id}` | one journey as JSON |
 | `GET /api/v1/journeys/{id}/live` | the same journey as Server-Sent Events |
@@ -1223,7 +1228,8 @@ the last journey viewed in the tab.
   needed. Beside the contract suite, these test the migrator (twice, under
   the lock, concurrently, a newer or renamed migration, a failed one
   leaving nothing), `intake` and `web` as commands against a real
-  database, and replaying the recorded events twice through intake,
+  database, `intake` through an outage at its start and a later one, and
+  replaying the recorded events twice through intake,
   which must change nothing the second time. The list of changes is tested
   with a transaction that commits after later ones, with parts closed and
   dropped while events are written and read, and with cursors from a copy

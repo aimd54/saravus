@@ -62,6 +62,7 @@ relay: {target: %q, tokenFile: %q, jobNamespace: canary-queries, datasetNamespac
 `, iss.URL, people.URL, login.Issuer, login.PublicURL, login.AssertionFile, target, token))
 	}
 	in := start(t, "intake", "--config", cfg("https://intake.internal"), "--addr", "127.0.0.1:0", "--metrics-addr", inMetrics)
+	ready(t, in)
 
 	job := lineage.Ref{Namespace: "team-canary", Name: "canary_job"}
 	event := func(job lineage.Ref, run string) []byte {
@@ -281,9 +282,6 @@ func TestMetricsSayThatARoleWaitsForTheSchema(t *testing.T) {
 		started(0)
 		time.Sleep(300 * time.Millisecond)
 		started(0)
-		if serves := strings.Contains(errb.String(), "saravus "+role+": "); serves != (role == "web") {
-			t.Errorf("%s serves before the schema is there: %v", role, serves)
-		}
 		_ = c.Close(ctx)
 		started(1)
 		stop()

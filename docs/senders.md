@@ -283,9 +283,10 @@ engine that reports success says nothing about whether they arrived.
 **An outage of intake longer than a few seconds loses events.** No client
 keeps an event to send it later: it retries for a while at most, then
 logs an error, drops the event and goes on. The engine's work succeeds either way.
-Intake answers 503 when it cannot reach its store or an issuer's keys, and
-429 when a sender is above its rate, both with `Retry-After`; 5 seconds is
-what it sends with 503, and what was run here for both.
+Intake answers 503 while it starts and when it cannot reach its store or an
+issuer's keys, and 429 when a sender is above its rate, both with
+`Retry-After`; 5 seconds is what it sends with 503, and what was run here for
+both.
 
 | Sender | On 503 and 429 | On a refused connection |
 |---|---|---|

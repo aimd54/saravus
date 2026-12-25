@@ -63,6 +63,19 @@ func start(t *testing.T, args ...string) string {
 	return ""
 }
 
+// openStore opens db and brings its schema up to date.
+func openStore(ctx context.Context, db string) (*postgres.Store, error) {
+	st, err := postgres.Open(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	if err := st.Migrate(ctx); err != nil {
+		st.Close()
+		return nil, err
+	}
+	return st, nil
+}
+
 func TestIntakeMigratesAndRecords(t *testing.T) {
 	db := pgtest.NewDB(t)
 	t.Setenv("SARAVUS_DATABASE_URL", db)
@@ -77,6 +90,7 @@ ownership:
 		t.Fatal(err)
 	}
 	url := start(t, "intake", "--config", cfg, "--addr", "127.0.0.1:0")
+	ready(t, url)
 	ev, err := recorded.Body(os.DirFS("../fixtures/recorded"), "0007-spark")
 	if err != nil {
 		t.Fatal(err)
@@ -104,14 +118,6 @@ ownership:
 	if len(g.Jobs) != 1 || g.Jobs[0].Team != "team-sales" || g.Jobs[0].Name != "daily_revenue" {
 		t.Fatalf("jobs in Postgres: %+v", g.Jobs)
 	}
-	res, err = http.Get(url + "/readyz")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		t.Fatalf("readyz: %d", res.StatusCode)
-	}
 }
 
 // Two jobs whose events give one run ID and one time each have their run.
@@ -129,6 +135,7 @@ ownership:
 		t.Fatal(err)
 	}
 	url := start(t, "intake", "--config", cfg, "--addr", "127.0.0.1:0")
+	ready(t, url)
 	ev, err := recorded.Body(os.DirFS("../fixtures/recorded"), "0007-spark")
 	if err != nil {
 		t.Fatal(err)
@@ -182,6 +189,7 @@ func TestIntakeAppliesAliases(t *testing.T) {
 		t.Fatal(err)
 	}
 	url := start(t, "intake", "--config", cfg, "--addr", "127.0.0.1:0")
+	ready(t, url)
 	ev, err := os.ReadFile("../fixtures/recorded/http/0001-flink.json")
 	if err != nil {
 		t.Fatal(err)
@@ -235,6 +243,7 @@ ownership:
 		t.Fatal(err)
 	}
 	url := start(t, "intake", "--config", cfg, "--addr", "127.0.0.1:0")
+	ready(t, url)
 	ev, err := recorded.Body(os.DirFS("../fixtures/recorded"), "0007-spark")
 	if err != nil {
 		t.Fatal(err)
@@ -310,6 +319,7 @@ ownership:
 			t.Fatalf("intake did not start: %s", errb.String())
 		}
 	}
+	ready(t, url)
 	c, err := pgx.Connect(ctx, db)
 	if err != nil {
 		t.Fatal(err)

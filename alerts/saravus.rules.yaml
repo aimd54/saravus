@@ -46,7 +46,7 @@ groups:
         labels: {severity: critical}
         annotations:
           summary: '{{ $labels.instance }} runs and cannot reach Postgres'
-          description: 'Without Postgres, intake answers 503. A web that has loaded its graph reports that it is ready and shows what it last read.'
+          description: 'Without Postgres, intake answers 503 to every event, and web shows what it last read. Both go on reporting that they are ready.'
           runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusstoreunreachable
       - alert: SaravusEventsFailing
         expr: sum without (instance, pod, outcome) (rate(saravus_intake_events_total{outcome="failed"}[5m])) > 0

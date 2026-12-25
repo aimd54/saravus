@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -85,6 +86,20 @@ func newRig(t *testing.T, change ...func(*intake.Options)) *rig {
 }
 
 func (r *rig) token(t *testing.T, team string) string { return r.iss.Workload(t, team, "saravus") }
+
+func (r *rig) get(t *testing.T, path string) (int, http.Header, string) {
+	t.Helper()
+	res, err := http.Get(r.url + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	b, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.StatusCode, res.Header, string(b)
+}
 
 func (r *rig) post(t *testing.T, token string, body []byte) (int, http.Header, string) {
 	t.Helper()
@@ -267,23 +282,48 @@ func TestAStoreThatCannotBeReached(t *testing.T) {
 	if code != http.StatusServiceUnavailable || h.Get("Retry-After") != "5" || !strings.Contains(answer, "store") {
 		t.Fatalf("record: %d %q %s", code, h.Get("Retry-After"), answer)
 	}
-	res, err := http.Get(r.url + "/readyz")
-	if err != nil {
-		t.Fatal(err)
+	// Intake stays ready, so that senders go on getting this answer.
+	if code, _, said := r.get(t, "/readyz"); code != http.StatusOK || said != "ok\n" {
+		t.Fatalf("readyz: %d %q", code, said)
 	}
-	_ = res.Body.Close()
-	if res.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("readyz: %d", res.StatusCode)
+}
+
+// Until intake has started, an event that would be recorded is to be sent
+// again, one that never will be is refused as usual, and nothing is
+// recorded.
+func TestBeforeIntakeHasStarted(t *testing.T) {
+	var started atomic.Bool
+	var c counts
+	r := newRig(t, func(o *intake.Options) { o.Started, o.Count = started.Load, c.add })
+	ev := body(t, "0007-spark")
+	if code, _, _ := r.get(t, "/healthz"); code != http.StatusOK {
+		t.Errorf("healthz: %d", code)
 	}
-	ok := newRig(t)
-	res, err = http.Get(ok.url + "/readyz")
-	if err != nil {
-		t.Fatal(err)
+	if code, _, said := r.get(t, "/readyz"); code != http.StatusServiceUnavailable || said != "intake is still starting\n" {
+		t.Errorf("readyz: %d %q", code, said)
 	}
-	b, _ := io.ReadAll(res.Body)
-	_ = res.Body.Close()
-	if res.StatusCode != http.StatusOK || strings.TrimSpace(string(b)) != "ok" {
-		t.Fatalf("readyz with a store: %d %q", res.StatusCode, b)
+	code, h, said := r.post(t, r.token(t, "team-sales"), ev)
+	if code != http.StatusServiceUnavailable || h.Get("Retry-After") != "5" || !strings.Contains(said, "intake is still starting") {
+		t.Errorf("event: %d, Retry-After %q, %s", code, h.Get("Retry-After"), said)
+	}
+	if got := c.taken(); !slices.Equal(got, []intake.Result{{Outcome: "failed", Reason: "not_started"}}) {
+		t.Errorf("counted %+v", got)
+	}
+	if code, _, _ := r.post(t, "x", ev); code != http.StatusUnauthorized {
+		t.Errorf("a bad token: %d", code)
+	}
+	if code, _, _ := r.post(t, r.token(t, "team-sales"), []byte("{}")); code != http.StatusBadRequest {
+		t.Errorf("no event: %d", code)
+	}
+	if g, err := r.st.Graph(context.Background()); err != nil || len(g.Jobs) != 0 {
+		t.Errorf("recorded %+v, %v", g.Jobs, err)
+	}
+	started.Store(true)
+	if code, _, said := r.get(t, "/readyz"); code != http.StatusOK || said != "ok\n" {
+		t.Errorf("readyz once started: %d %q", code, said)
+	}
+	if code, _, said := r.post(t, r.token(t, "team-sales"), ev); code != http.StatusOK || !strings.Contains(said, "stored") {
+		t.Errorf("event once started: %d %s", code, said)
 	}
 }
 

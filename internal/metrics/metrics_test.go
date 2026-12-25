@@ -179,6 +179,7 @@ func TestTheSeriesOfEachRole(t *testing.T) {
 			`saravus_started`,
 			events + `{outcome="duplicate",reason=""}`,
 			events + `{outcome="failed",reason="issuer_unreachable"}`,
+			events + `{outcome="failed",reason="not_started"}`,
 			events + `{outcome="failed",reason="not_stored"}`,
 			events + `{outcome="failed",reason="other"}`,
 			events + `{outcome="failed",reason="store_unreachable"}`,

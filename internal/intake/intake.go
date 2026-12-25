@@ -40,9 +40,12 @@ type Options struct {
 	Verifier Verifier
 	Owners   owner.Rules
 	// Listed are the workloads that may state a job's team.
-	Listed   owner.Listed
-	Aliases  alias.Rules
-	Store    store.Store
+	Listed  owner.Listed
+	Aliases alias.Rules
+	Store   store.Store
+	// Started reports whether Store can be used; nil means that it always
+	// can. Until then /readyz and an event that would be recorded get a 503.
+	Started  func() bool
 	Log      *slog.Logger
 	MaxBytes int64
 	// Rate and Burst limit each sender that is not listed.
@@ -76,6 +79,9 @@ func (o Options) withDefaults() Options {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
+	if o.Started == nil {
+		o.Started = func() bool { return true }
+	}
 	if o.BodyTimeout == 0 {
 		o.BodyTimeout = 30 * time.Second
 	}
@@ -102,9 +108,11 @@ func refuse(w http.ResponseWriter, status int, msg string) {
 	answer(w, status, map[string]string{"error": msg})
 }
 
-func (h *handler) ready(w http.ResponseWriter, r *http.Request) {
-	if err := h.o.Store.Ping(r.Context()); err != nil {
-		text(w, http.StatusServiceUnavailable, "the store cannot be reached")
+// ready does not follow the store once intake has started: senders get
+// intake's own 503 during an outage, and send again after Retry-After.
+func (h *handler) ready(w http.ResponseWriter, _ *http.Request) {
+	if !h.o.Started() {
+		text(w, http.StatusServiceUnavailable, notStarted)
 		return
 	}
 	text(w, http.StatusOK, "ok")
@@ -192,6 +200,12 @@ func (h *handler) lineage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log = log.With("team", rec.Team)
+	if !h.o.Started() {
+		log.Warn("event not stored", "reason", notStarted)
+		w.Header().Set("Retry-After", retryAfter)
+		refuse(w, http.StatusServiceUnavailable, notStarted)
+		return
+	}
 	stored, err := h.o.Store.Record(r.Context(), rec)
 	switch {
 	case errors.Is(err, store.ErrClaimed):

@@ -13,7 +13,7 @@ changes only through a new record superseding it.
 | [0005](0005-the-store.md) | The store, in Postgres and in memory | accepted, superseded in part by 0010, 0021 and 0023, extended by 0018 |
 | [0006](0006-senders-and-ownership.md) | Senders' tokens and ownership | accepted, extended by 0019 |
 | [0007](0007-configuration.md) | Configuration in one file, the database URL apart | accepted |
-| [0008](0008-a-quiet-stream-and-an-absent-store.md) | A quiet stream, and a store that cannot be reached | accepted, superseded in part by 0022 |
+| [0008](0008-a-quiet-stream-and-an-absent-store.md) | A quiet stream, and a store that cannot be reached | accepted, superseded in part by 0022 and 0026 |
 | [0009](0009-recorded-fixtures.md) | Recorded events from a harness, tied to their pins | accepted |
 | [0010](0010-a-failed-run-stays-failed.md) | A failed run stays failed | accepted, extended by 0018 |
 | [0011](0011-dataset-aliases.md) | Configured aliases give a table one name | accepted |
@@ -27,7 +27,8 @@ changes only through a new record superseding it.
 | [0019](0019-senders-for-many-teams.md) | Senders that act for many teams, and renewed tokens | accepted |
 | [0020](0020-a-journey-stops-at-another-teams-box.md) | A journey stops at another team's box | accepted |
 | [0021](0021-the-change-list.md) | Changes are a list in Postgres, read once a second | accepted, superseded in part by 0022 |
-| [0022](0022-the-graph-in-memory.md) | The graph is kept in memory | accepted |
+| [0022](0022-the-graph-in-memory.md) | The graph is kept in memory | accepted, superseded in part by 0026 |
 | [0023](0023-a-run-is-its-job-and-its-id.md) | A run is its job and its ID | accepted |
 | [0024](0024-the-image-and-releases.md) | One small image, and releases that can be checked | accepted |
 | [0025](0025-metrics-that-name-nobody.md) | Metrics on an address of their own, naming nobody | accepted |
+| [0026](0026-upgrades-one-release-at-a-time.md) | Ready means started, and upgrades go one release at a time | accepted |

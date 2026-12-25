@@ -1,0 +1,55 @@
+// Copyright The saravus Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/aimd54/saravus/internal/store"
+	"github.com/aimd54/saravus/internal/store/postgres"
+)
+
+// serveBeside runs listen, which serves until its context ends, beside work,
+// which lasts as long. An error of work ends both and is returned.
+func serveBeside(ctx context.Context, work, listen func(context.Context) error) error {
+	ctx, stop := context.WithCancelCause(ctx)
+	var worked sync.WaitGroup
+	worked.Go(func() { stop(work(ctx)) })
+	err := listen(ctx)
+	stop(nil)
+	worked.Wait()
+	if cause := context.Cause(ctx); err == nil && !errors.Is(cause, context.Canceled) {
+		err = cause
+	}
+	return err
+}
+
+// bringUp brings the database to this binary's schema, waiting for it to
+// answer. It returns nil too once ctx is done.
+func bringUp(ctx context.Context, st *postgres.Store, log *slog.Logger) error {
+	wait := time.Second
+	for {
+		err := st.Migrate(ctx)
+		if err == nil || ctx.Err() != nil {
+			return nil
+		}
+		if !errors.Is(err, store.ErrUnavailable) {
+			return fmt.Errorf("migrating the database: %w", err)
+		}
+		if wait == time.Second {
+			log.Warn("the store cannot be reached yet", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(wait):
+		}
+		wait = min(2*wait, 10*time.Second)
+	}
+}

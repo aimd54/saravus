@@ -6,8 +6,9 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -29,7 +30,10 @@ func newIntakeCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "intake",
 		Short: "Receive OpenLineage events and record them",
-		Args:  cobra.NoArgs,
+		Long: "Receive OpenLineage events and record them in Postgres.\n" +
+			"It listens at once, and answers 503 to every event until it has reached Postgres and brought\n" +
+			"the schema up to date.",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
 			cfg, err := config.Load(cfgPath)
@@ -60,20 +64,34 @@ func newIntakeCmd() *cobra.Command {
 				return err
 			}
 			defer stop()
-			st, err := openStore(ctx, url)
+			st, err := postgres.Open(ctx, url)
 			if err != nil {
 				return err
 			}
 			defer st.Close()
+			ctx, cancel := context.WithCancel(ctx)
+			defer cancel()
 			log := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), nil))
 			kept := m.Recording(ctx, st)
-			go prune(ctx, kept, log)
-			go rotate(ctx, kept, log)
-			m.Started()
-			return serve(ctx, context.WithoutCancel(ctx), cmd, "intake", addr, intake.New(intake.Options{
-				Verifier: v, Owners: rules, Listed: owner.List(cfg.Senders), Aliases: aliases, Store: kept, Log: log, MaxBytes: cfg.Intake.MaxEventBytes,
-				Rate: rate.Limit(cfg.Intake.Rate.PerSecond), Burst: cfg.Intake.Rate.Burst, Count: m.Intake(),
-			}))
+			var started atomic.Bool
+			h := intake.New(intake.Options{
+				Verifier: v, Owners: rules, Listed: owner.List(cfg.Senders), Aliases: aliases, Store: kept, Started: started.Load, Log: log,
+				MaxBytes: cfg.Intake.MaxEventBytes, Rate: rate.Limit(cfg.Intake.Rate.PerSecond), Burst: cfg.Intake.Rate.Burst, Count: m.Intake(),
+			})
+			return serveBeside(ctx, func(ctx context.Context) error {
+				if err := bringUp(ctx, st, log); err != nil || ctx.Err() != nil {
+					return err
+				}
+				started.Store(true)
+				m.Started()
+				var tasks sync.WaitGroup
+				tasks.Go(func() { prune(ctx, kept, log) })
+				tasks.Go(func() { rotate(ctx, kept, log) })
+				tasks.Wait()
+				return nil
+			}, func(ctx context.Context) error {
+				return serve(ctx, context.WithoutCancel(ctx), cmd, "intake", addr, h)
+			})
 		},
 	}
 	f := cmd.Flags()
@@ -82,19 +100,6 @@ func newIntakeCmd() *cobra.Command {
 	metricsAddr = metricsFlag(cmd)
 	_ = cmd.MarkFlagRequired("config")
 	return cmd
-}
-
-// openStore opens Postgres and brings its schema up to date.
-func openStore(ctx context.Context, url string) (*postgres.Store, error) {
-	st, err := postgres.Open(ctx, url)
-	if err != nil {
-		return nil, err
-	}
-	if err := st.Migrate(ctx); err != nil {
-		st.Close()
-		return nil, fmt.Errorf("migrating the database: %w", err)
-	}
-	return st, nil
 }
 
 // prune removes what is past retention, now and every hour.

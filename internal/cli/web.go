@@ -6,9 +6,7 @@ package cli
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
-	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -21,7 +19,6 @@ import (
 	"github.com/aimd54/saravus/internal/prom"
 	"github.com/aimd54/saravus/internal/server"
 	"github.com/aimd54/saravus/internal/session"
-	"github.com/aimd54/saravus/internal/store"
 	"github.com/aimd54/saravus/internal/store/postgres"
 	"github.com/aimd54/saravus/internal/storesrc"
 	"github.com/aimd54/saravus/internal/token"
@@ -80,6 +77,8 @@ func newWebCmd() *cobra.Command {
 				return err
 			}
 			defer st.Close()
+			ctx, cancel := context.WithCancel(ctx)
+			defer cancel()
 			src := storesrc.New(st, rules, refresh, time.Now)
 			if reader != nil {
 				src.Reading(reader, within)
@@ -88,18 +87,17 @@ func newWebCmd() *cobra.Command {
 			if login == nil {
 				o.Viewer = func(context.Context) view.Viewer { return view.Everything() }
 			}
-			ctx, stop := context.WithCancelCause(ctx)
 			m.Watch(ctx, st)
 			m.Graph(src.Kept)
-			var kept sync.WaitGroup
-			kept.Go(func() { stop(keepLevel(ctx, st, src, log)) })
-			err = serve(ctx, ctx, cmd, "web", addr, server.New(m.Source(src), ui, log, o))
-			stop(nil)
-			kept.Wait()
-			if cause := context.Cause(ctx); err == nil && !errors.Is(cause, context.Canceled) {
-				err = cause
-			}
-			return err
+			return serveBeside(ctx, func(ctx context.Context) error {
+				if err := bringUp(ctx, st, log); err != nil {
+					return err
+				}
+				src.Keep(ctx, log)
+				return nil
+			}, func(ctx context.Context) error {
+				return serve(ctx, ctx, cmd, "web", addr, server.New(m.Source(src), ui, log, o))
+			})
 		},
 	}
 	f := cmd.Flags()
@@ -109,35 +107,6 @@ func newWebCmd() *cobra.Command {
 	f.DurationVar(&refresh, "refresh", 15*time.Second, "how often open views are refreshed when no event arrives; above 5m, a quiet view says that its data is old")
 	f.DurationVar(&alive, "alive-every", 10*time.Second, "how often a live stream says it is still there")
 	return cmd
-}
-
-// keepLevel brings the database to this binary's schema, waiting for it to
-// answer, then holds src level with it until ctx is done.
-func keepLevel(ctx context.Context, st *postgres.Store, src *storesrc.Source, log *slog.Logger) error {
-	wait := time.Second
-	for {
-		err := st.Migrate(ctx)
-		if err == nil {
-			break
-		}
-		if ctx.Err() != nil {
-			return nil
-		}
-		if !errors.Is(err, store.ErrUnavailable) {
-			return fmt.Errorf("migrating the database: %w", err)
-		}
-		if wait == time.Second {
-			log.Warn("the store cannot be reached yet", "err", err)
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-time.After(wait):
-		}
-		wait = min(2*wait, 10*time.Second)
-	}
-	src.Keep(ctx, log)
-	return nil
 }
 
 // healthRules reads the health section of the file at path, or gives the
