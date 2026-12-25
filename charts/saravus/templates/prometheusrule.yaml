@@ -1,0 +1,42 @@
+{{- /*
+Copyright The saravus Authors
+SPDX-License-Identifier: Apache-2.0
+
+files/saravus.rules.yaml is a link to alerts/saravus.rules.yaml, and holds
+the rules themselves in a packaged chart.
+*/ -}}
+{{- if .Values.prometheusRule.enabled }}
+{{- $without := .Values.prometheusRule.without }}
+{{- $found := list }}
+{{- $groups := list }}
+{{- range (required "the chart lacks files/saravus.rules.yaml" (.Files.Get "files/saravus.rules.yaml") | fromYaml).groups }}
+{{- $rules := list }}
+{{- range .rules }}
+{{- if has .alert $without }}
+{{- $found = append $found .alert }}
+{{- else }}
+{{- $rules = append $rules . }}
+{{- end }}
+{{- end }}
+{{- if $rules }}
+{{- $groups = append $groups (set . "rules" $rules) }}
+{{- end }}
+{{- end }}
+{{- range $i, $alert := $without }}
+{{- if not (has $alert $found) }}
+{{- fail (printf "prometheusRule.without[%d]: no alert has this name" $i) }}
+{{- end }}
+{{- end }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "saravus.fullname" . }}
+  labels:
+    {{- include "saravus.labels" (list $) | nindent 4 }}
+    {{- with .Values.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    {{- toYaml $groups | nindent 4 }}
+{{- end }}

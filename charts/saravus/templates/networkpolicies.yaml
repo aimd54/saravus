@@ -1,0 +1,44 @@
+{{- /*
+Copyright The saravus Authors
+SPDX-License-Identifier: Apache-2.0
+
+A rule without "from" lets everybody in, so an empty list writes no rule.
+*/ -}}
+{{- $p := .Values.networkPolicy }}
+{{- if $p.enabled }}
+{{- range $role := list "intake" "web" }}
+{{- $own := index $p $role }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "saravus.fullname" $ }}-{{ $role }}
+  labels:
+    {{- include "saravus.labels" (list $ $role) | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "saravus.selector" (list $ $role) | nindent 6 }}
+  policyTypes: [Ingress{{ if $own.egress }}, Egress{{ end }}]
+  {{- $metrics := and $.Values.metrics.enabled $p.metrics.from }}
+  {{- if or $own.from $metrics }}
+  ingress:
+    {{- with $own.from }}
+    - from: {{- include "saravus.namespaces" . | nindent 8 }}
+      ports:
+        - port: http
+    {{- end }}
+    {{- if $metrics }}
+    - from: {{- include "saravus.namespaces" $p.metrics.from | nindent 8 }}
+      ports:
+        - port: metrics
+    {{- end }}
+  {{- else }}
+  ingress: []
+  {{- end }}
+  {{- with $own.egress }}
+  egress:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}
+{{- end }}

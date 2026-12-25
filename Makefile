@@ -102,6 +102,14 @@ alerts-check: ## Check and test the alert rules with promtool, in a container
 	$(PROMTOOL) check rules --lint=all --lint-fatal saravus.rules.yaml
 	$(PROMTOOL) test rules saravus.rules_test.yaml
 
+.PHONY: chart-check
+chart-check: ## Lint the Helm chart, test what it renders and check it against the schemas, in containers
+	hack/chart/check.sh
+
+.PHONY: chart-e2e
+chart-e2e: image ## Install and upgrade the chart in a kind cluster of its own (Docker; a few minutes)
+	IMAGE=$(IMAGE) POSTGRES_IMAGE='$(POSTGRES_IMAGE)' hack/chart/e2e/run.sh
+
 .PHONY: senders-check
 senders-check: ## Build the token providers into senders/build/dist and test them, in containers
 	senders/check.sh
@@ -139,7 +147,7 @@ characterize-relay: ## Check saravus relay beside a real Trino (Docker; a few mi
 	hack/characterize/listener/relay.sh
 
 .PHONY: check
-check: fmt-check vet lint tidy-check notice-check test test-postgres alerts-check senders-check web-check embed-check lint-docs ## Every local gate; CI runs the same
+check: fmt-check vet lint tidy-check notice-check test test-postgres alerts-check chart-check senders-check web-check embed-check lint-docs ## Every local gate; CI runs the same
 
 PLAYWRIGHT_IMAGE := mcr.microsoft.com/playwright:v1.64.1-noble
 

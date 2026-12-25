@@ -1,0 +1,13 @@
+{{- /*
+Copyright The saravus Authors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+{{- $_ := include "saravus.config" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "saravus.fullname" . }}
+  labels:
+    {{- include "saravus.labels" (list $) | nindent 4 }}
+data:
+  saravus.yaml: {{ .Values.config | toJson }}

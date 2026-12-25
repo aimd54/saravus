@@ -342,6 +342,27 @@ jobs:
       - name: Build and check the image for arm64
         run: make image image-check PLATFORM=linux/arm64 IMAGE=saravus:dev-arm64
 
+  # The chart is installed in a kind cluster, with the image built here.
+  chart:
+    name: Chart
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Lint and render the chart
+        run: make chart-check
+      - name: Install and upgrade it in a cluster
+        run: make chart-e2e
+
   govulncheck:
     name: Vulnerability scan
     needs: changes
@@ -370,7 +391,7 @@ jobs:
   # until someone adds another and forgets to add it to the branch rule.
   gate:
     name: CI gate
-    needs: [changes, lint, test, postgres, senders, web, e2e-web, image, govulncheck]
+    needs: [changes, lint, test, postgres, senders, web, e2e-web, image, chart, govulncheck]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

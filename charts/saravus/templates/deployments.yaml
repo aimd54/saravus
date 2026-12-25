@@ -1,0 +1,179 @@
+{{- /*
+Copyright The saravus Authors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+{{- $v := .Values }}
+{{- $name := include "saravus.fullname" . }}
+{{- range $role, $port := dict "intake" 8081 "web" 8080 }}
+{{- $r := index $v $role }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-{{ $role }}
+  labels:
+    {{- include "saravus.labels" (list $ $role) | nindent 4 }}
+spec:
+  replicas: {{ if eq $role "intake" }}{{ $v.intake.replicas }}{{ else }}1{{ end }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  selector:
+    matchLabels:
+      {{- include "saravus.selector" (list $ $role) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "saravus.selector" (list $ $role) | nindent 8 }}
+      annotations:
+        # The configuration is read once, at start: a new one restarts the pods.
+        checksum/config: {{ sha256sum $v.config }}
+    spec:
+      serviceAccountName: {{ $name }}-{{ $role }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # 5 seconds before the signal, then up to 10 to finish.
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      {{- with $v.imagePullSecrets }}
+      imagePullSecrets:
+        {{- range . }}
+        - name: {{ . | quote }}
+        {{- end }}
+      {{- end }}
+      {{- with $v.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $v.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if eq $role "intake" }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              {{- include "saravus.selector" (list $ $role) | nindent 14 }}
+      {{- end }}
+      containers:
+        - name: {{ $role }}
+          image: {{ include "saravus.image" $ | quote }}
+          imagePullPolicy: {{ $v.image.pullPolicy }}
+          args:
+            - {{ $role }}
+            - --config=/etc/saravus/saravus.yaml
+            - --addr=:{{ $port }}
+            {{- if $v.metrics.enabled }}
+            - --metrics-addr=:9091
+            {{- end }}
+          env:
+            - name: SARAVUS_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $v.database.existingSecret | quote }}
+                  key: {{ $v.database.key | quote }}
+            {{- if $v.trustedCA.existingConfigMap }}
+            # Read beside the image's own bundle.
+            - name: SSL_CERT_DIR
+              value: /etc/saravus-ca
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ $port }}
+            {{- if $v.metrics.enabled }}
+            - name: metrics
+              containerPort: 9091
+            {{- end }}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          # Ready means started, whether or not Postgres answers.
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 3
+            timeoutSeconds: 5
+          lifecycle:
+            # Time for the Service to stop sending requests here.
+            preStop:
+              sleep: {seconds: 5}
+          resources:
+            {{- toYaml $r.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/saravus
+              readOnly: true
+            {{- if $v.trustedCA.existingConfigMap }}
+            - name: trusted-ca
+              mountPath: /etc/saravus-ca
+              readOnly: true
+            {{- end }}
+            {{- if eq $role "intake" }}
+            - name: api-server
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+            {{- else if or $v.web.tokens $v.web.clientSecret.existingSecret }}
+            - name: credentials
+              mountPath: /var/run/secrets/saravus
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $name }}
+        {{- if $v.trustedCA.existingConfigMap }}
+        - name: trusted-ca
+          configMap:
+            name: {{ $v.trustedCA.existingConfigMap | quote }}
+            items:
+              - key: {{ $v.trustedCA.key | quote }}
+                path: ca.crt
+        {{- end }}
+        {{- if eq $role "intake" }}
+        # For the API server, which gives the keys that senders' tokens are
+        # signed with.
+        - name: api-server
+          projected:
+            defaultMode: 0440
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+        {{- else if or $v.web.tokens $v.web.clientSecret.existingSecret }}
+        - name: credentials
+          projected:
+            defaultMode: 0440
+            sources:
+              {{- range $v.web.tokens }}
+              - serviceAccountToken:
+                  path: {{ .file | quote }}
+                  audience: {{ .audience | quote }}
+                  expirationSeconds: 3600
+              {{- end }}
+              {{- if $v.web.clientSecret.existingSecret }}
+              - secret:
+                  name: {{ $v.web.clientSecret.existingSecret | quote }}
+                  items:
+                    - key: {{ $v.web.clientSecret.key | quote }}
+                      path: client-secret
+              {{- end }}
+        {{- end }}
+{{- end }}

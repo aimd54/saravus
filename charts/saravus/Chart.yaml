@@ -1,0 +1,17 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+
+apiVersion: v2
+name: saravus
+description: The journey of data through a lakehouse, live
+type: application
+# A release sets both, to its own version. 0.0.0 names no image.
+version: 0.0.0
+appVersion: 0.0.0
+# The pods wait before they stop with the sleep action.
+kubeVersion: ">=1.30.0-0"
+home: https://github.com/aimd54/saravus
+sources:
+  - https://github.com/aimd54/saravus
+annotations:
+  artifacthub.io/license: Apache-2.0

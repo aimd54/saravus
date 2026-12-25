@@ -1,0 +1,56 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Every part of the chart turned on.
+image:
+  repository: registry.internal:5000/mirror/saravus
+  digest: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+imagePullSecrets: [registry]
+database: {existingSecret: saravus-database, key: uri}
+trustedCA: {existingConfigMap: internal-ca}
+config: |
+  # A comment, "quotes", {{ .Release.Name }} and a tab	stay as they are.
+  senders:
+    - issuer: https://kubernetes.default.svc.cluster.local
+      audience: saravus
+      kind: workload
+      jwksURL: https://kubernetes.default.svc.cluster.local/openid/v1/jwks
+      jwksTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+      caFile: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+  ownership:
+    workloads:
+      - {match: '^team-([a-z0-9-]+)$', team: team-$1}
+    people:
+      - {match: '^/?team-([a-z0-9-]+)$', team: team-$1}
+    datasets:
+      - {match: '^kafka://[^/]+/([a-z0-9-]+)\.', team: team-$1}
+  login:
+    issuer: https://sso.internal/realms/platform
+    clientID: saravus
+    publicURL: https://saravus.internal
+    assertionFile: /var/run/secrets/saravus/idp-token
+intake:
+  replicas: 3
+  route:
+    enabled: true
+    parentRefs: [{name: public, namespace: gateway, sectionName: https}]
+    hostnames: [saravus-intake.internal]
+web:
+  tokens:
+    - {file: idp-token, audience: https://sso.internal/realms/platform}
+  route:
+    enabled: true
+    parentRefs: [{name: public, namespace: gateway, port: 443}]
+    hostnames: [saravus.internal]
+networkPolicy:
+  intake:
+    from: [team-sales, gateway]
+    egress:
+      - to: [{ipBlock: {cidr: 192.0.2.0/24}}]
+        ports: [{port: 5432}]
+  web: {from: [gateway]}
+  metrics: {from: [monitoring]}
+metrics: {enabled: true}
+prometheusRule: {enabled: true, labels: {release: prometheus}}
+nodeSelector: {kubernetes.io/os: linux}
+tolerations: [{key: dedicated, operator: Exists, effect: NoSchedule}]

@@ -1041,6 +1041,49 @@ that it stays the piece of the address it was put in. The interface, in `web/src
 link whose scheme it does not accept, and opens the others in a new tab
 without telling the tool where the reader came from.
 
+## The Helm chart
+
+`charts/saravus` installs `intake` and `web` in Kubernetes 1.30 or later
+([ADR-0032](adr/0032-a-helm-chart-that-opens-nothing.md)).
+
+| | `intake` | `web` |
+|---|---|---|
+| Replicas | `intake.replicas`, 2 by default | 1, not a value |
+| Port of the pod | 8081 | 8080 |
+| Service | `<release>-intake`, port 80 | `<release>-web`, port 80 |
+| Tokens mounted | one for the API server, where the example configuration reads it | those of `web.tokens`, in `/var/run/secrets/saravus` |
+| Disruption budget | at most one pod missing | none |
+
+`<release>` is the release's name, followed by `-saravus` when it does not
+hold that word. With `metrics.enabled` each pod serves metrics on port 9091,
+which no Service leads to.
+
+`config` holds the configuration file as text, and it reaches the ConfigMap
+unchanged. `templates/_checks.tpl` parses it to refuse common mistakes, such
+as a password in a URL; it cannot find every secret. The same file refuses
+names that are not names, so no value can add YAML of its own, and it repeats
+no value in what it says. `values.schema.json` refuses values the chart does
+not know, and blank ones: Helm drops those with their defaults.
+
+A pod that is asked to stop goes on serving for 5 seconds, while its Service
+takes it out, then finishes its requests. `trustedCA` adds authorities to the
+image's own through `SSL_CERT_DIR`.
+
+`files/saravus.rules.yaml` is a link to `alerts/saravus.rules.yaml`. The
+PrometheusRule leaves out the alerts of `prometheusRule.without`, by default
+the one that fires when no relay is scraped.
+
+`make chart-check` lints the chart, runs the Go tests in `hack/chart`, which
+render it and read the objects, and checks these against the schemas of
+Kubernetes 1.30 and 1.37, the Gateway API and the Prometheus operator. `make
+chart-e2e` installs it in a kind cluster of its own, in a namespace that
+enforces the restricted profile, beside a Postgres with a certificate of a
+private authority. It sends events with a ServiceAccount's token and asks for
+their journey. It upgrades while two senders each send one event after the other,
+and compares what they sent with what is recorded. It checks that
+the network policies refuse the namespaces that are not listed, and that the
+same requests pass once the policies are off. Last, it stops Postgres.
+
 ## Metrics
 
 With `--metrics-addr`, `intake`, `web` and `relay` each serve Prometheus
@@ -1353,8 +1396,7 @@ Screenshots depend on the browser and its fonts, so they run in a pinned
 image, `mcr.microsoft.com/playwright:v1.64.1-noble`, with Chromium set to
 redraw whole tiles: a tile redrawn in part rounds its edges differently
 from one page load to the next. `make e2e-web` builds on the host and runs
-the suite in that image. `make check` runs every other gate and does not
-run this suite.
+the suite in that image. `make check` does not run this suite.
 
 ### CI
 
@@ -1364,7 +1406,8 @@ Four workflows are in `.github/workflows`: `ci.yml`, `codeql.yml`,
 into jobs; `ci.yml` adds a vulnerability scan and the Playwright suite in
 the pinned image, where that job also builds the binary. Its `postgres`
 job runs the tests tagged `postgres` against a service container of the
-same image, by digest, as `make test-postgres`.
+same image, by digest, as `make test-postgres`. Its `chart` job runs
+`make chart-check` and `make chart-e2e`.
 
 ## Live state
 

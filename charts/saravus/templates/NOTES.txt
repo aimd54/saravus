@@ -1,0 +1,33 @@
+{{- $name := include "saravus.fullname" . -}}
+saravus {{ .Chart.AppVersion }} is in the namespace {{ .Release.Namespace }}.
+
+  Events:    http://{{ $name }}-intake.{{ .Release.Namespace }}.svc/api/v1/lineage
+  Interface: http://{{ $name }}-web.{{ .Release.Namespace }}.svc
+{{- $config := include "saravus.config" . | fromJson }}
+{{- if not $config.login }}
+
+The configuration has no login: web shows every team's names to whoever
+can connect to it.
+{{- end }}
+{{- $p := .Values.networkPolicy }}
+{{- if not $p.enabled }}
+
+There is no network policy: every pod of the cluster can connect.
+{{- else }}
+{{- if not $p.intake.from }}
+
+networkPolicy.intake.from is empty: no sender is let in to intake.
+{{- end }}
+{{- if not $p.web.from }}
+
+networkPolicy.web.from is empty: no other namespace is let in to web. Use
+"kubectl port-forward" to open it.
+{{- end }}
+{{- if and .Values.metrics.enabled (not $p.metrics.from) }}
+
+networkPolicy.metrics.from is empty: Prometheus is not let in to the metrics.
+{{- end }}
+
+The policies hold only if the cluster's network plugin enforces them. Pods on
+their node's own network may still connect.
+{{- end }}

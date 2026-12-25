@@ -17,6 +17,7 @@
   them, `internal/intake` receives them, and `internal/fixtures` holds
   the events engines were recorded sending, and a few written by hand.
 - `senders/`: the token providers that engines load, in Java and Python.
+- `charts/saravus`: the Helm chart.
 - `alerts/`: the Prometheus alert rules, and their tests.
 - `web/`: the interface (React, TypeScript, Vite), embedded into the
   binary by `web/embed.go`.
@@ -35,6 +36,14 @@
   in `alerts/` and runs their tests with `promtool`, in a container pinned
   by digest in the Makefile. A new alert needs a test there and a heading
   in `docs/metrics.md`.
+- `make check` also runs `make chart-check`, which lints the Helm chart in
+  `charts/saravus`, runs the tests in `hack/chart` over what it renders, and
+  checks that against the schemas of Kubernetes. The tools run in containers
+  pinned in `hack/chart/pins.env`.
+- `make chart-e2e` builds the image, installs the chart in a kind cluster of
+  its own, and upgrades it while events flow. It needs Docker and takes a few
+  minutes. CI runs it, and `make check` does not. Run it after changing the
+  chart, how a role starts or stops, or a pin in `hack/chart/pins.env`.
 - `make check` also runs `make senders-check`, which builds and tests the
   token providers in containers pinned in `senders/pins.env`, and leaves
   them in `senders/build/dist/`. The OpenLineage version there and in

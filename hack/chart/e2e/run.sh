@@ -1,0 +1,256 @@
+#!/usr/bin/env bash
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Installs the chart in a kind cluster of its own, beside Postgres, in a
+# namespace that enforces the restricted pod security profile, and checks
+# what only a cluster can show: an event sent with a ServiceAccount's token,
+# its journey, an upgrade while events flow, the network policies, and an
+# outage of Postgres. The cluster's kubeconfig stays in hack/chart/.run, and
+# the cluster is deleted at the end.
+#
+#   hack/chart/e2e/run.sh [--keep]
+#
+# --keep leaves the cluster running. IMAGE names the image to install.
+set -euo pipefail
+
+E2E="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+HERE="$(cd "$E2E/.." && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+RUN="$HERE/.run/e2e"
+# shellcheck source=../pins.env disable=SC1091
+. "$HERE/pins.env"
+: "${IMAGE:?IMAGE is not set}" "${POSTGRES_IMAGE:?POSTGRES_IMAGE is not set}"
+CLUSTER=saravus-chart-e2e
+INTAKE=http://saravus-intake.saravus.svc
+WEB=http://saravus-web.saravus.svc
+export KUBECONFIG="$RUN/kubeconfig"
+
+log() { printf 'chart-e2e: %s\n' "$*" >&2; }
+die() { log "FAILED: $*"; exit 1; }
+keep=0
+case "${1:-}" in
+  "") ;;
+  --keep) keep=1 ;;
+  *) die "unknown argument $1" ;;
+esac
+
+command rm -rf "$RUN"
+mkdir -p "$RUN" "$HERE/.run/bin"
+GOBIN="$HERE/.run/bin" go install "sigs.k8s.io/kind@$KIND_VERSION"
+kind() { "$HERE/.run/bin/kind" "$@"; }
+kc() { docker exec -i "$CLUSTER-control-plane" kubectl --kubeconfig=/etc/kubernetes/admin.conf "$@"; }
+helm() { KUBECONFIG_FILE="$KUBECONFIG" "$HERE/helm.sh" "$@"; }
+
+cleanup() {
+  local code=$?
+  if ((code)); then
+    for what in "get pods -A -o wide" "-n saravus describe pods" "-n saravus logs --prefix --tail=50 -l app.kubernetes.io/name=saravus"; do
+      # shellcheck disable=SC2086
+      kc $what >>"$RUN/state.log" 2>&1 || true
+    done
+    tail -n 200 "$RUN/state.log" >&2 || true
+  fi
+  if ((keep)); then
+    log "cluster left running (--keep); delete it with: $HERE/.run/bin/kind delete cluster --name $CLUSTER"
+  else
+    kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
+  fi
+}
+if kind get clusters 2>/dev/null | grep -qx "$CLUSTER"; then
+  die "the cluster $CLUSTER exists already; delete it first"
+fi
+trap cleanup EXIT
+
+# until_true WHAT SECONDS CMD...: run CMD every second until it succeeds.
+until_true() {
+  local what="$1" deadline=$((SECONDS + $2))
+  shift 2
+  until "$@" >/dev/null 2>&1; do
+    ((SECONDS < deadline)) || die "$what: not reached"
+    sleep 1
+  done
+}
+# client NAMESPACE CMD...: run CMD in the pod of that namespace.
+client() {
+  local pod=client
+  if [[ "$1" == team-sales ]]; then pod=engine; fi
+  kc -n "$1" exec -i "$pod" -- "${@:2}"
+}
+# status NAMESPACE URL: the status that a pod there gets, 000 without an
+# answer.
+status() { client "$1" curl -s -o /dev/null --connect-timeout 5 -m 15 -w '%{http_code}' "$2" || true; }
+# expect WHAT WANT NAMESPACE URL
+expect() {
+  local got
+  got="$(status "$3" "$4")"
+  [[ "$got" == "$2" ]] || die "$1: the answer is $got, want $2"
+  log "$1: $got"
+}
+sql() { kc -n postgres exec -i deployment/postgres -- psql -qtAX -v ON_ERROR_STOP=1 -U postgres -d saravus -c "$1"; }
+pods() { kc -n saravus get pods -l "app.kubernetes.io/component=$1" --field-selector=status.phase=Running -o jsonpath="$2"; }
+settings=(-f hack/chart/values/e2e.yaml --set image.tag=one)
+upgrade() { helm upgrade --install saravus charts/saravus -n saravus "${settings[@]}" --wait --timeout 5m "$@" >"$RUN/helm.log" 2>&1 || { cat "$RUN/helm.log" >&2; die "helm upgrade"; }; }
+
+log "the cluster"
+kind create cluster --name "$CLUSTER" --image "$KIND_NODE_IMAGE" --config "$E2E/kind.yaml" >"$RUN/kind.log" 2>&1 ||
+  { cat "$RUN/kind.log" >&2; die "creating the cluster"; }
+# The same binary under two tags, the second with a label of its own.
+docker tag "$IMAGE" saravus-chart:one
+printf 'FROM saravus-chart:one\nLABEL chart-e2e=two\n' | docker build -q -t saravus-chart:two - >/dev/null
+kind load docker-image --name "$CLUSTER" saravus-chart:one saravus-chart:two >>"$RUN/kind.log" 2>&1 || die "loading the images"
+
+for ns in saravus postgres team-sales gateway monitoring stranger; do kc create namespace "$ns" >/dev/null; done
+kc label namespace saravus pod-security.kubernetes.io/enforce=restricted >/dev/null
+if out="$(kc -n saravus run refused --image=saravus-chart:one --privileged --dry-run=server 2>&1)" || [[ "$out" != *PodSecurity* ]]; then
+  die "the namespace accepts a privileged pod: $out"
+fi
+
+log "Postgres, behind a private authority"
+(
+  cd "$RUN"
+  openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=chart-e2e" -keyout ca.key -out ca.crt
+  openssl req -newkey rsa:2048 -nodes -subj "/CN=postgres" -keyout tls.key -out tls.csr
+  printf 'subjectAltName=DNS:postgres.postgres.svc\n' >san
+  openssl x509 -req -in tls.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 2 -extfile san -out tls.crt
+) >"$RUN/openssl.log" 2>&1
+password="$(openssl rand -hex 24)"
+kc create -f - >/dev/null <<EOF
+apiVersion: v1
+kind: Secret
+metadata: {name: postgres, namespace: postgres}
+stringData: {password: $password}
+---
+apiVersion: v1
+kind: Secret
+metadata: {name: postgres-tls, namespace: postgres}
+data: {tls.crt: $(base64 -w0 <"$RUN/tls.crt"), tls.key: $(base64 -w0 <"$RUN/tls.key")}
+---
+apiVersion: v1
+kind: Secret
+metadata: {name: saravus-database, namespace: saravus}
+stringData: {url: "postgres://postgres:$password@postgres.postgres.svc:5432/saravus?sslmode=verify-full"}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: internal-ca, namespace: saravus}
+data:
+  ca.crt: |
+$(sed 's/^/    /' "$RUN/ca.crt")
+EOF
+sed -e "s|POSTGRES_IMAGE|$POSTGRES_IMAGE|" -e "s|CURL_IMAGE|$CURL_IMAGE|" "$E2E/cluster.yaml" | kc create -f - >/dev/null
+kc -n postgres rollout status deployment/postgres --timeout=300s >/dev/null || die "Postgres is not ready"
+for ns in gateway monitoring stranger; do kc -n "$ns" wait --for=condition=Ready pod/client --timeout=180s >/dev/null; done
+kc -n team-sales wait --for=condition=Ready pod/engine --timeout=180s >/dev/null
+
+log "the chart"
+upgrade
+cat "$RUN/helm.log" >&2
+nodes="$(pods intake '{range .items[*]}{.spec.nodeName}{"\n"}{end}' | sort -u | wc -l)"
+[[ "$nodes" == 2 ]] || die "intake's two pods are on $nodes nodes"
+
+log "one event, with the token of a ServiceAccount"
+client team-sales sh -c 'cat >/tmp/flow.sh' <"$E2E/flow.sh"
+answer="$(client team-sales curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' "$INTAKE/api/v1/lineage")"
+[[ "$answer" == 401 ]] || die "without a token: the answer is $answer, want 401"
+# flow WRITER: send events until /tmp/stop exists.
+flow() { client team-sales sh -c "rm -f /tmp/stop; sh /tmp/flow.sh $1 $INTAKE/api/v1/lineage"; }
+flow 0 &
+until_true "an answer" 30 client team-sales test -s /tmp/flow.0
+client team-sales touch /tmp/stop
+wait $!
+client team-sales cat /tmp/flow.0 >"$RUN/flow.0"
+[[ "$(head -n1 "$RUN/flow.0")" == '1 {"status":"stored"} 200' ]] || die "the first event: $(head -n1 "$RUN/flow.0")"
+
+log "its journey"
+summary() { client gateway curl -sf "$WEB/api/v1/journeys" >"$RUN/journeys.json" && grep -q '"name":"lake.gold.revenue"' "$RUN/journeys.json"; }
+until_true "the table in the list" 30 summary
+id="$(grep -oE '"id":"d-[^"]+"' "$RUN/journeys.json" | head -n1 | cut -d'"' -f4)"
+client gateway curl -sf "$WEB/api/v1/journeys/$id" >"$RUN/journey.json" || die "the journey of $id"
+for hop in lake.gold.revenue flow lake.raw.orders; do
+  grep -q "\"name\":\"$hop\"" "$RUN/journey.json" || die "the journey lacks $hop: $(cat "$RUN/journey.json")"
+done
+client gateway curl -sf "$WEB/" | grep -q '<script type="module"' || die "the interface is not served"
+
+log "an upgrade while events flow"
+pods intake '{range .items[*]}{.metadata.name}{"\n"}{end}' | sort >"$RUN/before"
+flow 1 & one=$!
+flow 2 & two=$!
+until_true "events" 30 client team-sales sh -c 'test -s /tmp/flow.1 && test -s /tmp/flow.2'
+sent() { client team-sales sh -c 'cat /tmp/flow.1 /tmp/flow.2' | wc -l; }
+start="$(sent)"
+# A new image and a new configuration.
+{
+  kc -n saravus get configmap saravus -o jsonpath='{.data.saravus\.yaml}'
+  echo '# Changed.'
+} >"$RUN/saravus.yaml"
+settings+=(--set image.tag=two --set-file "config=${RUN#"$ROOT/"}/saravus.yaml")
+upgrade
+old_gone() { kc -n saravus get pods -o name >"$RUN/after" && grep -q intake "$RUN/after" && ! grep -qFf "$RUN/before" "$RUN/after"; }
+until_true "the old pods gone" 60 old_gone
+end="$(sent)"
+client team-sales touch /tmp/stop
+wait "$one" "$two"
+pods intake '{range .items[*]}{.spec.containers[0].image}{"\n"}{end}' | sort -u >"$RUN/images"
+[[ "$(cat "$RUN/images")" == saravus-chart:two ]] || die "after the upgrade intake runs $(cat "$RUN/images")"
+((end - start > 100)) || die "only $((end - start)) events were sent during the upgrade, too few to tell"
+client team-sales sh -c 'cat /tmp/flow.1 /tmp/flow.2' >"$RUN/flow"
+lost="$(grep -cvE '^[0-9]+ \{"status":"stored"\} 200$' "$RUN/flow" || true)"
+[[ "$lost" == 0 ]] || { grep -vE '\} 200$' "$RUN/flow" | head >&2; die "$lost of $(wc -l <"$RUN/flow") events were not stored at the first try"; }
+recorded="$(sql "SELECT count(*) FROM events WHERE convert_from(raw, 'UTF8') ~ '\"runId\":\"0000000[12]-'")"
+[[ "$recorded" == "$(wc -l <"$RUN/flow")" ]] || die "$recorded events are recorded of $(wc -l <"$RUN/flow") sent"
+log "$((end - start)) events sent during the upgrade, all $recorded recorded"
+
+log "the network policies"
+intake_pod="$(pods intake '{.items[0].status.podIP}')"
+web_pod="$(pods web '{.items[0].status.podIP}')"
+expect "a sender's namespace to intake" 200 team-sales "$INTAKE/healthz"
+expect "the gateway's namespace to web" 200 gateway "$WEB/healthz"
+expect "Prometheus' namespace to intake's metrics" 200 monitoring "http://$intake_pod:9091/metrics"
+expect "Prometheus' namespace to web's metrics" 200 monitoring "http://$web_pod:9091/metrics"
+# refused STATUS: what the namespaces that are not allowed get.
+refused() {
+  expect "another namespace to intake" "$1" stranger "$INTAKE/healthz"
+  expect "another namespace to web" "$1" stranger "$WEB/healthz"
+  expect "another namespace to metrics" "$1" stranger "http://$intake_pod:9091/metrics"
+  expect "a sender's namespace to web" "$1" team-sales "$WEB/healthz"
+  expect "a sender's namespace to metrics" "$1" team-sales "http://$intake_pod:9091/metrics"
+  expect "Prometheus' namespace to intake" "$1" monitoring "$INTAKE/healthz"
+}
+refused 000
+# The same requests pass without the policies, so it is they that refuse,
+# and the cluster's network enforces them.
+upgrade --set networkPolicy.enabled=false
+answered() { [[ "$(status stranger "http://$intake_pod:9091/metrics")" == "$1" ]]; }
+until_true "the policies gone" 30 answered 200
+refused 200
+upgrade
+until_true "the policies again" 30 answered 000
+refused 000
+
+log "secrets"
+[[ "$(kc -n saravus get secret saravus-database -o jsonpath='{.data.url}' | base64 -d)" == *"$password"* ]] || die "the Secret does not hold the password"
+{
+  helm get manifest saravus -n saravus
+  helm get values saravus -n saravus --all
+  kc -n saravus get configmaps,deployments,replicasets,pods -o yaml
+  kc -n saravus logs --tail=-1 --prefix -l app.kubernetes.io/name=saravus
+} >"$RUN/shown" 2>&1
+grep -q 'name: saravus-database' "$RUN/shown" || die "what was read of the release does not name its Secret"
+if grep -qF "$password" "$RUN/shown"; then die "the database's password is outside its Secret"; fi
+
+log "an outage of Postgres"
+kc -n postgres scale deployment/postgres --replicas=0 >/dev/null
+postgres_gone() { kc -n postgres get pods -o name >"$RUN/postgres" && [[ ! -s "$RUN/postgres" ]]; }
+until_true "Postgres gone" 60 postgres_gone
+kc -n saravus rollout restart deployment/saravus-intake >/dev/null
+sleep 25
+# shellcheck disable=SC2016
+answer="$(client team-sales sh -c 'curl -s -m 30 -D - -o /dev/null -H "Authorization: Bearer $(cat /var/run/secrets/saravus/token)" -H "Content-Type: application/json" -d @- '"$INTAKE/api/v1/lineage" \
+  <<<'{"eventTime":"2026-12-25T00:00:00Z","producer":"https://github.com/aimd54/saravus","schemaURL":"https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent","eventType":"COMPLETE","run":{"runId":"00000003-0000-4000-8000-000000000001"},"job":{"namespace":"team-sales","name":"outage"}}')"
+[[ "$answer" == *" 503 "* && "$answer" == *Retry-After:* ]] || die "an event during the outage: $answer"
+expect "web during the outage" 200 gateway "$WEB/api/v1/journeys"
+ready="$(kc -n saravus get pods -l app.kubernetes.io/component=intake -o jsonpath='{range .items[*]}{.status.containerStatuses[0].ready} {.status.containerStatuses[0].restartCount}{"\n"}{end}' | sort)"
+# The two pods that had started stay ready, and the new one waits.
+[[ "$ready" == $'false 0\ntrue 0\ntrue 0' ]] || die "intake's pods, ready and restarts: $ready"
+log "passed"

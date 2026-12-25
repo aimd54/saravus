@@ -124,6 +124,11 @@ join the replicas of a role by leaving out the labels `instance` and `pod`.
 Change that if your targets have other labels that differ between replicas.
 The thresholds are starting points.
 
+In Kubernetes the Helm chart serves the metrics with `metrics.enabled`, lets
+Prometheus in with `networkPolicy.metrics.from`, and installs the same rules
+for the Prometheus operator with `prometheusRule.enabled`. It leaves out
+SaravusRelayDown unless `prometheusRule.without` is emptied.
+
 ### SaravusIntakeDown
 
 No intake is scraped. Either none runs, and events are lost once senders

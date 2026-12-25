@@ -1,0 +1,17 @@
+{{- /*
+Copyright The saravus Authors
+SPDX-License-Identifier: Apache-2.0
+
+None for web: with one replica it would block every node drain.
+*/ -}}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "saravus.fullname" . }}-intake
+  labels:
+    {{- include "saravus.labels" (list $ "intake") | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "saravus.selector" (list $ "intake") | nindent 6 }}

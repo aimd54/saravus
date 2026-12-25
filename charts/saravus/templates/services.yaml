@@ -1,0 +1,22 @@
+{{- /*
+Copyright The saravus Authors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+{{- range $role := list "intake" "web" }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "saravus.fullname" $ }}-{{ $role }}
+  labels:
+    {{- include "saravus.labels" (list $ $role) | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "saravus.selector" (list $ $role) | nindent 4 }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      appProtocol: http
+{{- end }}

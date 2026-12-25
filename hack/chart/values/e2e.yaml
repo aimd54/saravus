@@ -1,0 +1,25 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# What make chart-e2e installs; it gives the image's tag itself.
+image: {repository: saravus-chart, pullPolicy: Never}
+database: {existingSecret: saravus-database}
+trustedCA: {existingConfigMap: internal-ca}
+config: |
+  senders:
+    - issuer: https://kubernetes.default.svc.cluster.local
+      audience: saravus
+      kind: workload
+      jwksURL: https://kubernetes.default.svc.cluster.local/openid/v1/jwks
+      jwksTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+      caFile: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+  ownership:
+    workloads:
+      - {match: '^team-([a-z0-9-]+)$', team: team-$1}
+  intake:
+    rate: {perSecond: 1000, burst: 1000}
+networkPolicy:
+  intake: {from: [team-sales]}
+  web: {from: [gateway]}
+  metrics: {from: [monitoring]}
+metrics: {enabled: true}

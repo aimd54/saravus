@@ -1,0 +1,75 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# What saravus finds in the cluster: Postgres behind a certificate of a
+# private authority, and one pod in each namespace that tries to connect.
+# run.sh fills POSTGRES_IMAGE and CURL_IMAGE.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: postgres, namespace: postgres}
+spec:
+  selector: {matchLabels: {app: postgres}}
+  template:
+    metadata: {labels: {app: postgres}}
+    spec:
+      securityContext: {runAsUser: 70, runAsGroup: 70, fsGroup: 70}
+      containers:
+        - name: postgres
+          image: POSTGRES_IMAGE
+          args: [-c, ssl=on, -c, ssl_cert_file=/tls/tls.crt, -c, ssl_key_file=/tls/tls.key]
+          env:
+            - {name: POSTGRES_DB, value: saravus}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: postgres, key: password}}
+          ports: [{containerPort: 5432}]
+          readinessProbe:
+            exec: {command: [pg_isready, -h, 127.0.0.1, -U, postgres, -d, saravus]}
+            periodSeconds: 2
+          volumeMounts: [{name: tls, mountPath: /tls, readOnly: true}]
+      volumes:
+        - name: tls
+          secret: {secretName: postgres-tls, defaultMode: 0440}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: postgres, namespace: postgres}
+spec:
+  selector: {app: postgres}
+  ports: [{port: 5432}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: engine, namespace: team-sales}
+spec:
+  terminationGracePeriodSeconds: 0
+  containers:
+    - name: client
+      image: CURL_IMAGE
+      command: [sleep, infinity]
+      volumeMounts: [{name: token, mountPath: /var/run/secrets/saravus, readOnly: true}]
+  volumes:
+    - name: token
+      projected:
+        sources:
+          - serviceAccountToken: {path: token, audience: saravus, expirationSeconds: 3600}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: client, namespace: gateway}
+spec:
+  terminationGracePeriodSeconds: 0
+  containers: [{name: client, image: CURL_IMAGE, command: [sleep, infinity]}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: client, namespace: monitoring}
+spec:
+  terminationGracePeriodSeconds: 0
+  containers: [{name: client, image: CURL_IMAGE, command: [sleep, infinity]}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: client, namespace: stranger}
+spec:
+  terminationGracePeriodSeconds: 0
+  containers: [{name: client, image: CURL_IMAGE, command: [sleep, infinity]}]

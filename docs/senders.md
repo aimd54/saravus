@@ -92,6 +92,8 @@ ownership:
   is enough. Bind no other role to intake's ServiceAccount: whoever obtains
   the token has its rights. The file is read before each fetch, and intake
   does not start when it is missing, empty or unreadable.
+- `make chart-e2e` runs these settings in a cluster of Kubernetes 1.37.0,
+  with intake installed by the Helm chart, which mounts both files.
 - Checked by hand on Kubernetes 1.36.1: intake's verifier, outside the
   cluster, got 403 for the keys without the token and accepted a
   ServiceAccount's token with it. The harness reads the keys from a file,

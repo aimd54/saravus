@@ -19,6 +19,7 @@
 /web/test-results/
 /web/playwright-report/
 /hack/characterize/.run/
+/hack/chart/.run/
 /senders/build/
 
 # Tool state written by mise, except the lock sidecars mise.lock points to

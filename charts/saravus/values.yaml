@@ -1,0 +1,105 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# The chart creates no Secret. Values that name one name a Secret that is
+# already in the release's namespace.
+
+image:
+  repository: ghcr.io/aimd54/saravus
+  # The chart's own version without one.
+  tag: ""
+  # sha256:..., which decides over the tag.
+  digest: ""
+  pullPolicy: IfNotPresent
+# Names of Secrets.
+imagePullSecrets: []
+
+# Required: the whole configuration file, as text, for both roles. It goes
+# into a ConfigMap, so it must hold no secret. The chart refuses some common
+# mistakes, such as a password in a URL, and cannot find every one. docs/saravus.example.yaml
+# describes it, and helm takes it from a file with
+#   --set-file config=saravus.yaml
+config: ""
+
+# Required: the Secret, and the key in it, that hold the Postgres URL.
+database:
+  existingSecret: ""
+  key: url
+
+# Certificate authorities to trust beside the image's, for Postgres, the
+# identity provider, the metrics API and the catalog.
+trustedCA:
+  existingConfigMap: ""
+  key: ca.crt
+
+intake:
+  replicas: 2
+  resources:
+    requests: {cpu: 100m, memory: 64Mi}
+    limits: {memory: 256Mi}
+  # An HTTPRoute of the Gateway API, for the path events are sent to. TLS
+  # ends at the gateway, so name its TLS listener: a route that names none
+  # joins them all, plain HTTP included, and is refused.
+  route:
+    enabled: false
+    parentRefs: []
+    #  - {name: public, namespace: gateway, sectionName: https}
+    hostnames: []
+    #  - saravus-intake.internal
+
+# web runs one replica: sessions are in its memory.
+web:
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {memory: 512Mi}
+  # ServiceAccount tokens for web to present, each renewed in
+  # /var/run/secrets/saravus/<file>, where the configuration names it.
+  tokens: []
+  #  - file: idp-token
+  #    audience: https://sso.internal/realms/platform
+  # The Secret, and the key in it, that hold the secret of web's client at
+  # the provider. It is mounted as /var/run/secrets/saravus/client-secret.
+  clientSecret:
+    existingSecret: ""
+    key: client-secret
+  # Refused while the configuration has no login.
+  route:
+    enabled: false
+    parentRefs: []
+    hostnames: []
+
+# Who may connect, by the names of namespaces. An empty list lets nobody in.
+# It holds only where the cluster's network plugin enforces policies, and
+# pods on their node's own network may still connect.
+networkPolicy:
+  enabled: true
+  intake:
+    # The senders' namespaces, and the gateway's with a route.
+    from: []
+    # Rules for what intake may reach; without any, it may reach everything.
+    egress: []
+  web:
+    # The gateway's namespace. Without a login, web shows every team's names
+    # to whoever connects.
+    from: []
+    egress: []
+  metrics:
+    # Prometheus' namespace.
+    from: []
+
+# Serve Prometheus metrics on port 9091 of each pod, under the name metrics.
+# No Service or route leads there.
+metrics:
+  enabled: false
+
+# The alert rules, for the Prometheus operator.
+prometheusRule:
+  enabled: false
+  # Labels that Prometheus selects its rules by.
+  labels: {}
+  # Alerts to leave out. The relay runs beside Trino, not in this chart:
+  # empty the list if Prometheus scrapes it.
+  without: [SaravusRelayDown]
+
+nodeSelector: {}
+tolerations: []

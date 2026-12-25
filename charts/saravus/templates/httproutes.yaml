@@ -1,0 +1,32 @@
+{{- /*
+Copyright The saravus Authors
+SPDX-License-Identifier: Apache-2.0
+*/ -}}
+{{- range $role := list "intake" "web" }}
+{{- $route := (index $.Values $role).route }}
+{{- if $route.enabled }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ include "saravus.fullname" $ }}-{{ $role }}
+  labels:
+    {{- include "saravus.labels" (list $ $role) | nindent 4 }}
+spec:
+  parentRefs:
+    {{- toYaml $route.parentRefs | nindent 4 }}
+  hostnames:
+    {{- toYaml $route.hostnames | nindent 4 }}
+  rules:
+    - matches:
+        {{- if eq $role "intake" }}
+        - path: {type: Exact, value: /api/v1/lineage}
+          method: POST
+        {{- else }}
+        - path: {type: PathPrefix, value: /}
+        {{- end }}
+      backendRefs:
+        - name: {{ include "saravus.fullname" $ }}-{{ $role }}
+          port: 80
+{{- end }}
+{{- end }}
