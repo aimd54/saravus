@@ -254,6 +254,27 @@ func TestAReaderFarBehindIsWhole(t *testing.T) {
 	}
 }
 
+// A reader is told to read everything, and nothing else, when the runs below
+// the changed ones are more than it may climb down through.
+func TestTooManyRunsBelowAChangeIsWhole(t *testing.T) {
+	s := open(t, newDB(t))
+	defer s.Close()
+	record(t, s, event("above", 0, lineage.Start))
+	for i := range 4 {
+		r := event(fmt.Sprintf("below%d", i), 1, lineage.Start)
+		r.Run.Parent, r.Run.ParentJob = storetest.RunID(0), hop("above")
+		record(t, s, r)
+	}
+	_, at, _ := read(t, s, "")
+	record(t, s, event("above", 0, lineage.Complete))
+	for limit, want := range map[int64]bool{4: true, 5: false} {
+		s.limits.below = limit
+		if got, next, whole := read(t, s, at); whole != want || next == at || (len(got) == 0) != want {
+			t.Errorf("with one changed run, four below it and room for %d: read %v, whole %v; want whole %v", limit, got, whole, want)
+		}
+	}
+}
+
 // Whatever happens between the reader's lock and its snapshot, a part
 // dropped meanwhile is not missed in silence.
 func TestAPartDroppedDuringARead(t *testing.T) {

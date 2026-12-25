@@ -25,13 +25,16 @@ type limits struct {
 	keepRows int64
 	// A reader with more than unseen rows to read loads everything.
 	unseen int64
+	// So does one with more than below runs to climb down through: the
+	// changed ones and those under them, counted at each level.
+	below int64
 	// lockWait is how long Rotate waits for writers and readers, which
 	// wait behind it meanwhile.
 	lockWait time.Duration
 }
 
 var defaultLimits = limits{
-	partAge: 5 * time.Minute, partRows: 500_000, keepFor: time.Hour, keepRows: 5_000_000, unseen: 1_000_000, lockWait: time.Second,
+	partAge: 5 * time.Minute, partRows: 500_000, keepFor: time.Hour, keepRows: 5_000_000, unseen: 1_000_000, below: 200_000, lockWait: time.Second,
 }
 
 // note writes that r changed its job and its datasets.
@@ -64,9 +67,10 @@ WHERE p.closed_by IS NULL`, kinds, namespaces, names, runs)
 // changesSQL reads what a snapshot, $1, did not see: the transactions that
 // began after it, and those under way when it was taken. A transaction ID
 // the database has not reached comes from the one a dump was made of.
-// Below a changed run, it climbs down $2 levels. OFFSET 0 keeps the planner
-// to one look in an index for each transaction and each run, whatever it
-// guesses of their number. A parent named without its job is no run.
+// Below a changed run, it climbs down $2 levels, and each row says whether
+// more than $3 runs were met. OFFSET 0 and byIndex keep the planner to one
+// look in an index for each transaction and each run, whatever it guesses of
+// their number. A parent named without its job is no run.
 const changesSQL = `WITH RECURSIVE new AS MATERIALIZED (
   SELECT kind, namespace, name, run::text AS run FROM changes
   WHERE xid >= pg_snapshot_xmax($1::pg_snapshot) AND xid < pg_snapshot_xmax(pg_current_snapshot())
@@ -80,8 +84,8 @@ const changesSQL = `WITH RECURSIVE new AS MATERIALIZED (
     SELECT id::text AS id, job_namespace, job_name FROM runs
     WHERE ARRAY[parent, parent_namespace, parent_name] = ARRAY[b.id, b.namespace, b.name] AND parent <> '' AND parent_name <> '' OFFSET 0) r
   WHERE b.depth < $2
-)
-SELECT kind, namespace, name FROM new UNION SELECT 'job', namespace, name FROM below`
+), read AS MATERIALIZED (SELECT namespace, name FROM below LIMIT $3 + 1)
+SELECT kind, namespace, name, false FROM new UNION SELECT 'job', namespace, name, (SELECT count(*) FROM read) > $3 FROM read`
 
 // behindSQL reports whether the list cannot follow a snapshot, $1: it is
 // ahead of the database, it was taken before the newest dropped part was
@@ -126,6 +130,9 @@ func (s *Store) changed(ctx context.Context, since store.Cursor) ([]store.HopRef
 	if _, err := tx.Exec(ctx, "LOCK TABLE changes IN ACCESS SHARE MODE"); err != nil {
 		return nil, "", false, err
 	}
+	if err := byIndex(ctx, tx); err != nil {
+		return nil, "", false, err
+	}
 	var database, snapshot string
 	if err := tx.QueryRow(ctx, placeSQL).Scan(&database, &snapshot); err != nil {
 		return nil, "", false, err
@@ -139,18 +146,23 @@ func (s *Store) changed(ctx context.Context, since store.Cursor) ([]store.HopRef
 	if err := tx.QueryRow(ctx, behindSQL, seen, s.limits.unseen).Scan(&whole); err != nil || whole {
 		return nil, next, whole, err
 	}
-	rows, err := tx.Query(ctx, changesSQL, seen, store.MaxParents)
+	rows, err := tx.Query(ctx, changesSQL, seen, store.MaxParents, s.limits.below)
 	if err != nil {
 		return nil, "", false, err
 	}
 	hops, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.HopRef, error) {
 		var h store.HopRef
 		var kind string
-		err := r.Scan(&kind, &h.Namespace, &h.Name)
+		var many bool
+		err := r.Scan(&kind, &h.Namespace, &h.Name, &many)
+		whole = whole || many
 		h.Kind = store.HopKind(kind)
 		return h, err
 	})
-	return hops, next, false, err
+	if whole {
+		hops = nil
+	}
+	return hops, next, whole, err
 }
 
 // rotation is what Rotate has to do.

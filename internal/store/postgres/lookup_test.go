@@ -40,6 +40,8 @@ func runsRead(t *testing.T, s *Store, f func() error) int {
 var shapes = map[string]string{
 	"each run below the last": `SELECT i, 'j' || i, i - 1, 'j' || (i - 1) FROM generate_series(0, $1) i`,
 	"one ID for them all":     `SELECT 0, 'j' || i, 0, 'j' || (i - 1) FROM generate_series(0, $1) i`,
+	"all below one run":       `SELECT i, 'j' || i, 0, 'j0' FROM generate_series(0, $1) i`,
+	"of one job":              `SELECT i, 'j0', NULL, '' FROM generate_series(1, $1) i UNION ALL SELECT i + $1, 'j1', i, 'j0' FROM generate_series(1, $1) i`,
 }
 
 // recordMany records the runs of a shape, and says that each changed. The
@@ -135,6 +137,39 @@ func TestALookupReadsOneRun(t *testing.T) {
 					t.Error("no change was read")
 				}
 			})
+		}
+	}
+}
+
+// A reader who is to read everything stops at the run that says so.
+func TestAClimbDownStopsAtItsLimit(t *testing.T) {
+	s := open(t, newDB(t)+"&pool_max_conns=1")
+	defer s.Close()
+	before := recordMany(t, s, "each run below the last", "of these", 600)
+	s.limits.below = 50
+	var whole bool
+	got := runsRead(t, s, func() (err error) { _, _, whole, err = s.Changed(context.Background(), before); return err })
+	if !whole || got > 100 {
+		t.Errorf("whole %v after %d rows, want it after 51 or so", whole, got)
+	}
+}
+
+// How a read has its rows looked up ends with it: a statement that uses the
+// connection next is planned as any other.
+func TestALookupLeavesItsConnectionAsItWas(t *testing.T) {
+	ctx := context.Background()
+	s := open(t, newDB(t)+"&pool_max_conns=1")
+	defer s.Close()
+	for name, read := range map[string]func() error{
+		"AllJobRuns": func() error { _, err := s.AllJobRuns(ctx, 42); return err },
+		"Changed":    func() error { _, _, _, err := s.Changed(ctx, ""); return err },
+	} {
+		if err := read(); err != nil {
+			t.Fatal(name, err)
+		}
+		var set string
+		if err := s.pool.QueryRow(ctx, "SHOW enable_seqscan").Scan(&set); err != nil || set != "on" {
+			t.Errorf("after %s, enable_seqscan is %q (%v), want on", name, set, err)
 		}
 	}
 }

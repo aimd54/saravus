@@ -520,7 +520,11 @@ const candidates = 2
 func (s *Store) AllJobRuns(ctx context.Context, limit int) (map[lineage.Ref][]store.JobRun, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	out, err := allJobRuns(ctx, s.pool, source{sql: "jobs j"}, limit)
+	var out map[lineage.Ref][]store.JobRun
+	err := pgx.BeginTxFunc(ctx, s.pool, oneRead, func(tx pgx.Tx) (err error) {
+		out, err = allJobRuns(ctx, tx, source{sql: "jobs j"}, limit)
+		return err
+	})
 	return out, classify(err)
 }
 
@@ -530,9 +534,20 @@ type querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-func allJobRuns(ctx context.Context, q querier, jobs source, limit int) (map[lineage.Ref][]store.JobRun, error) {
+// byIndex has what tx reads next looked up in an index. A statement that
+// looks something up for each job or each run would read the whole of a table
+// each time, where the planner expects many rows for one.
+func byIndex(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, "SET LOCAL enable_seqscan = off")
+	return err
+}
+
+func allJobRuns(ctx context.Context, tx pgx.Tx, jobs source, limit int) (map[lineage.Ref][]store.JobRun, error) {
+	if err := byIndex(ctx, tx); err != nil {
+		return nil, err
+	}
 	read, n := candidates*limit, len(jobs.args)
-	rows, err := q.Query(ctx, allJobRunsSQL(jobs.sql, n+1, n+2), slices.Concat(jobs.args, []any{read, store.MaxParents})...)
+	rows, err := tx.Query(ctx, allJobRunsSQL(jobs.sql, n+1, n+2), slices.Concat(jobs.args, []any{read, store.MaxParents})...)
 	if err != nil {
 		return nil, err
 	}
@@ -565,7 +580,7 @@ func allJobRuns(ctx context.Context, q querier, jobs source, limit int) (map[lin
 		if n < read || len(out[job]) == limit {
 			continue
 		}
-		rs, err := jobRuns(ctx, q, job, limit)
+		rs, err := jobRuns(ctx, tx, job, limit)
 		if err != nil {
 			return nil, err
 		}

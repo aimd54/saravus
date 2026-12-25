@@ -626,7 +626,9 @@ says that everything must be loaded instead when it cannot tell what
 changed: rows the cursor had not seen were dropped, more than a million
 rows came after it, the cursor is ahead of the database, or it comes from
 another database, an earlier timeline or a table that was made again. After
-a restore or a failover, that is what a reader gets.
+a restore or a failover, that is what a reader gets. It says the same when
+the changed runs and those below them, counted at each level, are over
+200,000, so that what a sender records cannot make a read time out.
 
 `web` reads the list once a second while any journey is open, once for all
 of them, and compares the open journeys when hops changed. It refreshes
