@@ -56,6 +56,30 @@ func (s *Source) Ready(context.Context) error {
 	return err
 }
 
+// Kept says how the graph drawn from stands beside the store.
+type Kept struct {
+	// Level is a time until when everything recorded is drawn, but for the
+	// hops in Unread. It is zero until the first load is over.
+	Level time.Time
+	// Loads counts the loads that ended level with the store, Behind those
+	// that ended without the list of changes, and Took is how long the last
+	// of them all took.
+	Loads, Behind int
+	Took          time.Duration
+	// Unread is how many hops cannot be read. They are drawn as they were
+	// last read, or not at all.
+	Unread int
+}
+
+// Kept gives the figures Keep left last. It waits for nothing, and Keep never
+// waits for it.
+func (s *Source) Kept() Kept {
+	if k := s.kept.Load(); k != nil {
+		return *k
+	}
+	return Kept{}
+}
+
 // Keep loads the graph, then holds it level with the store until ctx is
 // done. Nothing is drawn without it. It is to be called once.
 func (s *Source) Keep(ctx context.Context, log *slog.Logger) {
@@ -101,6 +125,8 @@ type keeper struct {
 	took    time.Duration
 	rest    func(took time.Duration) time.Duration
 	overdue bool
+	// loads and behind count the loads that ended, as Kept does.
+	loads, behind int
 	// asked is when the owners of all hops were last asked for, and sure when
 	// they were last known.
 	asked, sure time.Time
@@ -339,7 +365,24 @@ func (k *keeper) read(ctx context.Context) bool {
 		k.graph.Apply(read, merge(got))
 	}
 	k.show(read)
+	k.tell()
 	return ok
+}
+
+// tell leaves the figures that Kept gives.
+func (k *keeper) tell() {
+	n := Kept{Loads: k.loads, Behind: k.behind, Took: k.took, Unread: len(k.queue.stuck)}
+	if d := k.s.drawn.Load(); d != nil {
+		n.Level = d.level
+	}
+	if k.load != nil && len(k.load.stuck) > 0 {
+		refs := map[store.HopRef]struct{}{}
+		for _, r := range append(k.queue.unread(), k.load.stuck...) {
+			refs[r] = struct{}{}
+		}
+		n.Unread = len(refs)
+	}
+	k.s.kept.Store(&n)
 }
 
 // hops makes one read of the store for each of refs, a few at once.
@@ -405,6 +448,11 @@ func (k *keeper) show(read []store.HopRef) {
 		}
 		k.ended = k.s.now()
 		k.took = max(0, k.ended.Sub(k.load.start))
+		if k.load.blind {
+			k.behind++
+		} else {
+			k.loads++
+		}
 		k.load = nil
 		// The new graph may have been read a while ago.
 		k.asked = time.Time{}

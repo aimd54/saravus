@@ -94,6 +94,14 @@ POSTGRES_IMAGE := postgres:18.6-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd
 test-postgres: ## Run the store's tests against Postgres in a container
 	POSTGRES_IMAGE='$(POSTGRES_IMAGE)' hack/test-postgres.sh
 
+PROMETHEUS_IMAGE := prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+PROMTOOL         := docker run --rm --network none -v "$(CURDIR)/alerts":/alerts:ro -w /alerts --entrypoint promtool $(PROMETHEUS_IMAGE)
+
+.PHONY: alerts-check
+alerts-check: ## Check and test the alert rules with promtool, in a container
+	$(PROMTOOL) check rules --lint=all --lint-fatal saravus.rules.yaml
+	$(PROMTOOL) test rules saravus.rules_test.yaml
+
 .PHONY: senders-check
 senders-check: ## Build the token providers into senders/build/dist and test them, in containers
 	senders/check.sh
@@ -131,7 +139,7 @@ characterize-relay: ## Check saravus relay beside a real Trino (Docker; a few mi
 	hack/characterize/listener/relay.sh
 
 .PHONY: check
-check: fmt-check vet lint tidy-check notice-check test test-postgres senders-check web-check embed-check lint-docs ## Every local gate; CI runs the same
+check: fmt-check vet lint tidy-check notice-check test test-postgres alerts-check senders-check web-check embed-check lint-docs ## Every local gate; CI runs the same
 
 PLAYWRIGHT_IMAGE := mcr.microsoft.com/playwright:v1.64.1-noble
 

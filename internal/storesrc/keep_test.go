@@ -527,6 +527,141 @@ func TestAHopThatCannotBeRead(t *testing.T) {
 	}
 }
 
+// What Kept says is there to read at any time, in the middle of a read of the
+// store too.
+func TestKeptSaysHowTheGraphStands(t *testing.T) {
+	st, c := &lab{Store: memory.New()}, &clock{}
+	run := row(t, st, 100)
+	broken := store.HopRef{Kind: store.JobHop, Ref: jobRef("team-a", "job00002")}
+	other := store.HopRef{Kind: store.JobHop, Ref: jobRef("team-a", "job00050")}
+	var s *storesrc.Level
+	var fails bool
+	// alone counts the reads of broken alone, and late makes the next read
+	// of other fail.
+	var alone atomic.Int64
+	var late atomic.Bool
+	var takes time.Duration
+	st.hops = func(refs []store.HopRef) error {
+		s.Kept()
+		c.add(takes)
+		if fails && slices.Contains(refs, broken) {
+			if len(refs) == 1 {
+				alone.Add(1)
+			}
+			return errRead
+		}
+		if slices.Contains(refs, other) && late.CompareAndSwap(true, false) {
+			return errRead
+		}
+		return nil
+	}
+	s = storesrc.NewLevel(st, health.Defaults(), time.Hour, c.now)
+	// until makes turns until done, and checks how many hops are unread
+	// after each once some are.
+	until := func(what string, unread int, done func(storesrc.Kept) bool) storesrc.Kept {
+		t.Helper()
+		for range 40 {
+			c.add(time.Second)
+			s.Turn(ctx)
+			k := s.Kept()
+			if list, err := s.Source.Summaries(ctx, view.Everything()); err == nil && !list.ObservedAt.Equal(k.Level) {
+				t.Fatalf("%s: level as of %v, and drawn as of %v", what, k.Level, list.ObservedAt)
+			}
+			if unread >= 0 && k.Unread != unread {
+				t.Fatalf("%s: %d unread, want %d", what, k.Unread, unread)
+			}
+			if done(k) {
+				return k
+			}
+		}
+		t.Fatalf("%s: not after 40 turns, %+v", what, s.Kept())
+		return storesrc.Kept{}
+	}
+	if k := s.Kept(); k != (storesrc.Kept{}) {
+		t.Errorf("before any turn: %+v", k)
+	}
+	takes = time.Second // for the one read that 100 jobs need
+	k := until("the first load", 0, func(k storesrc.Kept) bool {
+		if (s.Ready(ctx) == nil) == k.Level.IsZero() {
+			t.Fatalf("ready: %v, and %+v", s.Ready(ctx), k)
+		}
+		return !k.Level.IsZero()
+	})
+	if k.Loads != 1 || k.Behind != 0 || k.Took != takes {
+		t.Errorf("after the first load: %+v, want one of %v", k, takes)
+	}
+	takes = 0
+	s.Level(ctx)
+
+	st.away.Store(true)
+	at := s.Kept().Level
+	for range 5 {
+		c.add(time.Minute)
+		s.Turn(ctx)
+	}
+	if k := s.Kept(); !k.Level.Equal(at) {
+		t.Errorf("with the store away, level as of %v, want %v", k.Level, at)
+	}
+	st.away.Store(false)
+	until("the store is back", 0, func(k storesrc.Kept) bool { return k.Level.Equal(c.now()) })
+
+	fails = true
+	st.lose.Store(true)
+	k = until("a load that cannot read one hop", -1, func(k storesrc.Kept) bool { return k.Loads == 2 })
+	if k.Unread != 1 {
+		t.Errorf("%d unread, want 1", k.Unread)
+	}
+
+	// With the owners unknown too the hop is hidden from everybody, and
+	// counts as before. The rest is still followed.
+	st.owners = func(map[store.HopRef]string) error { return errRead }
+	c.add(6 * time.Minute)
+	until("the owners cannot be read", 1, func(k storesrc.Kept) bool { return k.Level.Equal(c.now()) })
+	if _, err := s.Source.Journey(ctx, view.Everything(), storesrc.JobID(broken.Ref), journey.Both, 1); !errors.Is(err, journey.ErrNotFound) {
+		t.Errorf("the hop is drawn, or fails otherwise: %v", err)
+	}
+	st.owners = nil
+	at = s.Kept().Level
+	st.silent.Store(true)
+	for range 6 {
+		c.add(time.Minute)
+		s.Turn(ctx)
+	}
+	if k := s.Kept(); !k.Level.Equal(at) || k.Unread != 1 {
+		t.Errorf("with the list alone unread: %+v, want level as of %v and one hop unread", k, at)
+	}
+	st.silent.Store(false)
+	c.add(time.Hour)
+	st.lose.Store(true)
+	alone.Store(0)
+	// The load goes on after broken is set aside in it, since a read of
+	// other fails in the turn that does so.
+	n, asked := 1, false
+	until("another", 1, func(k storesrc.Kept) bool {
+		n++
+		run(50, n)
+		if !asked && alone.Load() == 3 {
+			asked = true
+			late.Store(true)
+		}
+		return k.Loads == 3
+	})
+	if !asked || late.Load() {
+		t.Error("the load did not outlast the hop that cannot be read")
+	}
+
+	c.add(time.Hour)
+	st.behind.Store(true)
+	k = until("a load without the list", 1, func(k storesrc.Kept) bool { return k.Behind == 1 })
+	if k.Loads != 3 {
+		t.Errorf("%d loads level, want 3", k.Loads)
+	}
+	st.behind.Store(false)
+	fails = false
+	c.add(time.Hour)
+	until("all can be read", -1, func(k storesrc.Kept) bool { return k.Unread == 0 && k.Level.Equal(c.now()) })
+}
+
 // A read that failed because the store went away is made again as it was; one
 // that failed while the store was there is halved.
 func TestOnlyAReadThatFailsAloneIsHalved(t *testing.T) {

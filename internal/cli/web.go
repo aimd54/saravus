@@ -31,6 +31,7 @@ import (
 
 func newWebCmd() *cobra.Command {
 	var addr, cfgPath string
+	var metricsAddr *string
 	var refresh, alive time.Duration
 	cmd := &cobra.Command{
 		Use:   "web",
@@ -69,6 +70,11 @@ func newWebCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			m, unserve, err := serveMetrics(cmd, "web", *metricsAddr)
+			if err != nil {
+				return err
+			}
+			defer unserve()
 			st, err := postgres.Open(ctx, url)
 			if err != nil {
 				return err
@@ -78,14 +84,16 @@ func newWebCmd() *cobra.Command {
 			if reader != nil {
 				src.Reading(reader, within)
 			}
-			o := server.Options{Ready: src.Ready, Alive: alive, Login: login}
+			o := server.Options{Ready: src.Ready, Alive: alive, Login: login, Stream: m.Streams()}
 			if login == nil {
 				o.Viewer = func(context.Context) view.Viewer { return view.Everything() }
 			}
 			ctx, stop := context.WithCancelCause(ctx)
+			m.Watch(ctx, st)
+			m.Graph(src.Kept)
 			var kept sync.WaitGroup
 			kept.Go(func() { stop(keepLevel(ctx, st, src, log)) })
-			err = serve(ctx, ctx, cmd, "web", addr, server.New(src, ui, log, o))
+			err = serve(ctx, ctx, cmd, "web", addr, server.New(m.Source(src), ui, log, o))
 			stop(nil)
 			kept.Wait()
 			if cause := context.Cause(ctx); err == nil && !errors.Is(cause, context.Canceled) {
@@ -97,6 +105,7 @@ func newWebCmd() *cobra.Command {
 	f := cmd.Flags()
 	f.StringVar(&cfgPath, "config", "", "the configuration file, for its health, metrics, catalog, login and ownership sections")
 	f.StringVar(&addr, "addr", "127.0.0.1:8080", "address to listen on")
+	metricsAddr = metricsFlag(cmd)
 	f.DurationVar(&refresh, "refresh", 15*time.Second, "how often open views are refreshed when no event arrives; above 5m, a quiet view says that its data is old")
 	f.DurationVar(&alive, "alive-every", 10*time.Second, "how often a live stream says it is still there")
 	return cmd

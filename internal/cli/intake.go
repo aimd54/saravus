@@ -16,6 +16,7 @@ import (
 	"github.com/aimd54/saravus/internal/alias"
 	"github.com/aimd54/saravus/internal/config"
 	"github.com/aimd54/saravus/internal/intake"
+	"github.com/aimd54/saravus/internal/metrics"
 	"github.com/aimd54/saravus/internal/owner"
 	"github.com/aimd54/saravus/internal/sender"
 	"github.com/aimd54/saravus/internal/store"
@@ -24,6 +25,7 @@ import (
 
 func newIntakeCmd() *cobra.Command {
 	var cfgPath, addr string
+	var metricsAddr *string
 	cmd := &cobra.Command{
 		Use:   "intake",
 		Short: "Receive OpenLineage events and record them",
@@ -53,23 +55,31 @@ func newIntakeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			m, stop, err := serveMetrics(cmd, "intake", *metricsAddr)
+			if err != nil {
+				return err
+			}
+			defer stop()
 			st, err := openStore(ctx, url)
 			if err != nil {
 				return err
 			}
 			defer st.Close()
 			log := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), nil))
-			go prune(ctx, st, log)
-			go rotate(ctx, st, log)
+			kept := m.Recording(ctx, st)
+			go prune(ctx, kept, log)
+			go rotate(ctx, kept, log)
+			m.Started()
 			return serve(ctx, context.WithoutCancel(ctx), cmd, "intake", addr, intake.New(intake.Options{
-				Verifier: v, Owners: rules, Listed: owner.List(cfg.Senders), Aliases: aliases, Store: st, Log: log, MaxBytes: cfg.Intake.MaxEventBytes,
-				Rate: rate.Limit(cfg.Intake.Rate.PerSecond), Burst: cfg.Intake.Rate.Burst,
+				Verifier: v, Owners: rules, Listed: owner.List(cfg.Senders), Aliases: aliases, Store: kept, Log: log, MaxBytes: cfg.Intake.MaxEventBytes,
+				Rate: rate.Limit(cfg.Intake.Rate.PerSecond), Burst: cfg.Intake.Rate.Burst, Count: m.Intake(),
 			}))
 		},
 	}
 	f := cmd.Flags()
 	f.StringVar(&cfgPath, "config", "", "the configuration file")
 	f.StringVar(&addr, "addr", "127.0.0.1:8081", "address to listen on")
+	metricsAddr = metricsFlag(cmd)
 	_ = cmd.MarkFlagRequired("config")
 	return cmd
 }
@@ -108,7 +118,7 @@ func prune(ctx context.Context, st store.Store, log *slog.Logger) {
 
 // rotate keeps the list of changes to its size and age, now and every ten
 // seconds.
-func rotate(ctx context.Context, st *postgres.Store, log *slog.Logger) {
+func rotate(ctx context.Context, st metrics.Postgres, log *slog.Logger) {
 	t := time.NewTicker(10 * time.Second)
 	defer t.Stop()
 	for {

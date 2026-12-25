@@ -1,0 +1,152 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Alert rules over the measures that saravus serves with --metrics-addr.
+# docs/metrics.md gives each alert's meaning and what to do first.
+# SaravusIntakeDown, SaravusWebDown and SaravusRelayDown fire where that role
+# is not scraped: remove those of the roles you do not run.
+groups:
+  - name: saravus
+    rules:
+      - alert: SaravusIntakeDown
+        expr: absent(saravus_build_info{role="intake"})
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: 'No saravus intake is running, or none is scraped'
+          description: 'Events sent now are lost once their senders stop retrying.'
+          runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusintakedown
+      - alert: SaravusWebDown
+        expr: absent(saravus_build_info{role="web"})
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: 'No saravus web is running, or none is scraped'
+          description: 'Nobody can open the interface. Events are still recorded.'
+          runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravuswebdown
+      - alert: SaravusRelayDown
+        expr: absent(saravus_build_info{role="relay"})
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: 'No saravus relay is running, or none is scraped'
+          description: 'Lineage from Trino is lost once Trino stops retrying.'
+          runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusrelaydown
+      - alert: SaravusNotStarted
+        expr: saravus_started == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: '{{ $labels.instance }} runs and has not finished starting'
+          description: 'It waits for the database or for another process that migrates it, or it is web and still loads the graph. Until it has started it does no work.'
+          runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusnotstarted
+      - alert: SaravusStoreUnreachable
+        expr: saravus_store_reachable == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: '{{ $labels.instance }} runs and cannot reach Postgres'
+          description: 'Without Postgres, intake answers 503. A web that has loaded its graph reports that it is ready and shows what it last read.'
+          runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusstoreunreachable
+      - alert: SaravusEventsFailing
+        expr: sum without (instance, pod, outcome) (rate(saravus_intake_events_total{outcome="failed"}[5m])) > 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: 'Events are not being recorded: {{ $labels.reason }}'
+          description: '{{ $value | humanize }} events a second fail. Each is lost once its sender stops retrying.'
+          runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravuseventsfailing
+      - alert: SaravusEventsRefused
+        expr: |-
+          sum without (instance, pod, outcome) (rate(saravus_intake_events_total{outcome="refused"}[15m]))
+            / ignoring (reason) group_left ()
+          sum without (instance, pod, outcome, reason) (rate(saravus_intake_events_total[15m]))
+            > 0.05
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: 'Intake refuses events: {{ $labels.reason }}'
+          description: '{{ $value | humanizePercentage }} of events are refused for this reason. Senders do not send most of them again.'
+          runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravuseventsrefused
+      - alert: SaravusEventsSlow
+        expr: histogram_quantile(0.95, sum without (instance, pod) (rate(saravus_store_record_duration_seconds_bucket[10m]))) > 1
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: 'Saving an event is slow'
+          description: '1 event in 20 takes over {{ $value | humanizeDuration }} to save. Intake gives up after 5 seconds.'
+          runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravuseventsslow
+      - alert: SaravusNothingRecorded
+        expr: sum without (instance, pod, outcome, reason) (increase(saravus_intake_events_total{outcome="stored"}[1d])) == 0
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: 'No new event was recorded for a day'
+          description: 'Intake runs and recorded nothing new, so journeys show what was true a day ago or more.'
+          runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusnothingrecorded
+      - alert: SaravusNotPruned
+        expr: time() - max without (instance, pod) (saravus_store_task_last_success_timestamp_seconds{task="prune"}) > 3 * 3600
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: 'Old events and runs are not being removed'
+          description: 'No intake has pruned the store for over 3 hours, so the database grows past its retention.'
+          runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusnotpruned
+      - alert: SaravusChangesNotRotated
+        expr: time() - max without (instance, pod) (saravus_store_task_last_success_timestamp_seconds{task="rotate"}) > 15 * 60
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: 'The list of changes is not being renewed'
+          description: 'No intake has rotated the list of changes for over 15 minutes, so it grows and open journeys take longer to follow.'
+          runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravuschangesnotrotated
+      - alert: SaravusGraphOld
+        expr: |-
+          time() - saravus_web_graph_level_timestamp_seconds > 5 * 60
+            and
+          saravus_web_graph_level_timestamp_seconds > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: 'What {{ $labels.instance }} shows is old'
+          description: 'Journeys and lists are drawn as of {{ $value | humanizeDuration }} ago, with the owners known then.'
+          runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusgraphold
+      - alert: SaravusHopsUnread
+        expr: saravus_web_graph_unread_hops > 0
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: '{{ $labels.instance }} cannot read some hops'
+          description: '{{ $value }} hops are shown as they were last read, or hidden from everybody, administrators included. The age of the graph does not count them.'
+          runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravushopsunread
+      - alert: SaravusDrawingFails
+        expr: sum without (instance, pod) (rate(saravus_web_draw_failures_total{reason!="not_loaded"}[5m])) > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: 'Web cannot draw: {{ $labels.view }}, {{ $labels.reason }}'
+          description: 'People see an error in place of what they asked for.'
+          runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusdrawingfails
+      - alert: SaravusDrawingSlow
+        expr: histogram_quantile(0.95, sum without (instance, pod) (rate(saravus_web_draw_duration_seconds_bucket{view="journey"}[10m]))) > 2
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: 'Drawing a journey is slow'
+          description: '1 journey in 20 takes over {{ $value | humanizeDuration }} to draw.'
+          runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusdrawingslow
+      - alert: SaravusRelayFilling
+        expr: saravus_relay_queue_queries / saravus_relay_queue_max_queries > 0.5
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: 'The relay''s queue on {{ $labels.instance }} is over half full'
+          description: 'Queries end faster than intake takes them, or intake takes none. A full queue drops queries.'
+          runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusrelayfilling
+      - alert: SaravusRelayDropping
+        expr: increase(saravus_relay_queries_total{outcome="dropped"}[10m]) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: 'The relay on {{ $labels.instance }} drops queries'
+          description: 'The lineage of these queries is lost, and Trino does not send them again.'
+          runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusrelaydropping

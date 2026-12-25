@@ -171,6 +171,8 @@ jobs:
       # that makes NOTICE incomplete.
       - name: Format, vet, tidy, attribution, unit tests
         run: make fmt-check vet tidy-check notice-check test
+      - name: Check and test the alert rules
+        run: make alerts-check
       # The interface is built and checked in the web job, so this step
       # builds the Go side only.
       - name: Build and smoke-test the binary

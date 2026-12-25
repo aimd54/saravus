@@ -34,6 +34,7 @@ func (s *server) live(w http.ResponseWriter, r *http.Request, v view.Viewer) {
 		writeError(w, status, msg)
 		return
 	}
+	defer s.stream()()
 	rc := http.NewResponseController(w)
 	// A stream outlives any server-wide write timeout.
 	_ = rc.SetWriteDeadline(time.Time{})

@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -408,7 +409,8 @@ func TestTheBodyTimeoutIsThirtySecondsUnlessSet(t *testing.T) {
 }
 
 func TestASlowBodyIsCutOff(t *testing.T) {
-	r := newRig(t, func(o *intake.Options) { o.BodyTimeout = 200 * time.Millisecond })
+	var c counts
+	r := newRig(t, func(o *intake.Options) { o.BodyTimeout = 200 * time.Millisecond; o.Count = c.add })
 	conn, err := net.Dial("tcp", strings.TrimPrefix(r.url, "http://"))
 	if err != nil {
 		t.Fatal(err)
@@ -431,6 +433,9 @@ func TestASlowBodyIsCutOff(t *testing.T) {
 	}
 	if !strings.Contains(r.logs.String(), `"reason":"body read timeout"`) {
 		t.Fatalf("not logged: %s", r.logs.String())
+	}
+	if got := c.taken(); !slices.Equal(got, []intake.Result{{Outcome: intake.Refused, Reason: "slow_body"}}) {
+		t.Errorf("counted %+v", got)
 	}
 }
 

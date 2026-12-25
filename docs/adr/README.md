@@ -30,3 +30,4 @@ changes only through a new record superseding it.
 | [0022](0022-the-graph-in-memory.md) | The graph is kept in memory | accepted |
 | [0023](0023-a-run-is-its-job-and-its-id.md) | A run is its job and its ID | accepted |
 | [0024](0024-the-image-and-releases.md) | One small image, and releases that can be checked | accepted |
+| [0025](0025-metrics-that-name-nobody.md) | Metrics on an address of their own, naming nobody | accepted |

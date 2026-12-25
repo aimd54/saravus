@@ -17,6 +17,7 @@
   them, `internal/intake` receives them, and `internal/fixtures` holds
   the events engines were recorded sending, and a few written by hand.
 - `senders/`: the token providers that engines load, in Java and Python.
+- `alerts/`: the Prometheus alert rules, and their tests.
 - `web/`: the interface (React, TypeScript, Vite), embedded into the
   binary by `web/embed.go`.
 - `docs/adr/`: decision records; `docs/architecture.md`: how the parts
@@ -30,6 +31,10 @@
 - `make check` also runs `make test-postgres`, which starts Postgres in
   a container pinned by digest, runs the tests tagged `postgres`, and
   removes it. Docker is needed.
+- `make check` also runs `make alerts-check`, which checks the alert rules
+  in `alerts/` and runs their tests with `promtool`, in a container pinned
+  by digest in the Makefile. A new alert needs a test there and a heading
+  in `docs/metrics.md`.
 - `make check` also runs `make senders-check`, which builds and tests the
   token providers in containers pinned in `senders/pins.env`, and leaves
   them in `senders/build/dist/`. The OpenLineage version there and in

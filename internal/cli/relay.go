@@ -16,6 +16,7 @@ import (
 
 func newRelayCmd() *cobra.Command {
 	var cfgPath, addr string
+	var metricsAddr *string
 	cmd := &cobra.Command{
 		Use:   "relay",
 		Short: "Send Trino's finished queries to intake",
@@ -41,6 +42,13 @@ func newRelayCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			m, stop, err := serveMetrics(cmd, "relay", *metricsAddr)
+			if err != nil {
+				return err
+			}
+			defer stop()
+			m.Relay(r)
+			m.Started()
 			defer r.Start()()
 			return serve(cmd.Context(), cmd.Context(), cmd, "relay", addr, r.Handler())
 		},
@@ -48,6 +56,7 @@ func newRelayCmd() *cobra.Command {
 	f := cmd.Flags()
 	f.StringVar(&cfgPath, "config", "", "the configuration file, for its relay and ownership sections")
 	f.StringVar(&addr, "addr", "127.0.0.1:8082", "loopback address to listen on")
+	metricsAddr = metricsFlag(cmd)
 	_ = cmd.MarkFlagRequired("config")
 	return cmd
 }

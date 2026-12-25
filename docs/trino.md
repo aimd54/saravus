@@ -125,6 +125,11 @@ The kubelet cannot probe a loopback address, so leave the relay without
 an HTTP probe; it restarts when it exits. `GET /status` on the same
 address gives its counts, which are logged too.
 
+Prometheus cannot reach a loopback address either. With `--metrics-addr
+0.0.0.0:9092` the relay serves its counts, and nothing else, on a port of
+its own; [docs/metrics.md](metrics.md) says what they are and how to keep
+others from it.
+
 ## Intake
 
 List the relay in intake's file:

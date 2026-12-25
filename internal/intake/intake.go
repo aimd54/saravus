@@ -52,6 +52,8 @@ type Options struct {
 	BodyTimeout time.Duration
 	// Now stamps receipt times; time.Now when nil.
 	Now func() time.Time
+	// Count, when set, is told how each event was answered.
+	Count func(Result)
 }
 
 type handler struct {
@@ -64,7 +66,7 @@ func New(o Options) http.Handler {
 	o = o.withDefaults()
 	h := &handler{o: o, limits: newLimits()}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /api/v1/lineage", h.lineage)
+	mux.HandleFunc("POST /api/v1/lineage", h.counted(h.lineage))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { text(w, http.StatusOK, "ok") })
 	mux.HandleFunc("GET /readyz", h.ready)
 	return mux
@@ -88,7 +90,8 @@ func text(w http.ResponseWriter, status int, s string) {
 	fmt.Fprintln(w, s)
 }
 
-func answer(w http.ResponseWriter, status int, v any) {
+func answer(w http.ResponseWriter, status int, v map[string]string) {
+	note(w, status, v)
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
@@ -154,7 +157,7 @@ func (h *handler) lineage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(h.o.BodyTimeout))
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, h.o.MaxBytes))
+	body, err := io.ReadAll(http.MaxBytesReader(bare(w), r.Body, h.o.MaxBytes))
 	if err != nil {
 		var tooBig *http.MaxBytesError
 		var timeout net.Error
@@ -212,9 +215,9 @@ func (h *handler) lineage(w http.ResponseWriter, r *http.Request) {
 	if len(e.Dropped) > 0 {
 		log.Info("facets dropped", "facets", e.Dropped)
 	}
-	status := "stored"
+	status := Stored
 	if !stored {
-		status = "duplicate"
+		status = Duplicate
 	}
 	answer(w, http.StatusOK, map[string]string{"status": status})
 }

@@ -1,0 +1,326 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# What each rule does with written series, run by make alerts-check. Every
+# alert is seen firing, with its text, and staying quiet.
+rule_files: [saravus.rules.yaml]
+evaluation_interval: 1m
+tests:
+  - name: 'intake is down, and web is not'
+    interval: 1m
+    input_series:
+      - {series: 'saravus_build_info{instance="a", job="saravus", role="web"}', values: '1x20'}
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: SaravusIntakeDown
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: SaravusIntakeDown
+        exp_alerts:
+          - exp_labels: {severity: critical, role: intake}
+            exp_annotations:
+              summary: 'No saravus intake is running, or none is scraped'
+              description: 'Events sent now are lost once their senders stop retrying.'
+              runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusintakedown
+      - eval_time: 6m
+        alertname: SaravusWebDown
+        exp_alerts: []
+  - name: 'web is down, and one intake of two is'
+    interval: 1m
+    input_series:
+      - {series: 'saravus_build_info{instance="a", job="saravus", role="intake"}', values: '1x20'}
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SaravusWebDown
+        exp_alerts:
+          - exp_labels: {severity: warning, role: web}
+            exp_annotations:
+              summary: 'No saravus web is running, or none is scraped'
+              description: 'Nobody can open the interface. Events are still recorded.'
+              runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravuswebdown
+      - eval_time: 6m
+        alertname: SaravusIntakeDown
+        exp_alerts: []
+  - name: 'one relay is gone, and intake is there'
+    interval: 1m
+    input_series:
+      - {series: 'saravus_build_info{instance="a", job="saravus", role="relay"}', values: '1x4'}
+      - {series: 'saravus_build_info{instance="b", job="saravus", role="intake"}', values: '1x40'}
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: SaravusRelayDown
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: SaravusRelayDown
+        exp_alerts:
+          - exp_labels: {severity: critical, role: relay}
+            exp_annotations:
+              summary: 'No saravus relay is running, or none is scraped'
+              description: 'Lineage from Trino is lost once Trino stops retrying.'
+              runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusrelaydown
+  - name: 'one of two processes waits to start'
+    interval: 1m
+    input_series:
+      - {series: 'saravus_started{instance="a", job="saravus"}', values: '0x20'}
+      - {series: 'saravus_started{instance="b", job="saravus"}', values: '0x3 1x20'}
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: SaravusNotStarted
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: SaravusNotStarted
+        exp_alerts:
+          - exp_labels: {severity: critical, instance: a, job: saravus}
+            exp_annotations:
+              summary: 'a runs and has not finished starting'
+              description: 'It waits for the database or for another process that migrates it, or it is web and still loads the graph. Until it has started it does no work.'
+              runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusnotstarted
+  - name: 'Postgres is away for one of two processes, which goes on running'
+    interval: 1m
+    input_series:
+      - {series: 'saravus_store_reachable{instance="a", job="saravus"}', values: '1x4 0x10'}
+      - {series: 'saravus_store_reachable{instance="b", job="saravus"}', values: '1x20'}
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SaravusStoreUnreachable
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: SaravusStoreUnreachable
+        exp_alerts:
+          - exp_labels: {severity: critical, instance: a, job: saravus}
+            exp_annotations:
+              summary: 'a runs and cannot reach Postgres'
+              description: 'Without Postgres, intake answers 503. A web that has loaded its graph reports that it is ready and shows what it last read.'
+              runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusstoreunreachable
+  - name: 'events fail on both intakes'
+    interval: 1m
+    input_series:
+      - {series: 'saravus_intake_events_total{instance="a", job="saravus", outcome="failed", reason="store_unreachable"}', values: '0x10 60+60x30'}
+      - {series: 'saravus_intake_events_total{instance="b", job="saravus", outcome="failed", reason="store_unreachable"}', values: '0x10 60+60x30'}
+      - {series: 'saravus_intake_events_total{instance="a", job="saravus", outcome="failed", reason="not_stored"}', values: '0x40'}
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: SaravusEventsFailing
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: SaravusEventsFailing
+        exp_alerts:
+          - exp_labels: {severity: critical, job: saravus, reason: store_unreachable}
+            exp_annotations:
+              summary: 'Events are not being recorded: store_unreachable'
+              description: '2 events a second fail. Each is lost once its sender stops retrying.'
+              runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravuseventsfailing
+  - name: 'one event in ten is refused for its schema, one in a hundred for its rate'
+    interval: 1m
+    input_series:
+      - {series: 'saravus_intake_events_total{instance="a", job="saravus", outcome="stored", reason=""}', values: '0+89x60'}
+      - {series: 'saravus_intake_events_total{instance="a", job="saravus", outcome="refused", reason="schema"}', values: '0+10x60'}
+      - {series: 'saravus_intake_events_total{instance="a", job="saravus", outcome="refused", reason="rate"}', values: '0+1x60'}
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: SaravusEventsRefused
+        exp_alerts:
+          - exp_labels: {severity: warning, job: saravus, reason: schema}
+            exp_annotations:
+              summary: 'Intake refuses events: schema'
+              description: '10% of events are refused for this reason. Senders do not send most of them again.'
+              runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravuseventsrefused
+  - name: 'one event in ten takes between 1 and 2.5 seconds'
+    interval: 1m
+    input_series:
+      - {series: 'saravus_store_record_duration_seconds_bucket{instance="a", job="saravus", le="1"}', values: '0+90x60'}
+      - {series: 'saravus_store_record_duration_seconds_bucket{instance="a", job="saravus", le="2.5"}', values: '0+100x60'}
+      - {series: 'saravus_store_record_duration_seconds_bucket{instance="a", job="saravus", le="+Inf"}', values: '0+100x60'}
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: SaravusEventsSlow
+        exp_alerts:
+          - exp_labels: {severity: warning, job: saravus}
+            exp_annotations:
+              summary: 'Saving an event is slow'
+              description: '1 event in 20 takes over 1.75s to save. Intake gives up after 5 seconds.'
+              runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravuseventsslow
+  - name: 'every event takes under a second'
+    interval: 1m
+    input_series:
+      - {series: 'saravus_store_record_duration_seconds_bucket{instance="a", job="saravus", le="1"}', values: '0+100x60'}
+      - {series: 'saravus_store_record_duration_seconds_bucket{instance="a", job="saravus", le="2.5"}', values: '0+100x60'}
+      - {series: 'saravus_store_record_duration_seconds_bucket{instance="a", job="saravus", le="+Inf"}', values: '0+100x60'}
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: SaravusEventsSlow
+        exp_alerts: []
+  - name: 'nothing new is stored, and repeats are'
+    interval: 1m
+    input_series:
+      - {series: 'saravus_intake_events_total{instance="a", job="saravus", outcome="stored", reason=""}', values: '5x200'}
+      - {series: 'saravus_intake_events_total{instance="a", job="saravus", outcome="duplicate", reason=""}', values: '0+1x200'}
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: SaravusNothingRecorded
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: SaravusNothingRecorded
+        exp_alerts:
+          - exp_labels: {severity: warning, job: saravus}
+            exp_annotations:
+              summary: 'No new event was recorded for a day'
+              description: 'Intake runs and recorded nothing new, so journeys show what was true a day ago or more.'
+              runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusnothingrecorded
+  - name: 'an event is stored now and then'
+    interval: 1m
+    input_series:
+      - {series: 'saravus_intake_events_total{instance="a", job="saravus", outcome="stored", reason=""}', values: '0+1x200'}
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: SaravusNothingRecorded
+        exp_alerts: []
+  - name: 'neither intake has pruned since the first minute; one goes on rotating'
+    interval: 1m
+    input_series:
+      - {series: 'saravus_store_task_last_success_timestamp_seconds{instance="a", job="saravus", task="prune"}', values: '60x400'}
+      - {series: 'saravus_store_task_last_success_timestamp_seconds{instance="b", job="saravus", task="prune"}', values: '0x400'}
+      - {series: 'saravus_store_task_last_success_timestamp_seconds{instance="a", job="saravus", task="rotate"}', values: '60x400'}
+      - {series: 'saravus_store_task_last_success_timestamp_seconds{instance="b", job="saravus", task="rotate"}', values: '0+60x400'}
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: SaravusNotPruned
+        exp_alerts: []
+      - eval_time: 5h
+        alertname: SaravusNotPruned
+        exp_alerts:
+          - exp_labels: {severity: warning, job: saravus, task: prune}
+            exp_annotations:
+              summary: 'Old events and runs are not being removed'
+              description: 'No intake has pruned the store for over 3 hours, so the database grows past its retention.'
+              runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusnotpruned
+      - eval_time: 5h
+        alertname: SaravusChangesNotRotated
+        exp_alerts: []
+  - name: 'one intake prunes every hour; neither rotates'
+    interval: 1m
+    input_series:
+      - {series: 'saravus_store_task_last_success_timestamp_seconds{instance="a", job="saravus", task="prune"}', values: '0x60 3600x60 7200x60 10800x60 14400x100'}
+      - {series: 'saravus_store_task_last_success_timestamp_seconds{instance="a", job="saravus", task="rotate"}', values: '0x400'}
+      - {series: 'saravus_store_task_last_success_timestamp_seconds{instance="b", job="saravus", task="rotate"}', values: '0x400'}
+    alert_rule_test:
+      - eval_time: 5h
+        alertname: SaravusNotPruned
+        exp_alerts: []
+      - eval_time: 5h
+        alertname: SaravusChangesNotRotated
+        exp_alerts:
+          - exp_labels: {severity: warning, job: saravus, task: rotate}
+            exp_annotations:
+              summary: 'The list of changes is not being renewed'
+              description: 'No intake has rotated the list of changes for over 15 minutes, so it grows and open journeys take longer to follow.'
+              runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravuschangesnotrotated
+  - name: 'the graph is old on one web, level on another, and not loaded on a third'
+    interval: 1m
+    input_series:
+      - {series: 'saravus_web_graph_level_timestamp_seconds{instance="a", job="saravus"}', values: '0+60x10 600x30'}
+      - {series: 'saravus_web_graph_level_timestamp_seconds{instance="b", job="saravus"}', values: '0+60x40'}
+      - {series: 'saravus_web_graph_level_timestamp_seconds{instance="c", job="saravus"}', values: '0x40'}
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: SaravusGraphOld
+        exp_alerts: []
+      - eval_time: 22m
+        alertname: SaravusGraphOld
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: a, job: saravus}
+            exp_annotations:
+              summary: 'What a shows is old'
+              description: 'Journeys and lists are drawn as of 12m 0s ago, with the owners known then.'
+              runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusgraphold
+  - name: 'one web cannot read two hops, and another could not for ten minutes'
+    interval: 1m
+    input_series:
+      - {series: 'saravus_web_graph_unread_hops{instance="a", job="saravus"}', values: '2x40'}
+      - {series: 'saravus_web_graph_unread_hops{instance="b", job="saravus"}', values: '1x10 0x30'}
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: SaravusHopsUnread
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: SaravusHopsUnread
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: a, job: saravus}
+            exp_annotations:
+              summary: 'a cannot read some hops'
+              description: '2 hops are shown as they were last read, or hidden from everybody, administrators included. The age of the graph does not count them.'
+              runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravushopsunread
+  - name: 'histories fail, and journeys do not'
+    interval: 1m
+    input_series:
+      - {series: 'saravus_web_draw_failures_total{instance="a", job="saravus", view="history", reason="other"}', values: '0+1x60'}
+      - {series: 'saravus_web_draw_failures_total{instance="a", job="saravus", view="journey", reason="other"}', values: '7x60'}
+      - {series: 'saravus_web_draw_failures_total{instance="a", job="saravus", view="list", reason="not_loaded"}', values: '0+1x60'}
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: SaravusDrawingFails
+        exp_alerts:
+          - exp_labels: {severity: warning, job: saravus, reason: other, view: history}
+            exp_annotations:
+              summary: 'Web cannot draw: history, other'
+              description: 'People see an error in place of what they asked for.'
+              runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusdrawingfails
+  - name: 'one journey in ten takes between 2.5 and 5 seconds, and so does every list'
+    interval: 1m
+    input_series:
+      - {series: 'saravus_web_draw_duration_seconds_bucket{instance="a", job="saravus", view="journey", le="2.5"}', values: '0+90x60'}
+      - {series: 'saravus_web_draw_duration_seconds_bucket{instance="a", job="saravus", view="journey", le="5"}', values: '0+100x60'}
+      - {series: 'saravus_web_draw_duration_seconds_bucket{instance="a", job="saravus", view="journey", le="+Inf"}', values: '0+100x60'}
+      - {series: 'saravus_web_draw_duration_seconds_bucket{instance="a", job="saravus", view="list", le="2.5"}', values: '0+0x60'}
+      - {series: 'saravus_web_draw_duration_seconds_bucket{instance="a", job="saravus", view="list", le="5"}', values: '0+100x60'}
+      - {series: 'saravus_web_draw_duration_seconds_bucket{instance="a", job="saravus", view="list", le="+Inf"}', values: '0+100x60'}
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: SaravusDrawingSlow
+        exp_alerts:
+          - exp_labels: {severity: warning, job: saravus, view: journey}
+            exp_annotations:
+              summary: 'Drawing a journey is slow'
+              description: '1 journey in 20 takes over 3.75s to draw.'
+              runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusdrawingslow
+  - name: 'the relay''s queue fills, and drops nothing yet'
+    interval: 1m
+    input_series:
+      - {series: 'saravus_relay_queue_queries{instance="a", job="saravus"}', values: '0+1000x9'}
+      - {series: 'saravus_relay_queue_max_queries{instance="a", job="saravus"}', values: '10000x9 10000x20'}
+      - {series: 'saravus_relay_queries_total{instance="a", job="saravus", outcome="dropped"}', values: '0x30'}
+      - {series: 'saravus_relay_queries_total{instance="a", job="saravus", outcome="sent"}', values: '0+5x30'}
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: SaravusRelayFilling
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: SaravusRelayFilling
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: SaravusRelayFilling
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: a, job: saravus}
+            exp_annotations:
+              summary: 'The relay''s queue on a is over half full'
+              description: 'Queries end faster than intake takes them, or intake takes none. A full queue drops queries.'
+              runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusrelayfilling
+      - eval_time: 20m
+        alertname: SaravusRelayDropping
+        exp_alerts: []
+  - name: 'the relay drops two queries'
+    interval: 1m
+    input_series:
+      - {series: 'saravus_relay_queries_total{instance="a", job="saravus", outcome="dropped"}', values: '0x5 2x30'}
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: SaravusRelayDropping
+        exp_alerts:
+          - exp_labels: {severity: critical, instance: a, job: saravus, outcome: dropped}
+            exp_annotations:
+              summary: 'The relay on a drops queries'
+              description: 'The lineage of these queries is lost, and Trino does not send them again.'
+              runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusrelaydropping
+      - eval_time: 30m
+        alertname: SaravusRelayDropping
+        exp_alerts: []

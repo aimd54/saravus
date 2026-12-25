@@ -39,6 +39,7 @@ const (
 type Source struct {
 	st      store.Store
 	drawn   atomic.Pointer[drawn] // nil until a whole graph is held
+	kept    atomic.Pointer[Kept]
 	changes watch
 	now     func() time.Time
 	refresh time.Duration

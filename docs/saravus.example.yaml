@@ -152,7 +152,8 @@ health:
 
 # The Prometheus API web asks about running streams and topics, only for
 # the hops of a journey someone has open. Without a url nothing is asked,
-# and those hops stay unknown.
+# and those hops stay unknown. The metrics saravus serves about itself are
+# not set here but by --metrics-addr, as docs/metrics.md says.
 metrics:
   url: https://metrics.internal
   # Read on every request; without it no token is sent. Refused beside

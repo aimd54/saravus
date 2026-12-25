@@ -55,6 +55,9 @@ type Options struct {
 	// Login, when set, says who is asking in place of Viewer, and every page
 	// and API request needs a session.
 	Login *session.Manager
+	// Stream, when set, is told of each live stream that shows its journey,
+	// and gives what to call when it ends.
+	Stream func() (end func())
 	// Now is the clock journeys are observed by. An alive event and the
 	// answer with the list say its time, and the log tells one view from the
 	// next by it. The real one when nil.
@@ -77,6 +80,7 @@ type server struct {
 	alive  time.Duration
 	now    func() time.Time
 	login  *session.Manager
+	stream func() (end func())
 	audit  *audit
 	viewer func(ctx context.Context) (view.Viewer, error)
 }
@@ -86,7 +90,10 @@ func New(src Source, ui fs.FS, log *slog.Logger, o Options) http.Handler {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	s := &server{src: src, ui: ui, log: log, alive: o.Alive, now: o.Now, login: o.Login, audit: newAudit(o.Now)}
+	s := &server{src: src, ui: ui, log: log, alive: o.Alive, now: o.Now, login: o.Login, stream: o.Stream, audit: newAudit(o.Now)}
+	if s.stream == nil {
+		s.stream = func() func() { return func() {} }
+	}
 	switch {
 	case o.Login != nil:
 		s.viewer = o.Login.Viewer

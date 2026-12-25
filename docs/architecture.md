@@ -61,6 +61,7 @@ it cannot use, such as one at a newer migration, ends it.
 |---|---|---|
 | `--config` | none, required | the configuration file |
 | `--addr` | `127.0.0.1:8081` | address to listen on |
+| `--metrics-addr` | none | address to serve metrics on (see "Metrics"); without it there are none |
 
 `saravus web` takes these flags:
 
@@ -68,6 +69,7 @@ it cannot use, such as one at a newer migration, ends it.
 |---|---|---|
 | `--config` | none | the configuration file, read for its `health`, `metrics`, `catalog`, `login` and `ownership` sections |
 | `--addr` | `127.0.0.1:8080` | address to listen on |
+| `--metrics-addr` | none | address to serve metrics on (see "Metrics"); without it there are none |
 | `--refresh` | `15s` | how often open views are refreshed when no event arrives; above `5m`, a quiet view says that its data is old |
 | `--alive-every` | `10s` | how often a live stream says it is still there |
 
@@ -77,6 +79,7 @@ it cannot use, such as one at a newer migration, ends it.
 |---|---|---|
 | `--config` | none, required | the configuration file, read for its `relay` and `ownership` sections |
 | `--addr` | `127.0.0.1:8082` | loopback address to listen on; any other is refused |
+| `--metrics-addr` | none | address to serve metrics on, loopback or not (see "Metrics"); without it there are none |
 
 `saravus replay` takes these flags, and the files to send as arguments:
 
@@ -954,6 +957,28 @@ twice its job's interval, and at least `health.fadeAfter`, is no longer
 drawn; a running stream's edges stay, and a dashboard's fade only once it
 has been viewed for that long without them.
 
+## Metrics
+
+With `--metrics-addr`, `intake`, `web` and `relay` each serve Prometheus
+metrics of themselves at `/metrics` on that address, and nothing else there
+([ADR-0025](adr/0025-metrics-that-name-nobody.md)). It is off by default and
+never on `--addr`. The page is there before the role is ready, and
+`saravus_started` says when it is, for `web` once its first load of the graph
+is over. Nothing asks who reads the page: the network has to keep others away.
+[docs/metrics.md](metrics.md) lists the measures and the alerts.
+
+`internal/metrics` holds them. It wraps the store and the source of
+journeys, so neither measures itself. `internal/intake` gives each answer a
+reason from a fixed list, and the relay's counts are read when Prometheus
+asks. Every label's values are fixed in the code. A role pings Postgres
+every 10 seconds, and a scrape reads the last answer, so it does not wait for
+the database. The goroutine that keeps the graph leaves its figures in an
+atomic pointer after each round of reads, `Source.Kept`, and a scrape reads the last
+ones. Without the flag nothing is wrapped and Postgres is not
+pinged.
+
+`alerts/saravus.rules.yaml` holds the alert rules.
+
 ## The interface
 
 ### The stack
@@ -1203,6 +1228,12 @@ the last journey viewed in the tab.
   with a transaction that commits after later ones, with parts closed and
   dropped while events are written and read, and with cursors from a copy
   of the database and from ahead of it. `make check` includes it.
+- **Metrics.** `internal/metrics` pins every series and label value a role
+  can have, and checks that the alert rules and docs/metrics.md name only
+  and all of those. Against Postgres, one test records, refuses and relays
+  events and draws journeys under names used nowhere else, and looks for
+  them in each role's page. `make alerts-check` runs the alert rules' own
+  tests with `promtool` in a pinned container, and `make check` includes it.
 - **Interface.** Vitest and Testing Library, in jsdom, test the decoder
   against the Go side's golden files, the tokens' values, the silhouettes'
   geometry, the cards and their cues, the layout and anchoring, the live

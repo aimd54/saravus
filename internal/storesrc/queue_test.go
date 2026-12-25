@@ -183,3 +183,19 @@ func TestAHopThatFailsAloneIsStuck(t *testing.T) {
 		}
 	}
 }
+
+// How many hops wait follows what every team records, so it is not a figure
+// that Kept gives.
+func TestAHopThatWaitsIsNotCountedAsUnread(t *testing.T) {
+	src := &Source{}
+	k := &keeper{s: src, queue: newQueue()}
+	for _, name := range []string{"fresh", "tried", "stuck"} {
+		k.queue.add(store.HopRef{Kind: store.JobHop, Ref: lineage.Ref{Namespace: "ns", Name: name}}, time.Time{})
+	}
+	w := k.queue.fresh
+	k.queue.fresh, k.queue.tried, k.queue.stuck = w[:1], w[1:2], w[2:]
+	k.tell()
+	if n := src.Kept().Unread; n != 1 {
+		t.Errorf("%d hops unread, want the stuck one alone", n)
+	}
+}

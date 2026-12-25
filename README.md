@@ -56,6 +56,11 @@ their events with a token that is renewed.
 write, with the Superset dashboards behind them;
 [docs/trino.md](docs/trino.md) says how to set it up.
 
+With `--metrics-addr`, `intake`, `web` and `relay` serve Prometheus
+metrics of themselves on a second address;
+[docs/metrics.md](docs/metrics.md) lists them, with alert rules and what to
+do when one fires.
+
 See [docs/architecture.md](docs/architecture.md) for how it fits
 together.
 
