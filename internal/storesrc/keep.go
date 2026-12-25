@@ -456,6 +456,7 @@ func (k *keeper) hops(ctx context.Context, refs [][]store.HopRef, runs int, limi
 				defer cancel()
 			}
 			answers[i], errs[i] = k.s.st.Hops(ctx, refs[i], runs)
+			k.s.sort(answers[i].Datasets)
 		})
 	}
 	wg.Wait()

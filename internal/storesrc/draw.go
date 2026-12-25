@@ -40,6 +40,30 @@ func datasetLabel(d store.Dataset) (journey.Kind, string) {
 	return kind, word
 }
 
+// sort makes topics and tables of the datasets the configured kinds cover.
+func (s *Source) sort(datasets []store.Dataset) {
+	for i, d := range datasets {
+		if topic, _, ok := s.kinds.Of(d.String()); ok {
+			datasets[i].Topic = topic
+		}
+	}
+}
+
+// datasetLabel is the kind of a dataset, and what its card calls it. The
+// configured kinds tell both by its name, which is all that is known of a bare
+// one.
+func (s *Source) datasetLabel(d store.Dataset, bare bool) (journey.Kind, string) {
+	topic, label, covered := s.kinds.Of(d.String())
+	switch {
+	case covered:
+		d.Topic = topic
+	case bare:
+		label = "DATASET"
+	}
+	kind, words := datasetLabel(d)
+	return kind, cmp.Or(label, words)
+}
+
 func jobLabel(j store.Job) (journey.Role, journey.Kind, string) {
 	switch j.Kind {
 	case store.Dashboard:
@@ -180,10 +204,7 @@ func (s *Source) drawDataset(h graph.Hop, now time.Time) journey.Hop {
 			latest = &h.Links[i]
 		}
 	}
-	kind, label := datasetLabel(*h.Dataset)
-	if h.Bare {
-		label = "DATASET"
-	}
+	kind, label := s.datasetLabel(*h.Dataset, h.Bare)
 	out := journey.Hop{ID: h.ID, Role: journey.RoleDataset, Kind: kind, KindLabel: label, Name: h.Dataset.Name, Team: h.Dataset.Team, Detail: d}
 	switch {
 	case h.Bare:

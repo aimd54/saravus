@@ -231,9 +231,11 @@ type Ownership struct {
 	Datasets   []Pattern `yaml:"datasets"`
 }
 
-// Datasets holds the rules that name datasets.
+// Datasets holds the rules that name datasets and say what they are.
 type Datasets struct {
 	Aliases []Alias `yaml:"aliases"`
+	// Kinds say what datasets are, by their names after aliases.
+	Kinds []DatasetKind `yaml:"kinds"`
 }
 
 // Alias gives every dataset whose namespace/name it matches another
@@ -438,6 +440,9 @@ func (c Config) validate() error {
 				add("%s: match has no group %q (write ${1}_x for group 1 followed by _x)", at, g)
 			}
 		}
+	}
+	if _, err := CompileKinds(c.Datasets.Kinds); err != nil {
+		errs = append(errs, err)
 	}
 	if c.Intake.MaxEventBytes < 1 || c.Intake.MaxEventBytes > maxEventBytes {
 		add("intake.maxEventBytes %d: from 1 to %d", c.Intake.MaxEventBytes, maxEventBytes)

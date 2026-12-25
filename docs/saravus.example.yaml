@@ -86,6 +86,24 @@ datasets:
       namespace: iceberg://lakehouse
       name: lake.$1.$2
 
+  # What a dataset is: a topic, judged by the lag metrics.topics asks for, or
+  # a table, judged by its writers and the catalog. The first entry whose
+  # match covers a dataset's whole namespace/name, after aliases, decides,
+  # and label is what its card calls it, in at most 24 characters. A dataset
+  # no entry covers is a topic when its namespace starts with kafka://, and a
+  # table otherwise. web reads the entries at start, and they hold for the
+  # datasets recorded before too; intake only checks them.
+  kinds:
+    # A Pub/Sub topic or subscription, as OpenLineage names them.
+    - match: pubsub/(topic|subscription):.*
+      kind: topic
+      label: PUB/SUB
+    # OpenLineage gives RabbitMQ no name of its own: match the one your
+    # senders use.
+    - match: amqp://rabbitmq\.internal:5672/.*
+      kind: topic
+      label: RABBITMQ QUEUE
+
 # What saravus relay, beside Trino, sends to intake; docs/trino.md says how
 # to set both up. The relay reads ownership.people too. Its file needs no
 # other section, and intake and web do not read this one.

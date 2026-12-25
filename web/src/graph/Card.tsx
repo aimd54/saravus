@@ -121,7 +121,7 @@ export function Card(p: CardProps) {
       )}
 
       <div className="sv-compact" style={{ paddingLeft: pad.left, paddingRight: pad.right }} aria-hidden={p.unfolded}>
-        <div className="sv-kind"><KindIcon kind={hop.kind} />{hop.kindLabel}</div>
+        <div className="sv-kind"><KindIcon kind={hop.kind} /><span className="sv-kind-label" title={hop.kindLabel}>{hop.kindLabel}</span></div>
         <div className="sv-name" title={hop.name}>{fit(hop.name, w - pad.left - pad.right)}</div>
         <div className="sv-line">
           {collapsed ? (

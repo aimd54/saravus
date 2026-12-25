@@ -58,6 +58,10 @@ func newWebCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			kinds, err := datasetKinds(cfgPath)
+			if err != nil {
+				return err
+			}
 			log := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), nil))
 			login, err := webLogin(cfgPath, log)
 			if err != nil {
@@ -83,7 +87,7 @@ func newWebCmd() *cobra.Command {
 			defer st.Close()
 			ctx, cancel := context.WithCancel(ctx)
 			defer cancel()
-			src := storesrc.New(st, rules, refresh, time.Now).Linking(links)
+			src := storesrc.New(st, rules, refresh, time.Now).Linking(links).WithKinds(kinds)
 			if reader != nil {
 				src.Reading(reader, within)
 			}
@@ -105,7 +109,7 @@ func newWebCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&cfgPath, "config", "", "the configuration file, for its health, metrics, catalog, links, login and ownership sections")
+	f.StringVar(&cfgPath, "config", "", "the configuration file, for its health, metrics, catalog, links, login and ownership sections and the kinds of its datasets section")
 	f.StringVar(&addr, "addr", "127.0.0.1:8080", "address to listen on")
 	metricsAddr = metricsFlag(cmd)
 	f.DurationVar(&refresh, "refresh", 15*time.Second, "how often open views are refreshed when no event arrives; above 5m, a quiet view says that its data is old")
@@ -141,6 +145,18 @@ func hopLinks(path string) (config.Links, error) {
 		return config.Links{}, err
 	}
 	return config.CompileLinks(c.Links)
+}
+
+// datasetKinds reads what datasets are from the file at path.
+func datasetKinds(path string) (config.Kinds, error) {
+	if path == "" {
+		return config.Kinds{}, nil
+	}
+	c, err := config.Load(path)
+	if err != nil {
+		return config.Kinds{}, err
+	}
+	return config.CompileKinds(c.Datasets.Kinds)
 }
 
 // webLogin prepares the login the file at path describes; nil without one.

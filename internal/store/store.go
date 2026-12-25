@@ -196,7 +196,9 @@ type RunUpdate struct {
 // Dataset is a recorded dataset.
 type Dataset struct {
 	lineage.Ref
-	Team                string
+	Team string
+	// Topic is whether the namespace is Kafka's. web goes by it for a dataset
+	// that no kind in its configuration covers.
 	Topic               bool
 	FirstSeen, LastSeen time.Time
 }

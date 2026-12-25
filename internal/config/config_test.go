@@ -33,6 +33,9 @@ func TestTheExampleLoads(t *testing.T) {
 	if len(c.Datasets.Aliases) != 3 || c.Datasets.Aliases[1].Name != "lake.$1.$2" {
 		t.Fatalf("aliases %+v", c.Datasets.Aliases)
 	}
+	if k := c.Datasets.Kinds; len(k) != 2 || k[1] != (config.DatasetKind{Match: `amqp://rabbitmq\.internal:5672/.*`, Kind: "topic", Label: "RABBITMQ QUEUE"}) {
+		t.Fatalf("kinds %+v", c.Datasets.Kinds)
+	}
 	if c.Intake.MaxEventBytes != 1<<20 || c.Intake.Rate.PerSecond != 20 || c.Intake.Rate.Burst != 100 {
 		t.Fatalf("intake %+v", c.Intake)
 	}

@@ -466,11 +466,12 @@ reads that were `throttled`, `mistagged` or `crowded`.
 every error is listed at once. It holds the `senders` (issuer, audience,
 kind, where to find the keys, and the workloads that act for many teams),
 the `ownership` patterns, the
-`datasets` aliases and the
+`datasets` aliases and kinds, and the
 `intake` limits. The database URL is read only from
 `SARAVUS_DATABASE_URL`, so the file can sit in a ConfigMap and the URL in
 a Secret. `web` needs only the URL; given the same file, it reads the
-`health` section (see "Health"), the `metrics` and `catalog` sections
+`health` section (see "Health"), the kinds of the `datasets` section, the
+`metrics` and `catalog` sections
 (see "Live state"), the `links` (see "Links to other tools"), and the
 `login` section with `ownership.people` (see
 "Login and sessions"). `relay` needs only the `relay` section, and
@@ -490,6 +491,25 @@ each of those names the same one, at intake
 ([ADR-0011](adr/0011-dataset-aliases.md)). An alias must match a
 dataset's `namespace/name` whole, and the first that matches decides. A
 changed alias applies to events received afterwards.
+
+A dataset is drawn as a topic or as a table, which decides what it is
+judged by (see "Health") and what is asked about it (see "Live state").
+Each entry of `datasets.kinds` has a `match`, which must cover the whole
+`namespace/name` after aliases, a `kind`, `topic` or `table`, and a
+`label`, what the card calls it
+([ADR-0033](adr/0033-dataset-kinds-from-the-configuration.md)). The first
+that matches decides. A dataset no entry covers is a topic when its
+namespace starts with `kafka://` and a table otherwise, and one without a
+label is a `TOPIC` or a `TABLE`, with `KAFKA` or `ICEBERG` before it when
+its namespace has that scheme. `web` applies the entries to each dataset it
+reads from the store, so after a restart a changed entry holds for datasets
+already recorded. The `topic` column holds what `intake` saw in the
+namespace alone; `web` goes by it when no entry covers the dataset. An entry
+holds for a dataset known by its name alone too, whose row was not read yet;
+one that no entry covers is then a `DATASET`. The
+label is up to 24 letters, digits, spaces and `. _ / ' -`, with a letter or
+digit at both ends. The interface writes it in capitals on a card, which
+cuts a long one short, and in small letters elsewhere.
 [docs/saravus.example.yaml](saravus.example.yaml) documents every key,
 and a test loads it.
 
@@ -1263,6 +1283,10 @@ the last journey viewed in the tab.
   address; it also tries each kind of address that must be refused.
   `internal/storesrc` compares all the links two viewers get with those they
   should.
+- **Kinds of datasets.** `internal/storesrc` draws one recorded store under
+  several `datasets.kinds`, and checks what each card says and which
+  questions reach the metrics API and the catalog. `internal/cli` starts
+  `web` with one file after another on one database.
 - **Recorded answers.** `internal/fixtures/answers` holds what
   VictoriaMetrics, vmalert and Polaris answered while a Flink job ran,
   recorded by `make characterize-answers`. A test ties it to its pins.
@@ -1364,7 +1388,8 @@ templates: `{{job.name}}` is the job's name in lineage,
 `[A-Za-z0-9_]` written as `_`, as Flink's Prometheus reporter writes it,
 and `{{team}}` the job's team. A dataset finds its table through
 `catalog.tables`, the first pattern covering its whole `namespace/name`
-after aliases; a dataset no pattern covers is not asked about.
+after aliases; a dataset no pattern covers is not asked about, and
+neither is a topic, whatever covers it.
 
 Beside a login ([ADR-0016](adr/0016-live-state-read-as-the-viewer.md)),
 `web` exchanges the access token of the person viewing for one naming

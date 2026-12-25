@@ -35,3 +35,4 @@ changes only through a new record superseding it.
 | [0029](0029-the-first-load-does-not-wait.md) | The first load does not wait for hops that cannot be read | accepted |
 | [0030](0030-open-journeys-share-their-drawings.md) | Open journeys share their drawings | accepted |
 | [0031](0031-links-to-other-tools.md) | Links to other tools come from the configuration alone | accepted |
+| [0033](0033-dataset-kinds-from-the-configuration.md) | What a dataset is comes from the configuration, when it is read | accepted |

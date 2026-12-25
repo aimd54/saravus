@@ -34,6 +34,14 @@ describe('Card', () => {
     expect(container.firstElementChild).toHaveClass(`sv-st-${state}`);
   });
 
+  it('writes what a kind is called as text, whole in its tooltip', () => {
+    const { container } = card(hop({ kind: 'topic', kindLabel: '<b>RABBITMQ QUEUE</b>' }));
+    const label = container.querySelector('.sv-compact .sv-kind-label');
+    expect(label).toHaveTextContent('<b>RABBITMQ QUEUE</b>');
+    expect(label).toHaveAttribute('title', '<b>RABBITMQ QUEUE</b>');
+    expect(label?.querySelector('b')).toBeNull();
+  });
+
   it('measures the figure at the observation time', () => {
     card(hop());
     expect(screen.getByText('written 9 s ago')).toBeInTheDocument();

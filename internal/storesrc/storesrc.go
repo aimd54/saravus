@@ -45,6 +45,7 @@ type Source struct {
 	live    Live
 	within  time.Duration
 	links   config.Links
+	kinds   config.Kinds
 	// key names boxes and other teams' runs. It lives as long as the
 	// source, so a restart gives them new names.
 	key []byte
@@ -70,6 +71,14 @@ func (s *Source) Reading(l Live, within time.Duration) *Source {
 // Linking makes s give the hops of each journey the links that l holds.
 func (s *Source) Linking(l config.Links) *Source {
 	s.links = l
+	return s
+}
+
+// WithKinds makes s take what a dataset is, and what its card calls it, from
+// k, whenever the dataset was recorded. One that k does not cover is what the
+// store says it is. It is called before Keep.
+func (s *Source) WithKinds(k config.Kinds) *Source {
+	s.kinds = k
 	return s
 }
 

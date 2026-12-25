@@ -18,6 +18,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/aimd54/saravus/internal/lineage"
 	"github.com/aimd54/saravus/internal/oidc/oidctest"
 	"github.com/aimd54/saravus/internal/store/postgres"
 	"github.com/aimd54/saravus/internal/store/postgres/pgtest"
@@ -193,6 +194,41 @@ func TestAnOpenJourneyFollowsWhatIsRecorded(t *testing.T) {
 	}
 	if j := next("journey"); !strings.Contains(j, daily) {
 		t.Fatalf("the recorded job is not drawn: %s", j)
+	}
+}
+
+// What a dataset is follows the file web was started with, and not the one it
+// had when the dataset was recorded.
+func TestWebDrawsTheKindsItsFileNames(t *testing.T) {
+	db := pgtest.NewDB(t)
+	t.Setenv("SARAVUS_DATABASE_URL", db)
+	st, err := openStore(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	for _, r := range storetest.Sales() {
+		if _, err := st.Record(context.Background(), r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const health = "health: {fadeAfter: 876000h}\n"
+	for _, tc := range []struct{ file, table, topic string }{
+		{health, `"kind":"table","kindLabel":"ICEBERG TABLE"`, `"kind":"topic","kindLabel":"KAFKA TOPIC"`},
+		{health + "datasets:\n  kinds:\n    - {match: 'iceberg://.*', kind: topic, label: RABBITMQ QUEUE}\n",
+			`"kind":"topic","kindLabel":"RABBITMQ QUEUE"`, `"kind":"topic","kindLabel":"KAFKA TOPIC"`},
+		{health + "datasets:\n  kinds:\n    - {match: 'kafka://.*', kind: table}\n",
+			`"kind":"table","kindLabel":"ICEBERG TABLE"`, `"kind":"table","kindLabel":"KAFKA TABLE"`},
+	} {
+		url := start(t, "web", "--addr", "127.0.0.1:0", "--config", writeConfig(t, tc.file))
+		ready(t, url)
+		for ref, want := range map[lineage.Ref]string{storetest.Ingest: tc.table, storetest.Topic: tc.topic} {
+			id := storesrc.DatasetID(ref)
+			code, body := fetch(t, url+"/api/v1/journeys/"+id+"?depth=1")
+			if want = `"id":"` + id + `","role":"dataset",` + want; code != http.StatusOK || !strings.Contains(body, want) {
+				t.Errorf("%s: %d %s, want %s", tc.file, code, body, want)
+			}
+		}
 	}
 }
 

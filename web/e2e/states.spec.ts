@@ -71,6 +71,29 @@ test('a stream the decoder refuses says so over the journey, moving no card', as
   await expect(page.locator('[data-hop]')).toHaveCount(9);
 });
 
+test('what a card calls its kind stays inside the card', async ({ page }) => {
+  const LONGEST = 'W'.repeat(24);
+  const labels: Record<string, string> = { 'sales-events': 'RABBITMQ QUEUE', 'daily-revenue': LONGEST };
+  await page.route(/\/api\/v1\/journeys\/[^?]+\?/, async (r) => {
+    const url = r.request().url();
+    const live = url.includes('/live?');
+    const journey = await (await r.fetch({ url: url.replace('/live?', '?'), headers: { accept: 'application/json' } })).json() as { hops: { id: string; kindLabel: string }[] };
+    for (const h of journey.hops) h.kindLabel = labels[h.id] ?? h.kindLabel;
+    const body = JSON.stringify(journey);
+    return live ? r.fulfill({ contentType: 'text/event-stream', body: `event: journey\ndata: ${body}\n\n` }) : r.fulfill({ contentType: 'application/json', body });
+  });
+  await page.goto('/journey/daily-revenue-dashboard?depth=5');
+  await expect(page.getByTestId('canvas')).toHaveAttribute('data-layout', 'done');
+  await page.evaluate(() => document.fonts.ready);
+  const cut = (id: string) => page.locator(`[data-hop="${id}"] .sv-compact .sv-kind-label`).evaluate((el) => {
+    const card = el.closest('.sv-compact')!.getBoundingClientRect();
+    const { overflowX, textOverflow } = getComputedStyle(el);
+    return { text: el.textContent, cut: el.scrollWidth > el.clientWidth, inside: el.getBoundingClientRect().right <= card.right, by: `${overflowX} ${textOverflow}` };
+  });
+  expect(await cut('sales-events')).toEqual({ text: 'RABBITMQ QUEUE', cut: false, inside: true, by: 'hidden ellipsis' });
+  expect(await cut('daily-revenue')).toEqual({ text: LONGEST, cut: true, inside: true, by: 'hidden ellipsis' });
+});
+
 test('a lost connection keeps the journey and says when it was observed', async ({ page }) => {
   let demo = await startDemo();
   try {
