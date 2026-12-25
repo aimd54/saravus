@@ -54,7 +54,7 @@ serves nothing but the page, so it can be one that Prometheus reaches.
 | web | `saravus_web_graph_level_timestamp_seconds` | none | the time journeys and lists are drawn as of; 0 until the first load is over |
 | web | `saravus_web_graph_loads_total` | `result` | how often the whole graph was loaded |
 | web | `saravus_web_graph_load_duration_seconds` | none | how long the last of these loads took |
-| web | `saravus_web_graph_unread_hops` | none | how many hops cannot be read |
+| web | `saravus_web_graph_unread_hops` | none | how many hops cannot be read, or were not in time for the first load |
 | intake, web | `saravus_store_reachable` | none | whether Postgres answered the last ping, sent every 10 seconds |
 | intake, web | `saravus_store_pool_connections` | `state` | connections to Postgres `in_use` and `idle` |
 | intake, web | `saravus_store_pool_max_connections` | none | how many may be open |
@@ -76,10 +76,12 @@ first load is over, or `other`. `task` is `prune` or `rotate`. The relay's `verd
 ([ADR-0022](adr/0022-the-graph-in-memory.md)). `time() -
 saravus_web_graph_level_timestamp_seconds` is how old that graph is: a second
 or two in normal use. It does not count the hops in
-`saravus_web_graph_unread_hops`, whose reads failed again and again. Those are
-shown as they were last read, or not at all: hidden from everybody once the
-owners could not be read for five minutes either, and missing if `web` has not
-read them since it started. Each is an error in `web`'s log. A load's `result` is `level`, or `behind`
+`saravus_web_graph_unread_hops`, whose reads failed again and again, or were
+not over when the first load had waited long enough
+([ADR-0029](adr/0029-the-first-load-does-not-wait.md)). Those are shown as they
+were last read, or as not read yet if `web` has not read them since it started,
+and are hidden from everybody once the owners could not be read for five
+minutes either. Each one set aside is an error in `web`'s log. A load's `result` is `level`, or `behind`
 when the list of changes could not be followed meanwhile. One load at start is
 normal; more mean that the list asked for them or could not be read.
 
@@ -162,14 +164,15 @@ time in proportion to the hops: a minute or more on a large platform. Compare
 rule's `for` if a normal load comes near 5 minutes.
 
 A line `the store cannot be read` during that load gives the error of a read
-that failed. When it says `deadline exceeded`, one job whose runs take over 5 seconds to
-read holds back the whole load: `web` asks for fewer and fewer hops at a time
-until it has found that job, in about a minute, then logs `a hop cannot be
-read` with its ID and goes on without it. Let it finish, since a restart
-begins again. Several such jobs take longer. Meanwhile look in
-`pg_stat_activity` for `web`'s longest query and what it waits for: a lock, the
-disk, or a plan that `ANALYZE` on the table `runs` would mend.
-SaravusHopsUnread says how to name the job.
+that failed. A read is given 5 seconds, and `deadline exceeded` most often means
+a job whose runs take longer. Such jobs hold back the load for about a minute at
+most, however many they are: `web` then logs `some hops could not be read in
+time, and are shown as not read yet`, and serves the graph without their runs.
+SaravusHopsUnread says how to name them. A load that goes on for longer has many
+hops to read, or cannot read the owners of all hops, which it needs to end. Let
+it finish, since a restart begins again. Meanwhile look in `pg_stat_activity`
+for `web`'s longest query and what it waits for: a lock, the disk, or a plan
+that `ANALYZE` on the table `runs` would mend.
 
 Otherwise a migration is under way. One process at a time migrates, and the
 others ask every quarter of a second whether it is their turn. This finds the
@@ -271,10 +274,10 @@ for a job with very many runs below it. With neither, more changes arrive than
 ### SaravusHopsUnread
 
 A `web` has been unable to read some hops for 15 minutes, while it reads the
-others. Those are shown as they were last read. Some may be gone from the
-interface for everybody, administrators included: once the owners could not be
-read for five minutes either, or if `web` has not read them since it started.
-A hop that is missing is then not one that was deleted.
+others. Those are shown as they were last read, or as not read yet if `web` has
+not read them since it started. Some may be gone from the interface for
+everybody, administrators included, once the owners could not be read for five
+minutes either. A hop that is missing is then not one that was deleted.
 
 First: read the lines `a hop cannot be read` in `web`'s log, which give each
 hop's ID. The interface may not find it, and Postgres does. For a job, whose ID
@@ -284,7 +287,7 @@ begins with `j-`:
       convert_to(namespace, 'UTF8') || '\x00' || convert_to(name, 'UTF8')), 'hex'), 32) = '<ID>';
 
 For a dataset, read `datasets` and write `d-`. The line `the store cannot be
-read` before them gives the error, most often a read that takes over 30
+read` before them gives the error, most often a read that takes over 5
 seconds, which also says `the store cannot be reached`. Each minute one of
 these hops is tried again, so the alert ends by itself once they can be read.
 

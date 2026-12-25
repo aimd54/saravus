@@ -23,6 +23,13 @@ const (
 	// every stuckEvery, until one is read.
 	triesAlone = 3
 	stuckEvery = time.Minute
+	// A read of n hops of a portion that failed is given n times readEach, but
+	// at least readLeast and at most readMost, which is what the store gives
+	// any read. So finding the hops that cannot be read takes a time that
+	// follows how many are searched.
+	readEach  = 20 * time.Millisecond
+	readLeast = 250 * time.Millisecond
+	readMost  = 5 * time.Second
 )
 
 // waiting is a hop to read.
@@ -37,17 +44,20 @@ type waiting struct {
 	cut int
 	// alone counts the times it failed on its own.
 	alone int
+	// apart is set once it is drawn as not read yet.
+	apart bool
 }
 
 // queue is the hops to read, each once.
 type queue struct {
 	// fresh are those not read yet, in the order they were noted, tried those
-	// whose last read failed, and stuck those that are stuck.
-	fresh, tried, stuck []waiting
-	in                  map[store.HopRef]struct{}
+	// whose last read failed, slow those that failed on their own, and stuck
+	// those that are stuck.
+	fresh, tried, slow, stuck []waiting
+	in                        map[store.HopRef]struct{}
 	// took is how many of each are in the portions of the last take, at the
 	// front.
-	took struct{ fresh, tried, stuck int }
+	took struct{ fresh, tried, slow, stuck int }
 	// probe is when to try a stuck hop next.
 	probe time.Time
 }
@@ -68,25 +78,43 @@ func (q *queue) holds(hop store.HopRef) bool {
 }
 
 // idle reports whether only stuck hops wait.
-func (q *queue) idle() bool { return len(q.fresh)+len(q.tried) == 0 }
+func (q *queue) idle() bool { return len(q.fresh)+len(q.tried)+len(q.slow) == 0 }
 
-// unread are the stuck hops.
+// unread are the stuck hops and those set apart.
 func (q *queue) unread() []store.HopRef {
-	refs := make([]store.HopRef, len(q.stuck))
-	for i, w := range q.stuck {
-		refs[i] = w.hop
+	var refs []store.HopRef
+	for _, w := range q.stuck {
+		refs = append(refs, w.hop)
+	}
+	for _, some := range [][]waiting{q.fresh, q.tried, q.slow} {
+		for _, w := range some {
+			if w.apart {
+				refs = append(refs, w.hop)
+			}
+		}
 	}
 	return refs
 }
 
-// since is when the oldest change that waits could have been made, or now
-// when none does. Those of stuck hops do not count.
-func (q *queue) since(now time.Time) time.Time {
-	if len(q.fresh) > 0 {
-		now = q.fresh[0].since
+// setApart sets the hops of left apart. They wait as before.
+func (q *queue) setApart(left map[store.HopRef]struct{}) {
+	for _, some := range [][]waiting{q.fresh, q.tried, q.slow} {
+		for i := range some {
+			if _, ok := left[some[i].hop]; ok {
+				some[i].apart = true
+			}
+		}
 	}
-	for _, w := range q.tried {
-		if w.since.Before(now) {
+}
+
+// since is when the oldest change that waits could have been made, or now
+// when none does. Those of stuck hops and of those set apart do not count.
+func (q *queue) since(now time.Time) time.Time {
+	if i := slices.IndexFunc(q.fresh, func(w waiting) bool { return !w.apart }); i >= 0 {
+		now = q.fresh[i].since
+	}
+	for _, w := range slices.Concat(q.tried, q.slow) {
+		if !w.apart && w.since.Before(now) {
 			now = w.since
 		}
 	}
@@ -94,7 +122,8 @@ func (q *queue) since(now time.Time) time.Time {
 }
 
 // take gives the hops to read next, in portions. They stay in the queue until
-// done.
+// done. Those that failed on their own wait until no portion is searched for
+// such hops, so that however many they are the others are read first.
 func (q *queue) take(now time.Time) [][]waiting {
 	free := readers
 	var stuck [][]waiting
@@ -107,15 +136,28 @@ func (q *queue) take(now time.Time) [][]waiting {
 		most = again
 	}
 	tried, nt := cutUp(q.tried, most)
-	fresh, nf := cutUp(q.fresh, free-len(tried))
-	q.took.fresh, q.took.tried, q.took.stuck = nf, nt, len(stuck)
-	return slices.Concat(tried, fresh, stuck)
+	slow, ns := [][]waiting(nil), 0
+	if nt == 0 {
+		slow, ns = cutUp(q.slow, most)
+	}
+	fresh, nf := cutUp(q.fresh, free-min(most, len(tried)+len(slow)))
+	q.took.fresh, q.took.tried, q.took.slow, q.took.stuck = nf, nt, ns, len(stuck)
+	return slices.Concat(tried, slow, fresh, stuck)
 }
 
-// cutUp cuts the front of items into at most n portions, which hold taken
-// hops.
+// given is how long a read of p may take, 0 when the store decides.
+func given(p []waiting) time.Duration {
+	if slices.ContainsFunc(p, func(w waiting) bool { return w.most == 0 || w.alone > 0 }) {
+		return 0
+	}
+	return min(readMost, max(readLeast, time.Duration(len(p))*readEach))
+}
+
+// cutUp cuts the front of items into portions, which hold taken hops: n of
+// them, and more while all may be read in the time of n whole ones.
 func cutUp(items []waiting, n int) (portions [][]waiting, taken int) {
-	for len(portions) < n && taken < len(items) {
+	left := time.Duration(n) * readMost
+	for n > 0 && left > 0 && taken < len(items) {
 		jobs, size, most := 0, 0, portionHops
 		for _, w := range items[taken:] {
 			if w.hop.Kind == store.JobHop {
@@ -129,7 +171,16 @@ func cutUp(items []waiting, n int) (portions [][]waiting, taken int) {
 			}
 			size++
 		}
-		portions = append(portions, items[taken:taken+size])
+		p := items[taken : taken+size]
+		takes := given(p)
+		if takes == 0 {
+			takes = readMost
+		}
+		if takes > left {
+			break
+		}
+		left -= takes
+		portions = append(portions, p)
 		taken += size
 	}
 	return portions, taken
@@ -158,25 +209,28 @@ func (q *queue) done(portions [][]waiting, failed []bool, now time.Time) {
 	}
 	clear(q.fresh[:q.took.fresh])
 	q.fresh = q.fresh[q.took.fresh:]
-	q.tried = slices.Concat(q.tried[q.took.tried:], kept)
+	q.tried, q.slow = slices.Concat(q.tried[q.took.tried:], kept), q.slow[q.took.slow:]
 	q.stuck = slices.Concat(q.stuck[q.took.stuck:], stuck)
 }
 
-// smaller makes each portion that failed two, after the store has shown it
+// smaller makes each portion that failed four, after the store has shown it
 // is there. It returns the hops that are stuck from now on.
 func (q *queue) smaller() (stuck []store.HopRef) {
 	kept := q.tried[:0]
 	for _, w := range q.tried {
 		if w.cut > 0 {
-			w.most = (w.cut + 1) / 2
+			w.most = (w.cut + 3) / 4
 			if w.cut == 1 {
 				w.alone++
 			}
 			w.cut = 0
 		}
-		if w.alone >= triesAlone {
+		switch {
+		case w.alone >= triesAlone:
 			q.stuck, stuck = append(q.stuck, w), append(stuck, w.hop)
-		} else {
+		case w.alone > 0:
+			q.slow = append(q.slow, w)
+		default:
 			kept = append(kept, w)
 		}
 	}

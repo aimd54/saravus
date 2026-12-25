@@ -850,10 +850,22 @@ from the list of changes
   again, also during a load and while the list cannot be read. When the owners
   cannot be read for five minutes, the hops set aside are taken out too.
 - When `Hops` fails and the store answers the next `Changed`, the portion is
-  read again in halves. Such portions get at most two of the four reads while
-  hops not read yet wait. A hop that fails three times on its own is logged
-  and set aside: it is shown as it was last read while its owner stays the
+  read again in quarters. A read of those is given 20 milliseconds a hop, 250 at
+  least and 5 seconds at most, so that hops which cannot be read are found
+  soon. Such portions get at most two of the four reads while hops not read
+  yet wait. A hop that failed on its own is read next once no portion is left
+  to cut, for as long as the store allows. One that fails three times on its own
+  is logged and set aside: it is shown as it was last read while its owner stays the
   same, and one of those set aside is tried again each minute.
+- The first load does not wait for such hops
+  ([ADR-0029](adr/0029-the-first-load-does-not-wait.md)). It starts from the
+  name and the team of every hop. Once turns with a read that failed have
+  taken 40 seconds in all, the hops not read yet are read without their runs,
+  within 15 seconds, and the graph is drawn. A job is then `unknown` since its
+  runs have not been read yet, and so is a table it writes, unless a job that
+  reports rows makes it late. An edge of that job shows nobody another hop
+  for longer than `health.fadeAfter`, and stays between two hops the viewer
+  sees anyway.
 - An edge is held once both its ends are, with the teams they had when the
   edge was read. Until then it waits for the end that changed.
 

@@ -91,7 +91,7 @@ func TestPortionsAreBounded(t *testing.T) {
 	}
 }
 
-func TestAPortionThatFailsIsHalved(t *testing.T) {
+func TestAPortionThatFailsIsCutUp(t *testing.T) {
 	now := time.Unix(9, 0)
 	js := numbered(store.JobHop, 0, 600)
 	q := newQueue()
@@ -109,16 +109,16 @@ func TestAPortionThatFailsIsHalved(t *testing.T) {
 	}
 	q.done(q.take(now), []bool{true, true}, now)
 	if stuck := q.smaller(); len(stuck) != 0 || !slices.Equal(waitingIn(q), left) {
-		t.Fatalf("halving moved the hops: %v stuck", stuck)
+		t.Fatalf("cutting them up moved the hops: %v stuck", stuck)
 	}
-	if got := sizes(q.take(now)); !slices.Equal(got, []int{125, 125, 50, 50}) {
+	if got := sizes(q.take(now)); !slices.Equal(got, []int{63, 63, 63, 61, 25, 25, 25, 25}) {
 		t.Fatalf("the store was there: portions of %v", got)
 	}
 	// Those not read yet get half of the reads.
 	for _, h := range numbered(store.JobHop, 1000, 900) {
 		q.add(h, now)
 	}
-	if got := q.take(now); !slices.Equal(sizes(got), []int{125, 125, 250, 250}) || got[2][0].hop.Name != "01000" {
+	if got := q.take(now); !slices.Equal(sizes(got), []int{63, 63, 63, 61, 25, 25, 25, 25, 250, 250}) || got[8][0].hop.Name != "01000" {
 		t.Fatalf("beside hops not read yet: portions of %v", sizes(got))
 	}
 	if !q.since(now).IsZero() {
@@ -197,5 +197,27 @@ func TestAHopThatWaitsIsNotCountedAsUnread(t *testing.T) {
 	k.tell()
 	if n := src.Kept().Unread; n != 1 {
 		t.Errorf("%d hops unread, want the stuck one alone", n)
+	}
+}
+
+// A hop drawn as not read yet does not make what is drawn old. It is counted
+// as unread until it is read.
+func TestAHopSetApartHoldsNothingBack(t *testing.T) {
+	at := func(n int) time.Time { return time.Unix(int64(n), 0) }
+	q, js := newQueue(), numbered(store.JobHop, 0, 3)
+	q.add(js[0], at(1))
+	q.done(q.take(at(1)), []bool{true}, at(1))
+	q.add(js[1], at(1))
+	q.setApart(map[store.HopRef]struct{}{js[0]: {}, js[1]: {}})
+	if got := q.since(at(9)); got != at(9) || !slices.Equal(q.unread(), []store.HopRef{js[1], js[0]}) {
+		t.Fatalf("level since %v with %v unread, want now and both", got, q.unread())
+	}
+	q.add(js[2], at(3))
+	if got := q.since(at(9)); got != at(3) || q.idle() {
+		t.Errorf("level since %v once another waits, want its time", got)
+	}
+	q.done(q.take(at(9)), []bool{false, false}, at(9))
+	if len(q.unread()) != 0 || !q.idle() {
+		t.Errorf("once read: %+v", q)
 	}
 }

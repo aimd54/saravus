@@ -63,6 +63,8 @@ type node struct {
 	// alone is what the runs of job say without it, nil when there are none.
 	schedulers []scheduler
 	alone      *judged
+	// bare is set while only the hop's name and team are known.
+	bare bool
 }
 
 type scheduler struct {
@@ -85,6 +87,9 @@ type end struct {
 	// fades is the instant after which the edge is not drawn.
 	fades       int64
 	first, last time.Time
+	// unread is set while the runs of its job are not known. They can make
+	// it fade later than fades, never sooner.
+	unread bool
 }
 
 // New returns an empty graph whose hops are judged by rules.

@@ -32,6 +32,9 @@ type Job struct {
 	// Facts may be shared between jobs, and is never changed once made. It
 	// is nil for a job nothing is known of.
 	Facts *Facts
+	// Unread is true when nobody has read the job's runs, so that nothing
+	// said of them counts.
+	Unread bool
 }
 
 // NewJob learns the cadence of a job from its runs, newest first, and sums
@@ -57,6 +60,23 @@ func (j Job) facts() *Facts {
 
 func unknown(figure, status, reason string) Verdict {
 	return Verdict{State: journey.StateUnknown, Figure: journey.Figure{Text: figure}, Status: status, Reason: reason}
+}
+
+// notRead is the figure of a hop whose runs, or whose writer's, nobody has
+// read.
+const notRead = "not read"
+
+// Unread is the verdict on a hop of which only the name is known.
+func Unread() Verdict { return unknown(notRead, "Unknown", "it has not been read yet") }
+
+// unread reports whether the runs of one of the jobs are not known, and says
+// so.
+func unread(jobs []Job) (reason string, some bool) {
+	i := slices.IndexFunc(jobs, func(j Job) bool { return j.Unread })
+	if i < 0 {
+		return "", false
+	}
+	return "the runs of " + jobs[i].Name + " have not been read yet", true
 }
 
 // Topic is the verdict on a topic, which lineage alone cannot judge.
@@ -106,6 +126,9 @@ func (r Rules) LateAfter(j Job) (at time.Time, ok bool) {
 // so a retry under way does not hide it.
 func (r Rules) Job(j Job, now time.Time) Verdict {
 	f := j.facts()
+	if j.Unread {
+		return unknown(notRead, "Unknown", "its runs have not been read yet")
+	}
 	if f.Runs == 0 {
 		return unknown("no run", "Unknown", "no run has been recorded")
 	}
@@ -198,6 +221,9 @@ func (r Rules) Table(jobs []Job, now time.Time) Verdict {
 			w.at, w.by = at, j.Name
 		}
 	}
+	if reason, some := unread(jobs); some && w.at == nil {
+		return unknown(notRead, "Unknown", reason)
+	}
 	if w.at == nil {
 		return unknown("no write", "Unknown", "no run that writes it has completed")
 	}
@@ -263,6 +289,12 @@ func (r Rules) table(jobs []Job, w write, log []time.Time, now time.Time) Verdic
 		}
 		expect(name, due, ok, c.Tolerance)
 	}
+	reason, some := unread(jobs)
+	// Without one that reports rows, the unread job may be the only one that
+	// counts.
+	if some && !slices.ContainsFunc(jobs, func(j Job) bool { return j.facts().Rows }) {
+		overdue = time.Time{}
+	}
 	if !overdue.IsZero() {
 		status := "Late: expected by " + r.stamp(overdue)
 		if waiting != "" {
@@ -272,6 +304,9 @@ func (r Rules) table(jobs []Job, w write, log []time.Time, now time.Time) Verdic
 			Status: status, Reason: r.written(w)}
 	}
 	v := Verdict{State: journey.StateOK, Figure: journey.Figure{Text: "written", Since: w.at}, Status: r.written(w)}
+	if some {
+		onTime, missing = false, reason
+	}
 	if !onTime {
 		v.State, v.Figure.Text, v.Reason = journey.StateUnknown, "", missing
 	}

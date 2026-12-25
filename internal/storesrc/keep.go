@@ -32,6 +32,10 @@ const (
 	// read is hidden once its owner could not be read either for unsureFor.
 	ownersEvery = time.Minute
 	unsureFor   = 5 * time.Minute
+	// Reads that fail hold back the first load for patience, and then the
+	// hops not read yet are read without runs, for outlineWithin at most.
+	patience      = 40 * time.Second
+	outlineWithin = 15 * time.Second
 )
 
 // drawn is a graph to draw from, with a time at which it held everything
@@ -66,8 +70,9 @@ type Kept struct {
 	// of them all took.
 	Loads, Behind int
 	Took          time.Duration
-	// Unread is how many hops cannot be read. They are drawn as they were
-	// last read, or not at all.
+	// Unread is how many hops cannot be read, or were not in time for the
+	// first load. They are drawn as they were last read, as not read yet, or
+	// not at all.
 	Unread int
 }
 
@@ -147,6 +152,8 @@ type load struct {
 	start         time.Time
 	named, second bool
 	blind, over   bool
+	// lost is how long reads that failed have held it back.
+	lost time.Duration
 	// stuck are the hops that could not be read before it.
 	stuck []store.HopRef
 	// left holds the hops of the pass still to be read, which all wait.
@@ -220,7 +227,7 @@ func (k *keeper) list(ctx context.Context) bool {
 				return true
 			}
 		case !old.blind && !old.over:
-			k.begin(&load{start: old.start, over: true, stuck: old.stuck}, start, next)
+			k.begin(&load{start: old.start, over: true, stuck: old.stuck, lost: old.lost}, start, next)
 			return true
 		default:
 			old.blind = true
@@ -308,8 +315,8 @@ func (k *keeper) withhold(ctx context.Context, there bool, hops []store.HopRef) 
 	}
 }
 
-// name queues every hop at the start of a load, datasets first: a job then
-// finds its datasets held.
+// name queues every hop at the start of a load, in one order for the same
+// hops, datasets first: a job then finds its datasets held.
 func (k *keeper) name(ctx context.Context) bool {
 	if k.load == nil || k.load.named {
 		return true
@@ -319,13 +326,12 @@ func (k *keeper) name(ctx context.Context) bool {
 		k.fail(ctx, err)
 		return false
 	}
-	for _, kind := range []store.HopKind{store.DatasetHop, store.JobHop} {
-		for r := range owners {
-			if r.Kind == kind {
-				k.queue.add(r, k.listed)
-				k.load.left[r] = struct{}{}
-			}
-		}
+	for _, r := range slices.SortedFunc(maps.Keys(owners), store.CompareHops) {
+		k.queue.add(r, k.listed)
+		k.load.left[r] = struct{}{}
+	}
+	if k.first() {
+		k.graph.Name(owners)
 	}
 	k.load.named = true
 	return true
@@ -335,13 +341,20 @@ func (k *keeper) name(ctx context.Context) bool {
 // it.
 func (k *keeper) read(ctx context.Context) bool {
 	portions := k.queue.take(k.s.now())
-	refs := make([][]store.HopRef, len(portions))
+	refs, limits := make([][]store.HopRef, len(portions)), make([]time.Duration, len(portions))
 	for i, p := range portions {
+		limits[i] = given(p)
 		for _, w := range p {
 			refs[i] = append(refs[i], w.hop)
 		}
 	}
-	answers, errs := k.hops(ctx, refs)
+	start, within := k.s.now(), ctx
+	if k.first() {
+		var cancel context.CancelFunc
+		within, cancel = context.WithTimeout(ctx, max(patience-k.load.lost, time.Second))
+		defer cancel()
+	}
+	answers, errs := k.hops(within, refs, judgedRuns, limits)
 	if ctx.Err() != nil {
 		return false
 	}
@@ -364,14 +377,18 @@ func (k *keeper) read(ctx context.Context) bool {
 	if len(read) > 0 {
 		k.graph.Apply(read, merge(got))
 	}
-	k.show(read)
+	if k.load != nil && slices.Contains(failed, true) {
+		// The turn after one that failed waits for the next tick.
+		k.load.lost += max(0, k.s.now().Sub(start)) + every
+	}
+	k.show(ctx, read)
 	k.tell()
 	return ok
 }
 
 // tell leaves the figures that Kept gives.
 func (k *keeper) tell() {
-	n := Kept{Loads: k.loads, Behind: k.behind, Took: k.took, Unread: len(k.queue.stuck)}
+	n := Kept{Loads: k.loads, Behind: k.behind, Took: k.took, Unread: len(k.queue.unread())}
 	if d := k.s.drawn.Load(); d != nil {
 		n.Level = d.level
 	}
@@ -385,16 +402,60 @@ func (k *keeper) tell() {
 	k.s.kept.Store(&n)
 }
 
-// hops makes one read of the store for each of refs, a few at once.
-func (k *keeper) hops(ctx context.Context, refs [][]store.HopRef) ([]store.Hops, []error) {
+// first reports whether the load under way is the first, before which nothing
+// is drawn.
+func (k *keeper) first() bool { return k.load != nil && k.s.drawn.Load() == nil }
+
+// outline ends the first load without the hops it has not read: each is held
+// by its row and its edges, or by its name and its team when those cannot be
+// read either, and still waits in the queue. It reports whether the owners
+// could be read, without which the load goes on.
+func (k *keeper) outline(ctx context.Context) bool {
+	k.queue.setApart(k.load.left)
+	refs := k.queue.unread()
+	if len(refs) == 0 {
+		return true
+	}
+	within, cancel := context.WithTimeout(ctx, outlineWithin)
+	defer cancel()
+	now := k.s.now()
+	owners, err := k.s.st.Owners(within)
+	if err != nil {
+		k.fail(ctx, err)
+		return false
+	}
+	k.sure = now
+	portions := split(refs)
+	answers, errs := k.hops(within, portions, 0, nil)
+	for i, p := range portions {
+		if errs[i] == nil {
+			k.graph.Outline(p, answers[i])
+		}
+	}
+	// One named for another team since the load began stays hidden until read.
+	k.graph.Remove(slices.DeleteFunc(k.graph.NotOf(owners), func(r store.HopRef) bool { return !k.queue.holds(r) }))
+	k.log.Warn("some hops could not be read in time, and are shown as not read yet", "hops", len(refs))
+	return true
+}
+
+// hops makes one read of the store for each of refs, a few at once, with up
+// to runs of each job's. limits, when there are any, say how long each may
+// take, 0 being as long as the store lets it.
+func (k *keeper) hops(ctx context.Context, refs [][]store.HopRef, runs int, limits []time.Duration) ([]store.Hops, []error) {
 	answers, errs := make([]store.Hops, len(refs)), make([]error, len(refs))
 	free := make(chan struct{}, readers)
 	var wg sync.WaitGroup
 	for i := range refs {
 		free <- struct{}{}
 		wg.Go(func() {
-			answers[i], errs[i] = k.s.st.Hops(ctx, refs[i], judgedRuns)
-			<-free
+			defer func() { <-free }()
+			ctx := ctx
+			if limits != nil && limits[i] > 0 {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, limits[i])
+				defer cancel()
+			}
+			answers[i], errs[i] = k.s.st.Hops(ctx, refs[i], runs)
 		})
 	}
 	wg.Wait()
@@ -436,10 +497,14 @@ func merge(answers []store.Hops) store.Hops {
 
 // show gives viewers the graph once no load is under way, with the hops
 // read applied, and tells of it.
-func (k *keeper) show(read []store.HopRef) {
+func (k *keeper) show(ctx context.Context, read []store.HopRef) {
 	loaded := false
 	if k.load != nil {
-		if !k.pass(read) {
+		over := k.pass(read)
+		if k.first() && (over || k.load.lost >= patience) {
+			over = k.outline(ctx)
+		}
+		if !over {
 			return
 		}
 		loaded = true

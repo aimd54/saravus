@@ -27,6 +27,8 @@ type Hop struct {
 	Job     *store.Job
 	// Facts are of Job, without a name.
 	Facts health.Job
+	// Bare is true while only the name and the team of the hop are known.
+	Bare bool
 	// Links are the hop's edges that may tell this viewer anything, in the
 	// store's order: every one of their own hop, and only those to their own
 	// jobs of a neighbour.
@@ -128,10 +130,12 @@ func (g *Graph) look(v view.Viewer, now, clock time.Time) (s *sight, done func()
 
 func (s *sight) at(i int32) *slot { return &s.g.slots[i] }
 
-// faded reports whether an edge is no longer drawn.
-func (s *sight) faded(e end) bool { return s.now > e.fades }
+// faded reports whether an edge of a hop the viewer sees is no longer drawn.
+// While its job's runs are not known, one stays between two hops they see.
+func (s *sight) faded(e end) bool { return s.now > e.fades && (!e.unread || s.hidden(e.to)) }
 
 // expired reports whether an edge no longer lets anybody see its other end.
+// One whose job's runs are not known does so as early as they could make it.
 func (s *sight) expired(e end) bool { return s.clock > e.fades }
 
 // gone reports whether an edge of a hop the viewer sees leads nowhere for
@@ -233,6 +237,9 @@ func (s *sight) bad(i int32) bool {
 		return false
 	}
 	rows := slices.ContainsFunc(h.in, func(e end) bool { return !s.faded(e) && s.at(e.to).rows })
+	if !rows && slices.ContainsFunc(h.in, func(e end) bool { return e.unread }) {
+		return false
+	}
 	return slices.ContainsFunc(h.in, func(e end) bool {
 		w := s.at(e.to)
 		return !s.faded(e) && (w.rows || !rows) && s.now > s.judged(w).due
@@ -243,7 +250,7 @@ func (s *sight) bad(i int32) bool {
 // every job that wrote it.
 func (s *sight) hop(i int32, faded bool) Hop {
 	n, class := s.at(i), s.class(i)
-	h := Hop{ID: n.id.String(), Class: class}
+	h := Hop{ID: n.id.String(), Class: class, Bare: n.bare}
 	if n.job != nil {
 		j := *n.job
 		h.Job, h.Facts = &j, s.facts(n)
@@ -279,7 +286,9 @@ func (s *sight) links(i int32, faded bool) []Link {
 		}
 		e := (*from)[0]
 		*from = (*from)[1:]
-		if old := s.faded(e); count(e) && (!old || faded && access == store.Writes) {
+		// A job may have written the viewer's dataset at any time, as the
+		// dataset's history says, so an unread one always counts.
+		if old := s.faded(e) && (!e.unread || n.job != nil || access == store.Reads); count(e) && (!old || faded && access == store.Writes) {
 			l := s.link(n, e, access)
 			l.Faded = old
 			out = append(out, l)

@@ -79,7 +79,7 @@ func (k *keeper) compare(ctx context.Context, part uint32) bool {
 	refs = slices.DeleteFunc(refs, func(r store.HopRef) bool { return partOf(r) != part || k.queue.holds(r) })
 	slices.SortFunc(refs, store.CompareHops)
 	refs = slices.Compact(refs)
-	answers, errs := k.hops(ctx, split(refs))
+	answers, errs := k.hops(ctx, split(refs), judgedRuns, nil)
 	for _, err := range errs {
 		if err != nil {
 			k.fail(ctx, err)

@@ -117,7 +117,7 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: '{{ $labels.instance }} cannot read some hops'
-          description: '{{ $value }} hops are shown as they were last read, or hidden from everybody, administrators included. The age of the graph does not count them.'
+          description: '{{ $value }} hops are shown as they were last read, or as not read yet, or hidden from everybody, administrators included. The age of the graph does not count them.'
           runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravushopsunread
       - alert: SaravusDrawingFails
         expr: sum without (instance, pod) (rate(saravus_web_draw_failures_total{reason!="not_loaded"}[5m])) > 0

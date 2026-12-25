@@ -29,6 +29,33 @@ func (g *Graph) Apply(refs []store.HopRef, h store.Hops) {
 	g.replace(refs, nodes, h.Edges, h.Teams)
 }
 
+// Name holds each hop of owners by its name and its team alone, until it is
+// applied. Edges reach it from the hops applied before it.
+func (g *Graph) Name(owners map[store.HopRef]string) {
+	refs, nodes := make([]store.HopRef, 0, len(owners)), make([]*node, 0, len(owners))
+	for r, team := range owners {
+		n := datasetNode(store.Dataset{Ref: r.Ref, Team: team})
+		if r.Kind == store.JobHop {
+			n = unreadNode(g.rules, store.Job{Ref: r.Ref, Team: team})
+		}
+		n.bare = true
+		refs, nodes = append(refs, r), append(nodes, n)
+	}
+	g.replace(refs, nodes, nil, nil)
+}
+
+// Outline is Apply for an answer read without the runs of its jobs.
+func (g *Graph) Outline(refs []store.HopRef, h store.Hops) {
+	nodes := make([]*node, 0, len(h.Datasets)+len(h.Jobs))
+	for _, d := range h.Datasets {
+		nodes = append(nodes, datasetNode(d))
+	}
+	for _, j := range h.Jobs {
+		nodes = append(nodes, unreadNode(g.rules, j))
+	}
+	g.replace(refs, nodes, h.Edges, h.Teams)
+}
+
 // Copy takes the hops named by refs, with their edges, from another graph.
 // One that g holds already, or that from does not, is left alone.
 func (g *Graph) Copy(from *Graph, refs []store.HopRef) {
@@ -166,6 +193,13 @@ func jobNode(rules health.Rules, j store.Job, runs []store.JobRun, teams map[sto
 	return n
 }
 
+// unreadNode is a job whose runs are not known.
+func unreadNode(rules health.Rules, j store.Job) *node {
+	n := jobNode(rules, j, nil, nil)
+	n.facts.Unread = true
+	return n
+}
+
 func judge(rules health.Rules, kind store.JobKind, runs []store.JobRun) judged {
 	job := rules.NewJob("", kind, runs)
 	k := judged{facts: job, failed: job.Failed(), rows: job.Facts.Rows, late: after(rules.LateAfter(job)), due: never}
@@ -265,7 +299,8 @@ func (g *Graph) attach(edges []store.Edge, teams map[store.HopRef]string) {
 		}
 		// One edge is drawn to every viewer, so a schedule that one of them
 		// may not know does not say for how long.
-		edge := end{fades: after(g.rules.FadesAfter(g.slots[job].unscheduled().facts, e.LastSeen)), first: e.FirstSeen, last: e.LastSeen}
+		edge := end{fades: after(g.rules.FadesAfter(g.slots[job].unscheduled().facts, e.LastSeen)), first: e.FirstSeen, last: e.LastSeen,
+			unread: g.slots[job].facts.Unread}
 		from, to := &g.slots[p.from], &g.slots[p.to]
 		edge.to = p.to
 		from.out = append(from.out, edge)

@@ -137,13 +137,16 @@ func (s *Source) drawJob(h graph.Hop, now time.Time) journey.Hop {
 			d.Outputs = append(d.Outputs, l.Edge.Dataset.Name)
 		}
 	}
-	if j.Kind == store.Batch {
+	if j.Kind == store.Batch && !h.Facts.Unread {
 		d.Cadence = h.Facts.Cadence.Text()
 	}
 	for _, r := range slices.Backward(facts.Recent) {
 		d.Runs = append(d.Runs, journey.Run{State: runState(r.Outcome), DurationSeconds: r.Seconds})
 	}
 	role, kind, label := jobLabel(*j)
+	if h.Bare {
+		label = "JOB"
+	}
 	out := journey.Hop{ID: h.ID, Role: role, Kind: kind, KindLabel: label, Name: j.Name, Team: j.Team, Detail: d}
 	judge(&out, s.rules.Job(h.Facts, now))
 	if facts.Runs > 0 {
@@ -178,8 +181,13 @@ func (s *Source) drawDataset(h graph.Hop, now time.Time) journey.Hop {
 		}
 	}
 	kind, label := datasetLabel(*h.Dataset)
+	if h.Bare {
+		label = "DATASET"
+	}
 	out := journey.Hop{ID: h.ID, Role: journey.RoleDataset, Kind: kind, KindLabel: label, Name: h.Dataset.Name, Team: h.Dataset.Team, Detail: d}
 	switch {
+	case h.Bare:
+		judge(&out, health.Unread())
 	case h.Dataset.Topic:
 		judge(&out, health.Topic())
 	case h.Class == view.Neighbour:
@@ -333,6 +341,9 @@ func (s *Source) owned(ctx context.Context, d *drawing) []bool {
 	held := make([]map[store.HopRef]string, len(d.Hops))
 	var refs []store.HopRef
 	for i, h := range d.Hops {
+		if h.Bare {
+			continue
+		}
 		switch d.hops[i].Kind {
 		case journey.KindStream:
 			held[i] = map[store.HopRef]string{h.Ref(): h.Job.Team}
@@ -355,7 +366,7 @@ func (s *Source) owned(ctx context.Context, d *drawing) []bool {
 		return out
 	}
 	for i, h := range held {
-		out[i] = true
+		out[i] = h != nil
 		for r, team := range h {
 			if now, ok := teams[r]; !ok || now != team {
 				out[i] = false

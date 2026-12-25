@@ -663,8 +663,8 @@ func TestKeptSaysHowTheGraphStands(t *testing.T) {
 }
 
 // A read that failed because the store went away is made again as it was; one
-// that failed while the store was there is halved.
-func TestOnlyAReadThatFailsAloneIsHalved(t *testing.T) {
+// that failed while the store was there is cut in four.
+func TestOnlyAReadThatFailsAloneIsCutUp(t *testing.T) {
 	st := &lab{Store: memory.New()}
 	row(t, st, 200)
 	var mu sync.Mutex
@@ -687,7 +687,8 @@ func TestOnlyAReadThatFailsAloneIsHalved(t *testing.T) {
 	s.Turn(ctx)
 	fail = false
 	s.Turn(ctx)
-	if want := []int{401, 401, 201, 200}; !slices.Equal(sizes, want) && !slices.Equal(sizes, []int{401, 401, 200, 201}) {
+	slices.Sort(sizes)
+	if want := []int{98, 101, 101, 101, 401, 401}; !slices.Equal(sizes, want) {
 		t.Errorf("reads of %v hops, want %v", sizes, want)
 	}
 	if err := s.Ready(ctx); err != nil {
@@ -1076,22 +1077,12 @@ func TestAListThatFailsNowAndThenIsFollowed(t *testing.T) {
 // on being read meanwhile, and afterwards.
 func TestCostlyHopsDoNotHoldBackTheOthers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		st := &lab{Store: memory.New()}
+		st := &heavy{Store: memory.New(), jobs: func(r store.HopRef) bool { return r.Kind == store.JobHop && r.Name < "job00040" }}
 		run := row(t, st, 300)
-		var costly atomic.Bool
-		st.hops = func(refs []store.HopRef) error {
-			for _, r := range refs {
-				if costly.Load() && r.Kind == store.JobHop && r.Name < "job00040" {
-					time.Sleep(5 * time.Second)
-					return errRead
-				}
-			}
-			return nil
-		}
 		s := keep(t, st, time.Hour)
 		// From here on the test acts between two turns.
 		time.Sleep(3*time.Second + 500*time.Millisecond)
-		costly.Store(true)
+		st.on.Store(true)
 		for i := range 40 {
 			run(i, 2)
 		}
@@ -1133,7 +1124,7 @@ func TestCostlyHopsDoNotHoldBackTheOthers(t *testing.T) {
 		if late > 20 {
 			t.Errorf("%d of 60 runs were not shown after 3 seconds", late)
 		}
-		costly.Store(false)
+		st.on.Store(false)
 		time.Sleep(3 * time.Minute)
 		list, err := s.Summaries(t.Context(), view.Everything())
 		if err != nil {

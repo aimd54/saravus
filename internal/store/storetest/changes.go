@@ -256,6 +256,31 @@ func hopsReadsTheSameAsEverything(t *testing.T, s store.Store) {
 	if got, err := s.Hops(ctx, []store.HopRef{datasetHop(Ingest)}, 1); err != nil || len(got.Edges) != 2 {
 		t.Fatalf("the edges of a table one job writes and one reads: %+v, %v", got.Edges, err)
 	}
+	runs, err := s.AllJobRuns(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var jobs []store.HopRef
+	for job := range runs {
+		jobs = append(jobs, jobHop(job))
+	}
+	with, err := s.Hops(ctx, jobs, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	without, err := s.Hops(ctx, jobs, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(with.Runs) != len(jobs) || len(without.Jobs) != len(jobs) || len(without.Edges) == 0 {
+		t.Fatalf("%d jobs with runs, and %d with %d edges without, of %d", len(with.Runs), len(without.Jobs), len(without.Edges), len(jobs))
+	}
+	equal(t, "without runs, the edges", without.Edges, with.Edges)
+	for job, runs := range without.Runs {
+		if len(runs) > 0 {
+			t.Errorf("%d runs of %v with a limit of 0", len(runs), job)
+		}
+	}
 }
 
 // ownersNameEveryHop wants Owners to give the hops of Graph and their teams.

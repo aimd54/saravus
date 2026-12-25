@@ -361,7 +361,7 @@ type Reader interface {
 	JobRuns(ctx context.Context, job lineage.Ref, limit int) ([]JobRun, error)
 	// Hops returns the named hops, the edges at either end of them, and
 	// what AllJobRuns returns for the named jobs, in one read. A hop that
-	// is not recorded is absent.
+	// is not recorded is absent. With a limit of 0 no run is looked for.
 	Hops(ctx context.Context, refs []HopRef, limit int) (Hops, error)
 	// Teams returns the owners of the named hops. A hop that is not
 	// recorded is absent.

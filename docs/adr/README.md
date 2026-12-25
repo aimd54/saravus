@@ -27,9 +27,10 @@ changes only through a new record superseding it.
 | [0019](0019-senders-for-many-teams.md) | Senders that act for many teams, and renewed tokens | accepted |
 | [0020](0020-a-journey-stops-at-another-teams-box.md) | A journey stops at another team's box | accepted |
 | [0021](0021-the-change-list.md) | Changes are a list in Postgres, read once a second | accepted, superseded in part by 0022 |
-| [0022](0022-the-graph-in-memory.md) | The graph is kept in memory | accepted, superseded in part by 0026 |
+| [0022](0022-the-graph-in-memory.md) | The graph is kept in memory | accepted, superseded in part by 0026 and 0029 |
 | [0023](0023-a-run-is-its-job-and-its-id.md) | A run is its job and its ID | accepted |
 | [0024](0024-the-image-and-releases.md) | One small image, and releases that can be checked | accepted |
 | [0025](0025-metrics-that-name-nobody.md) | Metrics on an address of their own, naming nobody | accepted |
 | [0026](0026-upgrades-one-release-at-a-time.md) | Ready means started, and upgrades go one release at a time | accepted |
+| [0029](0029-the-first-load-does-not-wait.md) | The first load does not wait for hops that cannot be read | accepted |
 | [0031](0031-links-to-other-tools.md) | Links to other tools come from the configuration alone | accepted |

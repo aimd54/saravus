@@ -27,7 +27,7 @@ var (
 	graphLoads = prometheus.NewDesc("saravus_web_graph_loads_total",
 		"Loads of the whole graph that ended: level with the store, or behind it since the list of changes could not be followed.", []string{"result"}, nil)
 	graphTook   = prometheus.NewDesc("saravus_web_graph_load_duration_seconds", "How long the last load of the whole graph took; 0 until one is over.", nil, nil)
-	graphUnread = prometheus.NewDesc("saravus_web_graph_unread_hops", "Hops that cannot be read, and are shown as they were last read or not at all.", nil, nil)
+	graphUnread = prometheus.NewDesc("saravus_web_graph_unread_hops", "Hops that cannot be read, or were not in time for the first load. They are shown as they were last read, as not read yet, or not at all.", nil, nil)
 )
 
 func (h held) Describe(ch chan<- *prometheus.Desc) {

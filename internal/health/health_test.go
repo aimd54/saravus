@@ -450,3 +450,43 @@ func TestExcerpt(t *testing.T) {
 		}
 	}
 }
+
+// Nothing is said of runs that were not read, and a table written by such a
+// job is judged only where another job settles it.
+func TestUnread(t *testing.T) {
+	r := health.Defaults()
+	var times []time.Time
+	for d := range 8 {
+		times = append(times, at(3, 1+d, 2, 0))
+	}
+	counted := nights(times...)
+	for i := range counted {
+		rows(&counted[i])
+	}
+	plain := r.NewJob("plain", store.Batch, newestFirst(nights(times...)...))
+	counting := r.NewJob("counting", store.Batch, newestFirst(counted...))
+	hidden := health.Job{Name: "a job of team-b", Kind: store.Batch, Unread: true}
+	onTime, past := at(3, 8, 12, 0), at(3, 9, 12, 0)
+	const why = "the runs of a job of team-b have not been read yet"
+	wrote := onTime.Add(-time.Hour)
+	catalog := health.Snapshots{Asked: true, Found: true, Last: &wrote}
+	for _, tc := range []struct {
+		what   string
+		got    health.Verdict
+		state  journey.State
+		reason string
+	}{
+		{"the job", r.Job(hidden, onTime), journey.StateUnknown, "its runs have not been read yet"},
+		{"its table", r.Table([]health.Job{hidden}, onTime), journey.StateUnknown, why},
+		{"beside a job on time", r.Table([]health.Job{plain, hidden}, onTime), journey.StateUnknown, why},
+		{"beside one past due", r.Table([]health.Job{plain, hidden}, past), journey.StateUnknown, why},
+		{"beside one past due that reports rows", r.Table([]health.Job{counting, hidden}, past), journey.StateLate, ""},
+		{"with the catalog", r.Snapshot(catalog, []health.Job{plain, hidden}, onTime), journey.StateUnknown, why},
+		{"a job on time alone", r.Table([]health.Job{plain}, onTime), journey.StateOK, ""},
+		{"a job past due alone", r.Table([]health.Job{plain}, past), journey.StateLate, ""},
+	} {
+		if tc.got.State != tc.state || tc.reason != "" && tc.got.Reason != tc.reason {
+			t.Errorf("%s: %+v, want %s because %q", tc.what, tc.got, tc.state, tc.reason)
+		}
+	}
+}
