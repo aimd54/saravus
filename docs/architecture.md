@@ -637,12 +637,24 @@ Postgres holds five tables of lineage: `datasets`, `jobs`, `edges` (a job
 reads or writes a dataset), `runs` and `events` (the raw events, with
 sender and team, keyed by the deduplication key). The key of `runs` is the
 run's ID, then its job's namespace and name; the parent's ID and job are
-columns that need not name a recorded run. Each event is applied in one
-transaction that inserts its key first, so a repeat, even one sent
-concurrently, changes nothing. It then locks rows in one order, whatever
-order the event names them in: datasets by name, the job, the job's edges by
-dataset, and the run. The notes of what changed come last (see "The list of
-changes"). Events that share rows wait for each other and do not deadlock.
+columns that need not name a recorded run.
+
+`RecordAll` applies a group of events in one transaction
+([ADR-0028](adr/0028-events-saved-in-groups.md)), and `Record` is a group of
+one. The transaction reads which keys are recorded and who owns the jobs, and
+decides each event in turn. `internal/store/merge`, which the memory store
+keeps its rows with, folds the accepted events into one row for each dataset,
+job, edge and run, and one statement writes each table. A repeat, even one sent
+concurrently, changes nothing: its key is there already, or its insert finds
+it, and then the group is decided again. So it is when another transaction
+took one of the jobs. A group that Postgres refuses for a value is saved in
+halves, until the event that holds it fails alone.
+
+Rows are locked in one order, whatever order the events name them in: events
+by key, datasets by name, jobs by name, edges by job and dataset, and runs by
+key. Each statement sorts its rows, since the planner may join them in any
+order. The notes of what changed come last (see "The list of
+changes"). Groups that share rows wait for each other and do not deadlock.
 `Prune` deletes edges and datasets in that order too. A transaction that
 Postgres ends for a deadlock all the same, or that finds a job or a dataset
 deleted since it read it, is done again. Listings order text
@@ -664,11 +676,25 @@ events of one time. The time a job's kind and integration come from is exact.
 Retention: raw events are kept 14 days, for debugging; runs, and edges
 and nodes not seen again, are kept a year.
 
+### The recorder
+
+`internal/recorder` stands between intake's handlers and the store. A handler
+gives it an event and waits. Four workers each save what waits for them, up to
+500 events, in one transaction, and the handlers answer after the commit. A
+job's events always go to one worker, by a hash of its name, and those of a
+dataset without a job by the dataset's. Nothing waits for a group to fill, so
+groups grow only with what arrives while the one before is saved.
+
+The events that wait or are being saved hold 64 MB at most. Past that, or when
+an event is not saved within 5 seconds, intake answers 503 with `Retry-After`.
+`Close` saves what waits before `intake` ends. A sender that hangs up does not
+stop its event from being saved.
+
 ### The list of changes
 
-The transaction that records an event also writes to `changes` which hops
-it changed: the event's job and the datasets it names. `Prune` does the
-same for each hop it deletes something of
+The transaction that records events also writes to `changes` which hops
+they changed: the events' jobs and the datasets they name, each once. `Prune`
+does the same for each hop it deletes something of
 ([ADR-0021](adr/0021-the-change-list.md)). `Changed` returns the hops noted
 since a cursor, with the jobs of the runs up to 10 levels below a changed
 run, found by its ID and its job, since those read their schedule and failure
@@ -1299,7 +1325,9 @@ the last journey viewed in the tab.
   process, with discovery, keys and tokens signed with them, so token
   verification is tested without a network. The contract suite in
   `internal/store/storetest` runs against the memory store in every test
-  run and against Postgres under the `postgres` build tag.
+  run and against Postgres under the `postgres` build tag. It records its
+  events one at a time, in one group, and in groups cut at random with repeats,
+  and compares random histories with the memory store.
 - **Recorded events.** `internal/fixtures/recorded` holds what unmodified
   engines sent, recorded by `make characterize`
   ([ADR-0009](adr/0009-recorded-fixtures.md)) and described in
@@ -1374,7 +1402,11 @@ the last journey viewed in the tab.
   which must change nothing the second time. The list of changes is tested
   with a transaction that commits after later ones, with parts closed and
   dropped while events are written and read, and with cursors from a copy
-  of the database and from ahead of it. `make check` includes it.
+  of the database and from ahead of it. Groups that write the same rows in
+  random orders must leave no deadlock in the database's own count, one table
+  at a time. A test under the `crash` tag, run alone, kills Postgres while
+  events arrive and looks for every acknowledged one. `make check` includes
+  them.
 - **Metrics.** `internal/metrics` pins every series and label value a role
   can have, and checks that the alert rules and docs/metrics.md name only
   and all of those. Against Postgres, one test records, refuses and relays

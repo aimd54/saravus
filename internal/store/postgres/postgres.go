@@ -1,8 +1,8 @@
 // Copyright The saravus Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Package postgres is the store in Postgres. Each event is applied in one
-// transaction, which also writes the hops it changed to a list that other
+// Package postgres is the store in Postgres. Events are applied in groups, each
+// in one transaction, which also writes the hops it changed to a list that other
 // processes, such as the web role, read.
 package postgres
 
@@ -22,7 +22,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/aimd54/saravus/internal/lineage"
-	"github.com/aimd54/saravus/internal/owner"
 	"github.com/aimd54/saravus/internal/store"
 )
 
@@ -106,200 +105,6 @@ func utcp(t *time.Time) *time.Time {
 	}
 	v := t.UTC()
 	return &v
-}
-
-func (s *Store) Record(ctx context.Context, r store.Record) (bool, error) {
-	if err := r.Check(); err != nil {
-		return false, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	for try := 1; ; try++ {
-		ok, err := s.record(ctx, r)
-		if err == nil || try == tries || !passing(err) {
-			return ok, classify(err)
-		}
-	}
-}
-
-// tries is how often a transaction is begun before its error is given.
-const tries = 5
-
-// passing reports an error that a new transaction does not meet: a deadlock
-// Postgres ended, or a job or dataset pruned between the read that found it
-// and the row that names it.
-func passing(err error) bool {
-	var pg *pgconn.PgError
-	return errors.As(err, &pg) && (pg.Code == "40P01" || pg.Code == "23503")
-}
-
-// claimed reports ErrClaimed when r may not write to its job.
-func (s *Store) claimed(ctx context.Context, tx pgx.Tx, r store.Record) error {
-	if r.Job == nil {
-		return nil
-	}
-	var team, sender string
-	err := tx.QueryRow(ctx, `SELECT team, sender FROM jobs WHERE namespace = $1 AND name = $2`, r.Job.Namespace, r.Job.Name).Scan(&team, &sender)
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		return nil
-	case err != nil:
-		return err
-	case !r.MayWrite(team, sender):
-		return store.ErrClaimed
-	}
-	return nil
-}
-
-// record locks rows in one order, so that events that share some wait for
-// each other and never deadlock: datasets by name, then the job, its edges by
-// dataset, and the run. Prune deletes edges and datasets in the same order.
-// The notes of what changed come last. A dataset or a job the event does not
-// change is read and not locked: it could only have changed further since.
-func (s *Store) record(ctx context.Context, r store.Record) (bool, error) {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
-	tag, err := tx.Exec(ctx, `INSERT INTO events (key, received_at, event_time, sender, team, raw)
-VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (key) DO NOTHING`, r.Key, r.ReceivedAt, r.Time, r.Sender, r.Team, r.Raw)
-	if err != nil {
-		return false, err
-	}
-	if tag.RowsAffected() == 0 {
-		return false, s.claimed(ctx, tx, r)
-	}
-	minute := store.Minute(r.Time)
-	// Row comparisons order events by time, a dataset's by minute, then by what
-	// they say, in byte order. A dataset's team counts over none.
-	for _, d := range slices.SortedStableFunc(slices.Values(r.Datasets), func(a, b store.Dataset) int { return byName(a.Ref, b.Ref) }) {
-		if _, err := tx.Exec(ctx, `INSERT INTO datasets (namespace, name, team, topic, first_seen, last_seen)
-SELECT n.* FROM (VALUES ($1, $2, $3, $4::boolean, $5::timestamptz, $7::timestamptz)) AS n(namespace, name, team, topic, first_seen, last_seen)
-LEFT JOIN datasets d ON d.namespace = n.namespace AND d.name = n.name
-WHERE d.namespace IS NULL OR n.first_seen < d.first_seen OR
-  (n.last_seen, n.team <> $6, n.team COLLATE "C", n.topic) > (d.last_seen, d.team <> $6, d.team, d.topic)
-ON CONFLICT (namespace, name) DO UPDATE SET
-  team = CASE WHEN (excluded.last_seen, excluded.team <> $6, excluded.team COLLATE "C", excluded.topic) >
-    (datasets.last_seen, datasets.team <> $6, datasets.team, datasets.topic) THEN excluded.team ELSE datasets.team END,
-  topic = CASE WHEN (excluded.last_seen, excluded.team <> $6, excluded.team COLLATE "C", excluded.topic) >
-    (datasets.last_seen, datasets.team <> $6, datasets.team, datasets.topic) THEN excluded.topic ELSE datasets.topic END,
-  first_seen = least(datasets.first_seen, excluded.first_seen),
-  last_seen = greatest(datasets.last_seen, excluded.last_seen)`,
-			d.Namespace, d.Name, d.Team, d.Topic, r.Time, owner.Unowned, minute); err != nil {
-			return false, err
-		}
-	}
-	if r.Job != nil {
-		// An unowned job takes the team its own sender names. The conflict
-		// locks the row, so of two events naming a team the second sees the
-		// first's. No row comes back for a job the event does not change, and
-		// its owner is then read: a team once named stays.
-		var team, sender string
-		// An event that gives no job type has no kind_at; greatest ignores a NULL.
-		var kindAt *time.Time
-		if r.Job.Kind != "" {
-			kindAt = &r.Time
-		}
-		err := tx.QueryRow(ctx, `INSERT INTO jobs (namespace, name, team, kind, integration, kind_at, first_seen, last_seen, sender)
-SELECT n.* FROM (VALUES ($1, $2, $3, $4, $5, $7::timestamptz, $6::timestamptz, $10::timestamptz, $8))
-  AS n(namespace, name, team, kind, integration, kind_at, first_seen, last_seen, sender)
-LEFT JOIN jobs j ON j.namespace = n.namespace AND j.name = n.name
-WHERE j.namespace IS NULL OR n.first_seen < j.first_seen OR n.last_seen > j.last_seen OR
-  (j.team = $9 AND n.team <> $9 AND j.sender <> '' AND j.sender = n.sender) OR
-  (n.kind_at, n.kind COLLATE "C", n.integration COLLATE "C") > (coalesce(j.kind_at, '-infinity'), j.kind, j.integration)
-ON CONFLICT (namespace, name) DO UPDATE SET
-  team = CASE WHEN jobs.team = $9 AND jobs.sender <> '' AND jobs.sender = excluded.sender THEN excluded.team ELSE jobs.team END,
-  kind = CASE WHEN (excluded.kind_at, excluded.kind COLLATE "C", excluded.integration COLLATE "C") >
-    (coalesce(jobs.kind_at, '-infinity'), jobs.kind, jobs.integration) THEN excluded.kind ELSE jobs.kind END,
-  integration = CASE WHEN (excluded.kind_at, excluded.kind COLLATE "C", excluded.integration COLLATE "C") >
-    (coalesce(jobs.kind_at, '-infinity'), jobs.kind, jobs.integration) THEN excluded.integration ELSE jobs.integration END,
-  kind_at = greatest(jobs.kind_at, excluded.kind_at),
-  first_seen = least(jobs.first_seen, excluded.first_seen),
-  last_seen = greatest(jobs.last_seen, excluded.last_seen)
-RETURNING team, sender`, r.Job.Namespace, r.Job.Name, r.Team, string(cmp.Or(r.Job.Kind, store.Batch)), r.Job.Integration, r.Time, kindAt, r.JobSender(), owner.Unowned, minute).Scan(&team, &sender)
-		switch {
-		case errors.Is(err, pgx.ErrNoRows):
-			if err := s.claimed(ctx, tx, r); err != nil {
-				return false, err
-			}
-		case err != nil:
-			return false, err
-		case !r.MayWrite(team, sender):
-			return false, store.ErrClaimed
-		}
-		for _, e := range slices.SortedStableFunc(slices.Values(r.Edges), func(a, b store.EdgeClaim) int {
-			return cmp.Or(byName(a.Dataset, b.Dataset), cmp.Compare(a.Access, b.Access))
-		}) {
-			if _, err := tx.Exec(ctx, `INSERT INTO edges (job_namespace, job_name, dataset_namespace, dataset_name, access, first_seen, last_seen)
-VALUES ($1, $2, $3, $4, $5, $6, $6)
-ON CONFLICT (job_namespace, job_name, dataset_namespace, dataset_name, access) DO UPDATE SET
-  first_seen = least(edges.first_seen, excluded.first_seen),
-  last_seen = greatest(edges.last_seen, excluded.last_seen)`,
-				r.Job.Namespace, r.Job.Name, e.Dataset.Namespace, e.Dataset.Name, string(e.Access), r.Time); err != nil {
-				return false, err
-			}
-		}
-	}
-	if r.Run != nil {
-		if err := applyRun(ctx, tx, r.Job.Ref, *r.Run, r.Time); err != nil {
-			return false, err
-		}
-	}
-	if err := note(ctx, tx, r); err != nil {
-		return false, err
-	}
-	return true, tx.Commit(ctx)
-}
-
-// byName orders names by byte, as COLLATE "C" does.
-func byName(a, b lineage.Ref) int {
-	return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Name, b.Name))
-}
-
-var outcomes = map[lineage.Type]store.Outcome{lineage.Complete: store.Completed, lineage.Fail: store.Failed, lineage.Abort: store.Aborted}
-
-func applyRun(ctx context.Context, tx pgx.Tx, job lineage.Ref, u store.RunUpdate, t time.Time) error {
-	if _, err := tx.Exec(ctx, `INSERT INTO runs (id, job_namespace, job_name) VALUES ($1, $2, $3) ON CONFLICT (id, job_namespace, job_name) DO NOTHING`,
-		u.ID, job.Namespace, job.Name); err != nil {
-		return err
-	}
-	// The row is there, so each statement below updates it. It finds it by a
-	// conflict on the runs' key, the only index that can tell of one: the
-	// planner may look an UPDATE's row up among all the runs of its job.
-	const run = `INSERT INTO runs AS r (id, job_namespace, job_name) VALUES ($1, $2, $3) ON CONFLICT (id, job_namespace, job_name) DO UPDATE SET `
-	// Each takes the latest event carrying it, and the greatest value of
-	// events with one time; greatest ignores a NULL. A parent and its job
-	// are taken together.
-	const newer = `$5 <> '' AND (r.parent_at IS NULL OR
-    ($4, $5 COLLATE "C", $6 COLLATE "C", $7 COLLATE "C") > (r.parent_at, r.parent, r.parent_namespace, r.parent_name))`
-	if _, err := tx.Exec(ctx, run+`
-  parent = CASE WHEN `+newer+` THEN $5 ELSE r.parent END,
-  parent_namespace = CASE WHEN `+newer+` THEN $6 ELSE r.parent_namespace END,
-  parent_name = CASE WHEN `+newer+` THEN $7 ELSE r.parent_name END,
-  parent_at = CASE WHEN $5 <> '' THEN greatest(r.parent_at, $4) ELSE r.parent_at END,
-  nominal_start = CASE WHEN $8::timestamptz IS NOT NULL AND (r.nominal_at IS NULL OR ($4, $8) > (r.nominal_at, r.nominal_start)) THEN $8 ELSE r.nominal_start END,
-  nominal_at = CASE WHEN $8::timestamptz IS NOT NULL THEN greatest(r.nominal_at, $4) ELSE r.nominal_at END,
-  engine_id = CASE WHEN $9 <> '' AND (r.engine_at IS NULL OR ($4, $9 COLLATE "C") > (r.engine_at, r.engine_id)) THEN $9 ELSE r.engine_id END,
-  engine_at = CASE WHEN $9 <> '' THEN greatest(r.engine_at, $4) ELSE r.engine_at END`,
-		u.ID, job.Namespace, job.Name, t, u.Parent, u.ParentJob.Namespace, u.ParentJob.Name, u.NominalStart, u.EngineID); err != nil {
-		return err
-	}
-	switch u.Type {
-	case lineage.Start:
-		_, err := tx.Exec(ctx, run+`started_at = least(r.started_at, $4)`, u.ID, job.Namespace, job.Name, t)
-		return err
-	case lineage.Complete, lineage.Fail, lineage.Abort:
-		// A FAIL or an ABORT counts over a COMPLETE, then the later event,
-		// then the greatest outcome, error and rows, any count over none.
-		_, err := tx.Exec(ctx, run+`ended_at = $4, outcome = $5, error = $6, output_rows = $7
-WHERE r.ended_at IS NULL OR
-  ($5 <> 'complete', $4, $5 COLLATE "C", $6 COLLATE "C", $7::bigint IS NOT NULL, coalesce($7, 0)) >
-  (r.outcome <> 'complete', r.ended_at, r.outcome, r.error, r.output_rows IS NOT NULL, coalesce(r.output_rows, 0))`,
-			u.ID, job.Namespace, job.Name, t, string(outcomes[u.Type]), u.Error, u.Rows)
-		return err
-	}
-	return nil
 }
 
 func (s *Store) Graph(ctx context.Context) (store.Graph, error) {

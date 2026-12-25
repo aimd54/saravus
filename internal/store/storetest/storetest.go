@@ -20,7 +20,9 @@ import (
 	"github.com/aimd54/saravus/internal/store"
 )
 
-// Run runs the contract against stores from open, one per test.
+// Run runs the contract against stores from open, one per test: with the
+// events of each test recorded one at a time, in one group, and in groups cut
+// at random with repeats.
 func Run(t *testing.T, open func(t *testing.T) store.Store) {
 	tests := []struct {
 		name string
@@ -66,32 +68,42 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"ARunKeepsTheIDOfAnyEngine", aRunKeepsTheIDOfAnyEngine},
 		{"AnEventItCannotHoldIsRefused", anEventItCannotHoldIsRefused},
 		{"TheLongestNamesAreHeld", theLongestNamesAreHeld},
+		{"GroupsChangeNothing", groupsChangeNothing},
+		{"ARefusedEventFailsAlone", aRefusedEventFailsAlone},
+		{"AGroupNotesItsHops", aGroupNotesItsHops},
 		{"PingAnswers", func(t *testing.T, s store.Store) {
 			if err := s.Ping(context.Background()); err != nil {
 				t.Fatal(err)
 			}
 		}},
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			s := open(t)
-			t.Cleanup(s.Close)
-			tc.f(t, s)
+	for _, way := range ways {
+		t.Run(way.name, func(t *testing.T) {
+			for _, tc := range tests {
+				t.Run(tc.name, func(t *testing.T) {
+					s := open(t)
+					t.Cleanup(s.Close)
+					tc.f(t, sent{s, way.groups(t)})
+				})
+			}
 		})
 	}
 }
 
 var ctx = context.Background()
 
+// recordAll records events in the groups s is given them in, and returns how
+// many were stored.
 func recordAll(t *testing.T, s store.Store, rs []store.Record) (stored int) {
 	t.Helper()
-	for _, r := range rs {
-		ok, err := s.Record(ctx, r)
-		if err != nil {
-			t.Fatalf("record %s: %v", r.Key, err)
-		}
-		if ok {
-			stored++
+	for _, group := range s.(sent).groups(rs) {
+		for i, o := range s.RecordAll(ctx, group) {
+			if o.Err != nil {
+				t.Fatalf("record %s: %v", group[i].Key, o.Err)
+			}
+			if o.Stored {
+				stored++
+			}
 		}
 	}
 	return stored

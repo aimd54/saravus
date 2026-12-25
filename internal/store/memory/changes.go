@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/aimd54/saravus/internal/store"
+	"github.com/aimd54/saravus/internal/store/merge"
 )
 
 // maxNotes is how many notes a store keeps before it drops the older half.
@@ -63,16 +64,16 @@ func (s *Store) Changed(_ context.Context, since store.Cursor) ([]store.HopRef, 
 		return nil, next, true, nil
 	}
 	seen := map[store.HopRef]bool{}
-	level := map[runKey]bool{}
+	level := map[merge.RunKey]bool{}
 	for _, n := range notes {
 		seen[n.hop] = true
 		if n.run != "" {
-			level[runKey{n.run, n.hop.Ref}] = true
+			level[merge.RunKey{ID: n.run, Job: n.hop.Ref}] = true
 		}
 	}
 	for depth := 0; depth < store.MaxParents && len(level) > 0; depth++ {
-		below := map[runKey]bool{}
-		for k, r := range s.runs {
+		below := map[merge.RunKey]bool{}
+		for k, r := range s.rows.Runs {
 			if parent, named := above(r.Run); named && level[parent] {
 				below[k] = true
 				seen[store.HopRef{Kind: store.JobHop, Ref: r.Job}] = true

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/aimd54/saravus/internal/lineage"
 	"github.com/aimd54/saravus/internal/store"
@@ -37,31 +38,44 @@ var defaultLimits = limits{
 	partAge: 5 * time.Minute, partRows: 500_000, keepFor: time.Hour, keepRows: 5_000_000, unseen: 1_000_000, below: 200_000, lockWait: time.Second,
 }
 
-// note writes that r changed its job and its datasets.
-func note(ctx context.Context, tx pgx.Tx, r store.Record) error {
+// note writes which jobs, by which runs, and which datasets the events
+// changed, each once.
+func note(b *pgx.Batch, events []store.Record) {
+	type change struct {
+		hop store.HopRef
+		run string
+	}
+	seen := map[change]bool{}
 	var kinds, namespaces, names []string
 	var runs []*string
-	add := func(kind store.HopKind, ref lineage.Ref, run *string) {
-		kinds, namespaces, names, runs = append(kinds, string(kind)), append(namespaces, ref.Namespace), append(names, ref.Name), append(runs, run)
-	}
-	if r.Job != nil {
-		var run *string
-		if r.Run != nil {
-			run = &r.Run.ID
+	add := func(kind store.HopKind, ref lineage.Ref, run *store.RunUpdate) {
+		c := change{hop: store.HopRef{Kind: kind, Ref: ref}}
+		var id *string
+		if run != nil {
+			c.run, id = run.ID, &run.ID
 		}
-		add(store.JobHop, r.Job.Ref, run)
+		if !seen[c] {
+			seen[c] = true
+			kinds, namespaces, names, runs = append(kinds, string(kind)), append(namespaces, ref.Namespace), append(names, ref.Name), append(runs, id)
+		}
 	}
-	for _, d := range r.Datasets {
-		add(store.DatasetHop, d.Ref, nil)
+	for _, r := range events {
+		if r.Job != nil {
+			add(store.JobHop, r.Job.Ref, r.Run)
+		}
+		for _, d := range r.Datasets {
+			add(store.DatasetHop, d.Ref, nil)
+		}
 	}
-	tag, err := tx.Exec(ctx, `INSERT INTO changes (part, kind, namespace, name, run)
+	b.Queue(`INSERT INTO changes (part, kind, namespace, name, run)
 SELECT p.part, n.kind, n.namespace, n.name, n.run
 FROM change_parts p, unnest($1::text[], $2::text[], $3::text[], $4::uuid[]) AS n(kind, namespace, name, run)
-WHERE p.closed_by IS NULL`, kinds, namespaces, names, runs)
-	if err == nil && tag.RowsAffected() != int64(len(kinds)) {
-		err = fmt.Errorf("%d of %d changes noted: change_parts has no open part", tag.RowsAffected(), len(kinds))
-	}
-	return err
+WHERE p.closed_by IS NULL`, kinds, namespaces, names, runs).Exec(func(tag pgconn.CommandTag) error {
+		if tag.RowsAffected() != int64(len(kinds)) {
+			return fmt.Errorf("%d of %d changes noted: change_parts has no open part", tag.RowsAffected(), len(kinds))
+		}
+		return nil
+	})
 }
 
 // changesSQL reads what a snapshot, $1, did not see: the transactions that

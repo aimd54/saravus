@@ -20,6 +20,7 @@ import (
 
 	"github.com/aimd54/saravus/internal/lineage"
 	"github.com/aimd54/saravus/internal/store"
+	"github.com/aimd54/saravus/internal/store/merge"
 	"github.com/aimd54/saravus/internal/store/postgres/pgtest"
 	"github.com/aimd54/saravus/internal/store/storetest"
 )
@@ -148,7 +149,12 @@ func TestARunRecordedBelowOneThatIsChanging(t *testing.T) {
 	failed := event("above", 1, lineage.Fail)
 	failed.Run.Error = "no space left"
 	tx := begin(t, s)
-	if err := errors.Join(applyRun(context.Background(), tx, failed.Job.Ref, *failed.Run, failed.Time), note(context.Background(), tx, failed)); err != nil {
+	b := &pgx.Batch{}
+	rows := merge.New()
+	rows.Apply(failed)
+	writeRuns(b, rows)
+	note(b, []store.Record{failed})
+	if err := tx.SendBatch(context.Background(), b).Close(); err != nil {
 		t.Fatal(err)
 	}
 	below := event("below", 2, lineage.Fail)

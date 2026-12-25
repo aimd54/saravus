@@ -45,7 +45,7 @@ serves nothing but the page, so it can be one that Prometheus reaches.
 | all | `saravus_started` | none | whether the role has what it needs to work: 0 while it waits for the database's schema, or for `web` until its first load of the graph is over |
 | all | `process_*` | none | memory, CPU, open files and start time of the process |
 | intake | `saravus_intake_events_total` | `outcome`, `reason` | how many events are recorded, repeated, refused or failed, and why |
-| intake | `saravus_store_record_duration_seconds` | none | how long saving one event takes, failures included |
+| intake | `saravus_store_record_duration_seconds` | none | how long saving one event takes, with its wait for the events before it, failures included |
 | intake | `saravus_store_task_runs_total` | `task`, `result` | whether pruning and rotating succeed |
 | intake | `saravus_store_task_last_success_timestamp_seconds` | `task` | when each last did; 0 if never since the start |
 | web | `saravus_web_draw_duration_seconds` | `view` | how long drawing takes |
@@ -92,8 +92,9 @@ last two have a `reason`:
 
 | `reason` | Outcome | Meaning |
 |---|---|---|
-| `store_unreachable` | failed | Postgres cannot be reached |
+| `store_unreachable` | failed | Postgres cannot be reached, or the event was not saved within 5 seconds |
 | `not_started` | failed | intake has not brought the database's schema up to date yet |
+| `queue_full` | failed | events come faster than Postgres saves them, and 64 MB of them wait in this `intake` |
 | `issuer_unreachable` | failed | the sender's issuer gives no keys |
 | `not_stored` | failed | Postgres refused the event for a reason nobody expected; intake's log has it |
 | `not_json` | refused | not declared as JSON |
@@ -213,10 +214,10 @@ with every connection in use for 5 seconds looks the same.
 Intake answers 5xx to events it had no reason to refuse. The reason says
 where to look.
 
-First: for `store_unreachable`, see SaravusStoreUnreachable, and for
-`not_started`, SaravusNotStarted. For `issuer_unreachable`, ask the issuer's
-key address from intake's network. For `not_stored`, read the lines `event not
-stored` in intake's log.
+First: for `store_unreachable`, see SaravusStoreUnreachable; for
+`not_started`, SaravusNotStarted; for `queue_full`, SaravusEventsSlow. For
+`issuer_unreachable`, ask the issuer's key address from intake's network. For
+`not_stored`, read the lines `event not stored` in intake's log.
 
 ### SaravusEventsRefused
 
@@ -233,9 +234,10 @@ own; `job_claimed` to two teams using one job name.
 1 event in 20 takes over a second to save. At 5 seconds intake gives up and
 answers 503.
 
-First: compare `saravus_store_pool_connections{state="in_use"}` with the
-maximum. If all are in use, look in Postgres for sessions waiting on a lock
-or on the disk. A migration that builds an index makes events wait too.
+First: look at `saravus_store_pool_connections{state="in_use"}`. Each `intake`
+saves events over four connections, whatever the maximum. If four stay in
+use, look in Postgres for sessions waiting on a lock or on the disk. A
+migration that builds an index makes events wait too.
 
 ### SaravusNothingRecorded
 

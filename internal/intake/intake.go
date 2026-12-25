@@ -216,6 +216,11 @@ func (h *handler) lineage(w http.ResponseWriter, r *http.Request) {
 		log.Warn("event refused", "reason", err.Error())
 		refuse(w, http.StatusBadRequest, store.ErrInvalid.Error())
 		return
+	case errors.Is(err, store.ErrFull):
+		log.Error("event not stored", "err", err)
+		w.Header().Set("Retry-After", retryAfter)
+		refuse(w, http.StatusServiceUnavailable, store.ErrFull.Error())
+		return
 	case errors.Is(err, store.ErrUnavailable):
 		log.Error("event not stored", "err", err)
 		w.Header().Set("Retry-After", retryAfter)

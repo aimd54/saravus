@@ -51,6 +51,8 @@ var (
 	ErrInvalid = errors.New("the event cannot be recorded")
 	// ErrUnavailable reports a store that cannot be reached.
 	ErrUnavailable = errors.New("the store cannot be reached")
+	// ErrFull reports an event that found too many others waiting.
+	ErrFull = errors.New("too many events wait to be recorded")
 )
 
 const (
@@ -112,6 +114,12 @@ type Record struct {
 	Edges []EdgeClaim
 	// Run is set for a run event.
 	Run *RunUpdate
+}
+
+// Recorded is what became of one event: what Record returns for it.
+type Recorded struct {
+	Stored bool
+	Err    error
 }
 
 // Check refuses, with ErrInvalid, what Postgres cannot hold: a job or
@@ -387,6 +395,11 @@ type Store interface {
 	// for one Record.Check refuses, and ErrClaimed before anything else
 	// for an event that may not write to its job.
 	Record(ctx context.Context, r Record) (bool, error)
+	// RecordAll applies events in the order given and says what became of
+	// each. It leaves the rows and gives the answers that Record would for
+	// one after the other, whatever the events around each. Events that
+	// cannot be saved for no fault of their own may take others with them.
+	RecordAll(ctx context.Context, rs []Record) []Recorded
 	// Graph returns every dataset, job and edge, each list ordered by
 	// FirstSeen, then namespace, then name.
 	Graph(ctx context.Context) (Graph, error)

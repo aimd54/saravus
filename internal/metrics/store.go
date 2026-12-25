@@ -32,7 +32,7 @@ func (m *Metrics) Recording(ctx context.Context, st Postgres) Postgres {
 	r := &recording{
 		Postgres: st,
 		record: prometheus.NewHistogram(prometheus.HistogramOpts{
-			Name: "saravus_store_record_duration_seconds", Help: "Time to save one event, whether or not that succeeded.",
+			Name: "saravus_store_record_duration_seconds", Help: "Time to save one event, its wait for others included, whether or not that succeeded.",
 			Buckets: []float64{.001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5},
 		}),
 		runs: prometheus.NewCounterVec(prometheus.CounterOpts{

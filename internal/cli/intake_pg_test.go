@@ -289,9 +289,9 @@ ownership:
 	}
 }
 
-// An event being saved when the command is asked to stop is saved and
-// answered.
-func TestIntakeFinishesTheEventItIsSaving(t *testing.T) {
+// The event being saved when the command is asked to stop, and those that
+// wait behind it, are saved and answered.
+func TestIntakeSavesWhatWaitsBeforeItStops(t *testing.T) {
 	ctx, db := context.Background(), pgtest.NewDB(t)
 	t.Setenv("SARAVUS_DATABASE_URL", db)
 	iss := sendertest.NewIssuer(t)
@@ -338,11 +338,13 @@ ownership:
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, _ := http.NewRequest(http.MethodPost, url+"/api/v1/lineage", bytes.NewReader(ev))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+iss.Workload(t, "team-sales", "saravus"))
-	answered := make(chan string, 1)
-	go func() {
+	const behind = 20
+	token, answered := iss.Workload(t, "team-sales", "saravus"), make(chan string, 1+behind)
+	runID := regexp.MustCompile(`("runId":\s*"[^"]*)[0-9a-f]{4}"`)
+	send := func(n int) {
+		req, _ := http.NewRequest(http.MethodPost, url+"/api/v1/lineage", bytes.NewReader(runID.ReplaceAll(ev, fmt.Appendf(nil, `${1}%04x"`, n))))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
 		res, err := http.DefaultClient.Do(req)
 		if err != nil {
 			answered <- err.Error()
@@ -350,7 +352,8 @@ ownership:
 		}
 		_ = res.Body.Close()
 		answered <- res.Status
-	}()
+	}
+	go send(0)
 	for deadline := time.Now().Add(4 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		var waiting int
 		if err := lock.QueryRow(ctx, "SELECT count(*) FROM pg_locks WHERE NOT granted AND relation = 'jobs'::regclass").Scan(&waiting); err != nil {
@@ -363,6 +366,10 @@ ownership:
 			t.Fatal("no event waits for the table")
 		}
 	}
+	for n := range behind {
+		go send(n + 1)
+	}
+	time.Sleep(300 * time.Millisecond)
 	stop()
 	select {
 	case got := <-answered:
@@ -372,8 +379,10 @@ ownership:
 	if err := lock.Rollback(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got := <-answered; got != "200 OK" {
-		t.Fatalf("answered %q, want 200 OK", got)
+	for range 1 + behind {
+		if got := <-answered; got != "200 OK" {
+			t.Errorf("answered %q, want 200 OK", got)
+		}
 	}
 	if code := <-exited; code != 0 {
 		t.Fatalf("exited %d: %s", code, errb.String())
@@ -382,8 +391,8 @@ ownership:
 	if err := c.QueryRow(ctx, "SELECT count(*) FROM events").Scan(&events); err != nil {
 		t.Fatal(err)
 	}
-	if events != 1 {
-		t.Fatalf("%d events saved, want 1", events)
+	if events != 1+behind {
+		t.Fatalf("%d events saved, want %d", events, 1+behind)
 	}
 }
 

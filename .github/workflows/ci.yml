@@ -212,7 +212,10 @@ jobs:
       - name: Run the store's tests against Postgres
         env:
           SARAVUS_TEST_POSTGRES: postgres://postgres:saravus@127.0.0.1:5432/postgres?sslmode=disable
-        run: go test -race -count=1 -timeout 10m -tags postgres ./internal/store/postgres/... ./internal/cli/... ./internal/relay/... ./internal/replay/...
+        # The second command crashes the server, so it runs alone.
+        run: |
+          go test -race -count=1 -timeout 10m -tags postgres ./internal/store/postgres/... ./internal/cli/... ./internal/relay/... ./internal/replay/...
+          go test -race -count=1 -timeout 5m -tags postgres,crash -run 'SurvivesACrash$' ./internal/store/postgres
 
   senders:
     name: Token providers

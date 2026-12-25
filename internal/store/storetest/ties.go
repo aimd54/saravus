@@ -180,8 +180,9 @@ func tiedEventsGiveTheSameRowsInAnyOrder(t *testing.T, s store.Store) {
 					r.Key, r.Job, r.Run = r.Key+RunID(n), &claim, &u
 					r.Datasets = []store.Dataset{{Ref: ds, Team: r.Datasets[0].Team, Topic: r.Datasets[0].Topic}}
 					r.Edges = []store.EdgeClaim{{Dataset: ds, Access: store.Writes}}
-					recordAll(t, s, []store.Record{r})
+					order[i] = r
 				}
+				recordAll(t, s, order)
 				want := tiedRow{
 					Dataset: store.Dataset{Ref: ds, Team: owner.Unowned, FirstSeen: first, LastSeen: store.Minute(last)},
 					Job:     store.Job{Ref: job, Team: "team-sales", Kind: store.Batch, FirstSeen: first, LastSeen: store.Minute(last)},

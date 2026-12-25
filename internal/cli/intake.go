@@ -19,6 +19,7 @@ import (
 	"github.com/aimd54/saravus/internal/intake"
 	"github.com/aimd54/saravus/internal/metrics"
 	"github.com/aimd54/saravus/internal/owner"
+	"github.com/aimd54/saravus/internal/recorder"
 	"github.com/aimd54/saravus/internal/sender"
 	"github.com/aimd54/saravus/internal/store"
 	"github.com/aimd54/saravus/internal/store/postgres"
@@ -72,7 +73,12 @@ func newIntakeCmd() *cobra.Command {
 			ctx, cancel := context.WithCancel(ctx)
 			defer cancel()
 			log := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), nil))
-			kept := m.Recording(ctx, st)
+			// Requests have ended when serve returns, or given up on: the
+			// events they left are saved before the store closes. The handler
+			// gives the recorder none until started is set.
+			rec := recorder.New(st)
+			defer rec.Close()
+			kept := m.Recording(ctx, grouped{st, rec})
 			var started atomic.Bool
 			h := intake.New(intake.Options{
 				Verifier: v, Owners: rules, Listed: owner.List(cfg.Senders), Aliases: aliases, Store: kept, Started: started.Load, Log: log,

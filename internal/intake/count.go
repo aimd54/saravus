@@ -54,6 +54,7 @@ var (
 		store.ErrClaimed.Error():     {Refused, "job_claimed"},
 		noIssuer:                     {Failed, "issuer_unreachable"},
 		store.ErrUnavailable.Error(): {Failed, "store_unreachable"},
+		store.ErrFull.Error():        {Failed, "queue_full"},
 		notStored:                    {Failed, "not_stored"},
 		notStarted:                   {Failed, "not_started"},
 	}

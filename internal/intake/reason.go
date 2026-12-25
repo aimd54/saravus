@@ -28,7 +28,7 @@ const (
 var reasons = []string{notJSON, lateBody, badBody, noToken, badToken, overRate, noIssuer, notStored, notStarted, tooLarge,
 	errNotListed.Error(), errBadTeam.Error(), errOutside.Error(), errKept.Error(),
 	owner.ErrNoTeam.Error(), owner.ErrNotMember.Error(), lineage.ErrInvalid.Error(),
-	store.ErrClaimed.Error(), store.ErrInvalid.Error(), store.ErrUnavailable.Error()}
+	store.ErrClaimed.Error(), store.ErrInvalid.Error(), store.ErrUnavailable.Error(), store.ErrFull.Error()}
 
 // Reason gives the refusal of intake's own that msg begins with, or
 // nothing. A sender may log it: whatever follows, or anything else, can be

@@ -14,127 +14,50 @@ import (
 	"time"
 
 	"github.com/aimd54/saravus/internal/lineage"
-	"github.com/aimd54/saravus/internal/owner"
 	"github.com/aimd54/saravus/internal/store"
+	"github.com/aimd54/saravus/internal/store/merge"
 )
-
-// recordedJob is a recorded job with the listed sender that first recorded
-// it, empty for any other, and the time of the event its kind and
-// integration come from, zero when no event gave them.
-type recordedJob struct {
-	store.Job
-	sender string
-	kindAt time.Time
-}
-
-// recordedRun is a recorded run with the event times its parent, nominal
-// start and engine ID came from.
-type recordedRun struct {
-	store.Run
-	parentAt, nominalAt, engineAt time.Time
-}
-
-// runKey is a run's identity.
-type runKey struct {
-	id  string
-	job lineage.Ref
-}
-
-type edgeKey struct {
-	job, dataset lineage.Ref
-	access       store.Access
-}
 
 // Store is safe for concurrent use.
 type Store struct {
-	mu       sync.Mutex
-	events   map[string]store.Event
-	datasets map[lineage.Ref]*store.Dataset
-	jobs     map[lineage.Ref]*recordedJob
-	edges    map[edgeKey]*store.Edge
-	runs     map[runKey]*recordedRun
-	changes  changes
+	mu      sync.Mutex
+	events  map[string]store.Event
+	rows    *merge.Rows
+	changes changes
 }
 
 // New returns an empty store.
 func New() *Store {
-	return &Store{
-		events: map[string]store.Event{}, datasets: map[lineage.Ref]*store.Dataset{},
-		jobs: map[lineage.Ref]*recordedJob{}, edges: map[edgeKey]*store.Edge{},
-		runs: map[runKey]*recordedRun{}, changes: newChanges(),
-	}
+	return &Store{events: map[string]store.Event{}, rows: merge.New(), changes: newChanges()}
 }
 
-func us(t time.Time) time.Time { return t.UTC().Truncate(time.Microsecond) }
-
-func usp(t *time.Time) *time.Time {
-	if t == nil {
-		return nil
-	}
-	v := us(*t)
-	return &v
+func (s *Store) Record(ctx context.Context, r store.Record) (bool, error) {
+	out := s.RecordAll(ctx, []store.Record{r})[0]
+	return out.Stored, out.Err
 }
 
-func (s *Store) Record(_ context.Context, r store.Record) (bool, error) {
+func (s *Store) RecordAll(_ context.Context, rs []store.Record) []store.Recorded {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]store.Recorded, len(rs))
+	for i, r := range rs {
+		out[i].Stored, out[i].Err = s.record(r)
+	}
+	return out
+}
+
+func (s *Store) record(r store.Record) (bool, error) {
 	if err := r.Check(); err != nil {
 		return false, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if r.Job != nil {
-		// A new job is its first event's own.
-		team, sender := r.Team, r.JobSender()
-		if j, ok := s.jobs[r.Job.Ref]; ok {
-			team, sender = j.Team, j.sender
-		}
-		if !r.MayWrite(team, sender) {
-			return false, store.ErrClaimed
-		}
+	if err := s.rows.Allow(r); err != nil {
+		return false, err
 	}
 	if _, ok := s.events[r.Key]; ok {
 		return false, nil
 	}
-	t, minute := us(r.Time), store.Minute(r.Time)
-	// Checks are done; nothing below fails.
-	for _, d := range r.Datasets {
-		cur, ok := s.datasets[d.Ref]
-		if !ok {
-			cur = &store.Dataset{Ref: d.Ref, Team: d.Team, Topic: d.Topic, FirstSeen: t, LastSeen: minute}
-			s.datasets[d.Ref] = cur
-		}
-		if cmp.Or(minute.Compare(cur.LastSeen), byOwner(d, *cur)) > 0 {
-			cur.Team, cur.Topic = d.Team, d.Topic
-		}
-		cur.FirstSeen, cur.LastSeen = minT(cur.FirstSeen, t), maxT(cur.LastSeen, minute)
-	}
-	if r.Job != nil {
-		j, ok := s.jobs[r.Job.Ref]
-		if !ok {
-			j = &recordedJob{Job: store.Job{Ref: r.Job.Ref, Team: r.Team, Kind: store.Batch, FirstSeen: t, LastSeen: minute}, sender: r.JobSender()}
-			s.jobs[r.Job.Ref] = j
-		}
-		if j.Team == owner.Unowned {
-			j.Team = r.Team
-		}
-		if r.Job.Kind != "" && cmp.Or(t.Compare(j.kindAt),
-			cmp.Compare(r.Job.Kind, j.Kind), cmp.Compare(r.Job.Integration, j.Integration)) > 0 {
-			j.Kind, j.Integration, j.kindAt = r.Job.Kind, r.Job.Integration, t
-		}
-		j.FirstSeen, j.LastSeen = minT(j.FirstSeen, t), maxT(j.LastSeen, minute)
-		for _, e := range r.Edges {
-			k := edgeKey{r.Job.Ref, e.Dataset, e.Access}
-			cur, ok := s.edges[k]
-			if !ok {
-				cur = &store.Edge{Job: k.job, Dataset: k.dataset, Access: k.access, FirstSeen: t, LastSeen: t}
-				s.edges[k] = cur
-			}
-			cur.FirstSeen, cur.LastSeen = minT(cur.FirstSeen, t), maxT(cur.LastSeen, t)
-		}
-	}
-	if r.Run != nil {
-		s.applyRun(r.Job.Ref, *r.Run, t)
-	}
-	s.events[r.Key] = store.Event{Key: r.Key, ReceivedAt: us(r.ReceivedAt), Time: t, Sender: r.Sender, Team: r.Team, Raw: slices.Clone(r.Raw)}
+	s.rows.Apply(r)
+	s.events[r.Key] = store.Event{Key: r.Key, ReceivedAt: merge.Micros(r.ReceivedAt), Time: merge.Micros(r.Time), Sender: r.Sender, Team: r.Team, Raw: slices.Clone(r.Raw)}
 	if r.Job != nil {
 		id := ""
 		if r.Run != nil {
@@ -146,84 +69,6 @@ func (s *Store) Record(_ context.Context, r store.Record) (bool, error) {
 		s.changes.note(store.HopRef{Kind: store.DatasetHop, Ref: d.Ref}, "")
 	}
 	return true, nil
-}
-
-func (s *Store) applyRun(job lineage.Ref, u store.RunUpdate, t time.Time) {
-	k := runKey{u.ID, job}
-	run, ok := s.runs[k]
-	if !ok {
-		run = &recordedRun{Run: store.Run{ID: u.ID, Job: job}}
-		s.runs[k] = run
-	}
-	if u.Parent != "" && (run.Parent == "" || cmp.Or(t.Compare(run.parentAt), cmp.Compare(u.Parent, run.Parent),
-		cmp.Compare(u.ParentJob.Namespace, run.ParentJob.Namespace), cmp.Compare(u.ParentJob.Name, run.ParentJob.Name)) > 0) {
-		run.Parent, run.ParentJob, run.parentAt = u.Parent, u.ParentJob, t
-	}
-	if n := usp(u.NominalStart); n != nil && (run.NominalStart == nil || cmp.Or(t.Compare(run.nominalAt), n.Compare(*run.NominalStart)) > 0) {
-		run.NominalStart, run.nominalAt = n, t
-	}
-	if u.EngineID != "" && (run.EngineID == "" || cmp.Or(t.Compare(run.engineAt), cmp.Compare(u.EngineID, run.EngineID)) > 0) {
-		run.EngineID, run.engineAt = u.EngineID, t
-	}
-	switch u.Type {
-	case lineage.Start:
-		if run.Start == nil || t.Before(*run.Start) {
-			run.Start = &t
-		}
-	case lineage.Complete, lineage.Fail, lineage.Abort:
-		outcome := map[lineage.Type]store.Outcome{lineage.Complete: store.Completed, lineage.Fail: store.Failed, lineage.Abort: store.Aborted}[u.Type]
-		end := store.Run{End: &t, Outcome: outcome, Error: u.Error, Rows: u.Rows}
-		if run.End == nil || byEnd(end, run.Run) > 0 {
-			run.End, run.Outcome, run.Error, run.Rows = end.End, end.Outcome, end.Error, end.Rows
-		}
-	}
-}
-
-// byOwner orders what two events of one minute say of a dataset: a team
-// over none, then by value.
-func byOwner(a, b store.Dataset) int {
-	return cmp.Or(compareBool(a.Team != owner.Unowned, b.Team != owner.Unowned),
-		cmp.Compare(a.Team, b.Team), compareBool(a.Topic, b.Topic))
-}
-
-// byEnd orders two ends of a run, the one to keep last: a FAIL or an ABORT
-// over a COMPLETE, then the later one, then by value.
-func byEnd(a, b store.Run) int {
-	return cmp.Or(compareBool(a.Outcome != store.Completed, b.Outcome != store.Completed),
-		a.End.Compare(*b.End), cmp.Compare(a.Outcome, b.Outcome), cmp.Compare(a.Error, b.Error), byRows(a.Rows, b.Rows))
-}
-
-// byRows orders any count over none.
-func byRows(a, b *int64) int {
-	if a == nil || b == nil {
-		return compareBool(a != nil, b != nil)
-	}
-	return cmp.Compare(*a, *b)
-}
-
-// compareBool orders false before true, as Postgres does.
-func compareBool(a, b bool) int {
-	switch {
-	case a == b:
-		return 0
-	case a:
-		return 1
-	}
-	return -1
-}
-
-func minT(a, b time.Time) time.Time {
-	if b.Before(a) {
-		return b
-	}
-	return a
-}
-
-func maxT(a, b time.Time) time.Time {
-	if b.After(a) {
-		return b
-	}
-	return a
 }
 
 func bySeen[T any](seen func(T) time.Time, ref func(T) lineage.Ref) func(a, b T) int {
@@ -245,17 +90,17 @@ func (s *Store) graph(named func(store.HopRef) bool) store.Graph {
 	job := func(r lineage.Ref) bool { return named(store.HopRef{Kind: store.JobHop, Ref: r}) }
 	dataset := func(r lineage.Ref) bool { return named(store.HopRef{Kind: store.DatasetHop, Ref: r}) }
 	g := store.Graph{Datasets: []store.Dataset{}, Jobs: []store.Job{}, Edges: []store.Edge{}}
-	for _, d := range s.datasets {
+	for _, d := range s.rows.Datasets {
 		if dataset(d.Ref) {
 			g.Datasets = append(g.Datasets, *d)
 		}
 	}
-	for _, j := range s.jobs {
+	for _, j := range s.rows.Jobs {
 		if job(j.Ref) {
 			g.Jobs = append(g.Jobs, j.Job)
 		}
 	}
-	for _, e := range s.edges {
+	for _, e := range s.rows.Edges {
 		if job(e.Job) || dataset(e.Dataset) {
 			g.Edges = append(g.Edges, *e)
 		}
@@ -269,11 +114,11 @@ func (s *Store) graph(named func(store.HopRef) bool) store.Graph {
 func (s *Store) Owners(context.Context) (map[store.HopRef]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	owners := make(map[store.HopRef]string, len(s.datasets)+len(s.jobs))
-	for r, d := range s.datasets {
+	owners := make(map[store.HopRef]string, len(s.rows.Datasets)+len(s.rows.Jobs))
+	for r, d := range s.rows.Datasets {
 		owners[store.HopRef{Kind: store.DatasetHop, Ref: r}] = d.Team
 	}
-	for r, j := range s.jobs {
+	for r, j := range s.rows.Jobs {
 		owners[store.HopRef{Kind: store.JobHop, Ref: r}] = j.Team
 	}
 	return owners, nil
@@ -306,10 +151,10 @@ func (s *Store) teams(refs []store.HopRef) map[store.HopRef]string {
 	out := make(map[store.HopRef]string, len(refs))
 	for _, r := range refs {
 		if r.Kind == store.JobHop {
-			if j, ok := s.jobs[r.Ref]; ok {
+			if j, ok := s.rows.Jobs[r.Ref]; ok {
 				out[r] = j.Team
 			}
-		} else if d, ok := s.datasets[r.Ref]; ok {
+		} else if d, ok := s.rows.Datasets[r.Ref]; ok {
 			out[r] = d.Team
 		}
 	}
@@ -366,7 +211,7 @@ func (s *Store) Runs(_ context.Context, job lineage.Ref, limit int) ([]store.Run
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := []store.Run{}
-	for _, r := range s.runs {
+	for _, r := range s.rows.Runs {
 		if r.Job == job {
 			out = append(out, r.Run)
 		}
@@ -392,7 +237,7 @@ func (s *Store) jobRuns(job lineage.Ref, limit int) []store.JobRun {
 // over the runs.
 func (s *Store) runsOf(wanted func(lineage.Ref) bool, limit int) map[lineage.Ref][]store.JobRun {
 	out := map[lineage.Ref][]store.JobRun{}
-	for _, r := range s.runs {
+	for _, r := range s.rows.Runs {
 		if !wanted(r.Job) {
 			continue
 		}
@@ -407,7 +252,7 @@ func (s *Store) runsOf(wanted func(lineage.Ref) bool, limit int) map[lineage.Ref
 		out[job] = rs[:min(limit, len(rs))]
 		for i, r := range out[job] {
 			if r.Reason != "" {
-				out[job][i].ReasonTeam = s.jobs[r.ReasonJob].Team
+				out[job][i].ReasonTeam = s.rows.Jobs[r.ReasonJob].Team
 			}
 		}
 	}
@@ -421,8 +266,8 @@ func (s *Store) AllJobRuns(_ context.Context, limit int) (map[lineage.Ref][]stor
 }
 
 // above is the key of r's parent, and false when r names none with its job.
-func above(r store.Run) (runKey, bool) {
-	return runKey{r.Parent, r.ParentJob}, r.Parent != "" && r.ParentJob.Name != ""
+func above(r store.Run) (merge.RunKey, bool) {
+	return merge.RunKey{ID: r.Parent, Job: r.ParentJob}, r.Parent != "" && r.ParentJob.Name != ""
 }
 
 // climb reads the runs above r. It reports false when one of them is a run
@@ -438,8 +283,8 @@ func (s *Store) climb(r store.Run) (store.JobRun, bool) {
 	at := r
 	for range store.MaxParents {
 		k, named := above(at)
-		p, ok := s.runs[k]
-		if !named || !ok || k == (runKey{r.ID, r.Job}) {
+		p, ok := s.rows.Runs[k]
+		if !named || !ok || k == (merge.RunKey{ID: r.ID, Job: r.Job}) {
 			break
 		}
 		if p.Job == r.Job {
@@ -481,42 +326,42 @@ func (s *Store) Prune(_ context.Context, now time.Time) (store.Pruned, error) {
 			p.Events++
 		}
 	}
-	for k, r := range s.runs {
+	for k, r := range s.rows.Runs {
 		// A run with neither time goes with its job, as Postgres's
 		// foreign key takes it.
 		if t := latest(&r.Run); !t.IsZero() && t.Before(old) {
-			delete(s.runs, k)
-			s.changes.note(store.HopRef{Kind: store.JobHop, Ref: r.Job}, k.id)
+			delete(s.rows.Runs, k)
+			s.changes.note(store.HopRef{Kind: store.JobHop, Ref: r.Job}, k.ID)
 			p.Runs++
 		}
 	}
 	named := map[lineage.Ref]bool{}
-	for k, e := range s.edges {
+	for k, e := range s.rows.Edges {
 		if e.LastSeen.Before(old) {
-			delete(s.edges, k)
-			s.changes.note(store.HopRef{Kind: store.JobHop, Ref: k.job}, "")
-			s.changes.note(store.HopRef{Kind: store.DatasetHop, Ref: k.dataset}, "")
+			delete(s.rows.Edges, k)
+			s.changes.note(store.HopRef{Kind: store.JobHop, Ref: k.Job}, "")
+			s.changes.note(store.HopRef{Kind: store.DatasetHop, Ref: k.Dataset}, "")
 			p.Edges++
 			continue
 		}
 		named[e.Job], named[e.Dataset] = true, true
 	}
-	for k, j := range s.jobs {
+	for k, j := range s.rows.Jobs {
 		if j.LastSeen.Before(old) && !named[k] {
-			delete(s.jobs, k)
+			delete(s.rows.Jobs, k)
 			s.changes.note(store.HopRef{Kind: store.JobHop, Ref: k}, "")
 			p.Jobs++
-			for rk := range s.runs {
-				if rk.job == k {
-					delete(s.runs, rk) // not counted, as a cascade is not
-					s.changes.note(store.HopRef{Kind: store.JobHop, Ref: k}, rk.id)
+			for rk := range s.rows.Runs {
+				if rk.Job == k {
+					delete(s.rows.Runs, rk) // not counted, as a cascade is not
+					s.changes.note(store.HopRef{Kind: store.JobHop, Ref: k}, rk.ID)
 				}
 			}
 		}
 	}
-	for k, d := range s.datasets {
+	for k, d := range s.rows.Datasets {
 		if d.LastSeen.Before(old) && !named[k] {
-			delete(s.datasets, k)
+			delete(s.rows.Datasets, k)
 			s.changes.note(store.HopRef{Kind: store.DatasetHop, Ref: k}, "")
 			p.Datasets++
 		}

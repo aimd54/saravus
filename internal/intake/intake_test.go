@@ -276,6 +276,30 @@ type down struct{ store.Store }
 func (down) Record(context.Context, store.Record) (bool, error) { return false, store.ErrUnavailable }
 func (down) Ping(context.Context) error                         { return store.ErrUnavailable }
 
+type full struct{ store.Store }
+
+func (full) Record(context.Context, store.Record) (bool, error) { return false, store.ErrFull }
+
+// Before intake has started, the queue is not asked.
+func TestATooLongQueueAnswers503(t *testing.T) {
+	var c counts
+	started := false
+	r := newRig(t, func(o *intake.Options) {
+		o.Store, o.Count, o.Started = full{memory.New()}, c.add, func() bool { return started }
+	})
+	if code, _, answer := r.post(t, r.token(t, "team-sales"), body(t, "0007-spark")); code != http.StatusServiceUnavailable || !strings.Contains(answer, "still starting") {
+		t.Fatalf("before the start: %d %s", code, answer)
+	}
+	started = true
+	code, h, answer := r.post(t, r.token(t, "team-sales"), body(t, "0007-spark"))
+	if code != http.StatusServiceUnavailable || h.Get("Retry-After") != "5" || !strings.Contains(answer, "too many events wait") {
+		t.Fatalf("%d %q %s", code, h.Get("Retry-After"), answer)
+	}
+	if got := c.taken(); !slices.Equal(got, []intake.Result{{Outcome: "failed", Reason: "not_started"}, {Outcome: "failed", Reason: "queue_full"}}) {
+		t.Errorf("counted %+v", got)
+	}
+}
+
 func TestAStoreThatCannotBeReached(t *testing.T) {
 	r := newRig(t, func(o *intake.Options) { o.Store = down{memory.New()} })
 	code, h, answer := r.post(t, r.token(t, "team-sales"), body(t, "0007-spark"))

@@ -7,6 +7,7 @@ package storesrc_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"sync"
@@ -17,10 +18,15 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/aimd54/saravus/internal/health"
+	"github.com/aimd54/saravus/internal/journey"
+	"github.com/aimd54/saravus/internal/lineage"
+	"github.com/aimd54/saravus/internal/recorder"
 	"github.com/aimd54/saravus/internal/store"
 	"github.com/aimd54/saravus/internal/store/postgres"
 	"github.com/aimd54/saravus/internal/store/postgres/pgtest"
+	"github.com/aimd54/saravus/internal/store/storetest"
 	"github.com/aimd54/saravus/internal/storesrc"
+	"github.com/aimd54/saravus/internal/view"
 )
 
 func openPostgres(t testing.TB) (*postgres.Store, string) {
@@ -159,4 +165,144 @@ func TestComparingBesideEventsReportsNothing(t *testing.T) {
 		t.Errorf("%v are not held as recorded: %v", differ, err)
 	}
 	t.Logf("%d events recorded meanwhile", recorded.Load())
+}
+
+// batches counts the events saved together with others.
+type batches struct {
+	*postgres.Store
+	together atomic.Int64
+}
+
+func (b *batches) RecordAll(ctx context.Context, rs []store.Record) []store.Recorded {
+	if len(rs) > 1 {
+		b.together.Add(int64(len(rs)))
+	}
+	return b.Store.RecordAll(ctx, rs)
+}
+
+// Events come together, many in one minute, while the list of changes is
+// read. Each open journey is sent what they change and nothing twice, and the
+// graph holds what is recorded.
+func TestEventsSavedInGroupsReachOpenJourneys(t *testing.T) {
+	st, _ := openPostgres(t)
+	b, c := &batches{Store: st}, &clock{}
+	tale := &story{r: rand.New(rand.NewPCG(3, 28)), c: c}
+	rec := recorder.New(b)
+	defer rec.Close()
+	kept := storesrc.NewLevel(st, health.Defaults(), time.Hour, c.now)
+	beaten := tableRef("beaten")
+	// events are some of the story, and one that says that a table was written
+	// now.
+	n := 0
+	events := func() []store.Record {
+		n++
+		es := []store.Record{{Key: fmt.Sprint("beat", n), ReceivedAt: c.now(), Time: c.now(), Sender: "relay", Listed: true, Team: "team-a", Raw: []byte("{}"),
+			Job: &store.JobClaim{Ref: jobRef("team-a", "beat"), Kind: store.Batch, Integration: "SPARK"}, Run: &store.RunUpdate{ID: storetest.RunID(5000 + n), Type: lineage.Complete},
+			Datasets: []store.Dataset{{Ref: beaten, Team: "team-a"}}, Edges: []store.EdgeClaim{{Dataset: beaten, Access: store.Writes}}}}
+		for range 60 {
+			es = append(es, tale.event())
+		}
+		return es
+	}
+	// save records them at once, and turns until they are all answered.
+	save := func(es []store.Record, turned func()) {
+		var wg sync.WaitGroup
+		for _, e := range es {
+			wg.Go(func() {
+				if _, err := rec.Record(ctx, e); err != nil && !errors.Is(err, store.ErrClaimed) {
+					t.Error(err)
+				}
+			})
+		}
+		done := make(chan struct{})
+		go func() { wg.Wait(); close(done) }()
+		for {
+			select {
+			case <-done:
+				return
+			default:
+				turned()
+			}
+		}
+	}
+	for range 3 {
+		save(events(), func() { time.Sleep(time.Millisecond) })
+	}
+	kept.Level(ctx)
+	roots := []string{storesrc.DatasetID(beaten)}
+	for i := range storyJobs {
+		job, _ := storyJob(i)
+		roots = append(roots, storesrc.JobID(job), storesrc.DatasetID(tableRef(fmt.Sprintf("t%d", i))))
+	}
+	var pages []*page
+	for i, root := range roots {
+		p := &page{s: kept.Source, v: view.Viewer{Admin: true}, root: root, dir: []journey.Direction{journey.Both, journey.Upstream}[i%2], depth: 3}
+		p.open()
+		defer p.stop()
+		if ok, err := p.take(t); err != nil || !ok {
+			t.Fatalf("%s: %v, %v", p.what(), ok, err)
+		}
+		pages = append(pages, p)
+	}
+	sent := 0
+	for i := range 30 {
+		c.add(5 * time.Second)
+		beat := pages[0].shown
+		es := events()
+		save(es, func() {
+			if !kept.Turn(ctx) {
+				t.Error("a turn failed")
+			}
+			// In every other round they are looked at meanwhile.
+			for _, p := range pages {
+				if i%2 == 0 && len(p.told) > 0 {
+					if _, err := p.take(t); err != nil {
+						t.Error(err)
+					}
+				}
+			}
+		})
+		kept.Level(ctx)
+		if differ, err := kept.Differing(ctx); err != nil || len(differ) > 0 {
+			t.Fatalf("round %d: %v are not held as recorded: %v", i, differ, err)
+		}
+		for _, p := range pages {
+			if len(p.told) > 0 {
+				stale := p.shown != p.afresh(t)
+				ok, err := p.take(t)
+				if err != nil {
+					t.Fatalf("round %d, %s: %v", i, p.what(), err)
+				}
+				if ok && !stale {
+					t.Errorf("round %d, %s: sent again, and nothing changed", i, p.what())
+				}
+				if ok {
+					sent++
+				}
+			}
+			if want := p.afresh(t); p.shown != want {
+				t.Fatalf("round %d, %s:\nshows %s\n want %s", i, p.what(), p.shown, want)
+			}
+		}
+		if pages[0].shown == beat {
+			t.Errorf("round %d: the table written meanwhile is shown as before", i)
+		}
+		// A drawing made for one page has told the others that share it.
+		for _, p := range pages {
+			if ok, err := p.take(t); err != nil || ok {
+				t.Errorf("round %d, %s: sent again at once: %v", i, p.what(), err)
+			}
+		}
+		save(es, func() { time.Sleep(time.Millisecond) })
+		kept.Level(ctx)
+		for _, p := range pages {
+			if len(p.told) > 0 {
+				t.Errorf("round %d, %s: told of events that were recorded already", i, p.what())
+			}
+		}
+	}
+	t.Logf("%d sent, %d events saved together", sent, b.together.Load())
+	if sent < 100 || b.together.Load() < 1000 {
+		t.Errorf("%d sent and %d events saved together, too few to say anything", sent, b.together.Load())
+	}
 }
