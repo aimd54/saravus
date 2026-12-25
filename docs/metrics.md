@@ -171,10 +171,17 @@ begins again. Several such jobs take longer. Meanwhile look in
 disk, or a plan that `ANALYZE` on the table `runs` would mend.
 SaravusHopsUnread says how to name the job.
 
-Otherwise look in Postgres for what the migration waits for. In
-`pg_stat_activity`, a session in `pg_advisory_lock` waits for another
-saravus that migrates; that one builds an index, or waits for a lock on a
-table. Let a migration that makes progress finish.
+Otherwise a migration is under way. One process at a time migrates, and the
+others ask every quarter of a second whether it is their turn. This finds the
+one that does, and what it waits for:
+
+    SELECT a.pid, a.client_addr, a.state, a.wait_event_type, a.wait_event, a.query
+    FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+    WHERE l.locktype = 'advisory' AND l.granted AND a.datname = current_database();
+
+It builds an index, or waits for a lock on a table or, before and after an
+index built concurrently, for older transactions to end. Let a migration that
+makes progress finish.
 
 ### SaravusStoreUnreachable
 

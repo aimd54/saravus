@@ -55,6 +55,7 @@ func start(t *testing.T, args ...string) string {
 		}
 		select {
 		case code := <-done:
+			done <- code // for the cleanup
 			t.Fatalf("%v exited %d: %s", args, code, errb.String())
 		case <-time.After(50 * time.Millisecond):
 		}

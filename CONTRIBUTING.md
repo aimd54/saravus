@@ -96,6 +96,26 @@
 - Screenshots are approved images: update them with
   `make e2e-web E2E_ARGS=--update-snapshots` and review the diff.
 
+## Migrations
+
+The files in `internal/store/postgres/migrations` run in the order of their
+numbers. While they do, and until every process is replaced, the release
+before goes on using the same database.
+
+- A release adds, and the next minor release removes what the one before
+  stopped using. A release then runs on the schema of the next one.
+- Each file states the lowest migration a binary must know to run on a
+  database that has this one, on a line of its own:
+  `-- migrate: needs 10`. A file that breaks every earlier binary gives its
+  own number. The migrator refuses a file after 0010 without that line.
+- A file locks at most one table that was there before it. `make
+  test-postgres` fails on one that locks two: split it. Adding or dropping a
+  foreign key locks both of its tables.
+- An index on a table that can be large is built in a file of its own, with
+  `-- migrate: no transaction`, that holds one `CREATE INDEX CONCURRENTLY`
+  under a name not in use. Postgres cannot do that on a partitioned table.
+- A file never changes once a release has it.
+
 ## Source headers
 
 Source files, workflows and the Makefile start with:

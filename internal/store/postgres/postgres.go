@@ -115,7 +115,17 @@ func (s *Store) Record(ctx context.Context, r store.Record) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	ok, err := s.record(ctx, r)
+	if deadlocked(err) {
+		ok, err = s.record(ctx, r)
+	}
 	return ok, classify(err)
+}
+
+// deadlocked reports whether Postgres ended a transaction for others to go
+// on. Nothing of it was kept.
+func deadlocked(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Code == "40P01"
 }
 
 // claimed reports ErrClaimed when r may not write to its job.

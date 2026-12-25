@@ -280,15 +280,7 @@ func TestMigratingWhileAnEventIsRecorded(t *testing.T) {
 // migrateTo migrates to version last.
 func migrateTo(t *testing.T, s *Store, last int) {
 	t.Helper()
-	ms, err := load(migrations, "migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	files := fstest.MapFS{}
-	for _, m := range ms[:last] {
-		files[fmt.Sprintf("m/%04d_%s.sql", m.version, m.name)] = &fstest.MapFile{Data: []byte(m.sql)}
-	}
-	if err := migrate(context.Background(), s.pool, files, "m"); err != nil {
+	if err := migrate(context.Background(), s.pool, release(t, last), "m"); err != nil {
 		t.Fatal(err)
 	}
 }

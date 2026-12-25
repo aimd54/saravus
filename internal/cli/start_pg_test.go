@@ -235,6 +235,37 @@ func TestIntakeAnswersWhileItWaitsToMigrate(t *testing.T) {
 	}
 }
 
+// A role runs on a database that a later release migrated, when that release
+// says that it can.
+func TestRolesRunOnANewerDatabaseThatAllowsThem(t *testing.T) {
+	db := pgtest.NewDB(t)
+	st, err := openStore(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	c, err := pgx.Connect(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Exec(context.Background(), "INSERT INTO schema_migrations (version, name, needs) VALUES (9999, 'later', 1)"); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Close(context.Background())
+	t.Setenv("SARAVUS_DATABASE_URL", db)
+	iss := sendertest.NewIssuer(t)
+	in := start(t, "intake", "--config", salesConfig(t, iss), "--addr", "127.0.0.1:0")
+	ready(t, in)
+	if code, _, body := sparkEvent(t, iss, in)(); code != http.StatusOK || !strings.Contains(body, `"stored"`) {
+		t.Errorf("event: %d %s", code, body)
+	}
+	web := start(t, "web", "--addr", "127.0.0.1:0")
+	ready(t, web)
+	if code, body := fetch(t, web+"/api/v1/journeys"); code != http.StatusOK {
+		t.Errorf("journeys: %d %s", code, body)
+	}
+}
+
 // A database that no waiting makes usable ends either role, and so does a
 // URL that cannot be read.
 func TestWhatNoWaitingMendsEndsTheProcess(t *testing.T) {

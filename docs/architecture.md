@@ -56,9 +56,10 @@ the rest of it.
 `intake` and `web` listen before they have reached the database, and try
 again until the schema is up to date. Meanwhile `intake` answers 503 with
 `Retry-After` to every event it would record. A database they cannot use,
-such as one at a newer migration or one that refuses the password, ends them,
-and so does a configuration they cannot read. A database whose address is
-wrong looks like one that is away, and they wait for it.
+such as one at a newer migration that does not allow them or one that refuses
+the password, ends them, and so does a configuration they cannot read. A
+database whose address is wrong looks like one that is away, and they wait for
+it.
 
 `saravus intake` takes these flags:
 
@@ -662,13 +663,28 @@ store, within about an hour. Restarting `web` shows them at once.
 
 The migrator is saravus's own: numbered SQL files embedded in the
 binary, applied forward only, each in its own transaction, all under one
-session-level `pg_advisory_lock`, so replicas starting together migrate
-once. A database at a migration newer than the binary knows is refused.
+session-level advisory lock, so replicas starting together migrate once. A
+process that finds the lock taken asks for it again 4 times a second
+([ADR-0026](adr/0026-upgrades-one-release-at-a-time.md)).
+
+`schema_migrations` lists what was applied. Its column `needs` holds the
+lowest migration a binary must know to run on a database with that one; a row
+without it needs its own. A binary runs on a newer database when every
+migration it does not know allows it, and is refused otherwise. CONTRIBUTING.md
+says how a file states it.
+
 An `intake` of the previous version may be recording events meanwhile, so
-a migration locks at most one of the tables an event writes to: holding
-one and waiting for another could deadlock with an event. Events wait
-while an index is built on such a table, and get a 503 when that takes
-over 5 seconds.
+a migration locks at most one table that was there before it: holding
+one and waiting for another could deadlock with an event. A test applies each
+file to Postgres and refuses one that locks two. Should Postgres still end an
+event's transaction to undo a deadlock, intake tries the event once more.
+
+Events wait while a plain `CREATE INDEX` reads their table, and get a 503 when
+that takes over 5 seconds. A file marked to run outside a transaction builds
+its index with `CREATE INDEX CONCURRENTLY`, and events are recorded meanwhile.
+A build that fails leaves an invalid index, which the migrator drops before
+it tries again. One that Postgres finished after its process had died is
+kept.
 
 Migration 10, `run_key`, changes the key of `runs`, which an `intake` from
 before it cannot use. Stop every such `intake` before the first `intake` or
@@ -1227,7 +1243,8 @@ the last journey viewed in the tab.
   by digest, runs the tests tagged `postgres` and removes it; Docker is
   needed. Beside the contract suite, these test the migrator (twice, under
   the lock, concurrently, a newer or renamed migration, a failed one
-  leaving nothing), `intake` and `web` as commands against a real
+  leaving nothing, an index built while events are recorded and another
+  process waits, a database from before `needs`), `intake` and `web` as commands against a real
   database, `intake` through an outage at its start and a later one, and
   replaying the recorded events twice through intake,
   which must change nothing the second time. The list of changes is tested
