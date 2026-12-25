@@ -30,9 +30,14 @@ Every entry that covers a hop gives it a link, in the order of the file.
 |---|---|---|
 | A job | `{{job.name}}`, `{{job.namespace}}` | its name and namespace in lineage |
 | | `{{run.id}}` | the OpenLineage ID of its last run |
-| | `{{run.engineID}}` | the ID Flink gave its last run |
+| | `{{run.engineID}}` | the ID its engine gave its last run: a Flink job's, a Spark application's, an Airflow DAG run's or a Trino query's |
 | A dataset | `{{dataset.name}}`, `{{dataset.namespace}}` | its name and namespace, after aliases |
 | Both | `{{team}}` | the team that owns it |
+
+`{{run.engineID}}` is empty until an event of the last run gives the ID.
+It is empty too when the last run and the job's latest event come from two
+engines: an Airflow DAG and the Spark application one of its tasks starts can
+share one name, and are then one job.
 
 A placeholder of the other kind, or an unknown one, is refused at start.
 
@@ -76,7 +81,11 @@ Another version may have others.
 |---|---|---|
 | Airflow 3.4.1 | a DAG | `/dags/<DAG ID>` |
 | | a task | `/dags/<DAG ID>/tasks/<task ID>` |
+| | a DAG run | `/dags/<DAG ID>/runs/<run ID>` |
+| | a task in a DAG run | `/dags/<DAG ID>/runs/<run ID>/tasks/<task ID>` |
 | Flink 2.3.1 | a job that runs | `/#/job/running/<job ID>/overview` |
+| Spark 4.1.3's history server | an application | `/history/<application ID>/` |
+| Trino 484 | a query | `/ui/#/queries/<query ID>` |
 | Superset 6.1.0 | a dashboard | `/superset/dashboard/<dashboard ID>/` |
 
 - **Airflow** names a task's job `<DAG ID>.<task ID>`, and both IDs may hold
@@ -86,5 +95,12 @@ Another version may have others.
   gives it a link too.
 - **Flink** gives a new job ID each time a job is submitted, and the link
   follows the last run.
+- **Spark** gives the application's ID when it starts, and each job of the
+  application links to it. The history server lists an application once its
+  event log is there.
+- **Trino**'s own OpenLineage listener names each query a job of its own, and
+  `saravus relay` sends the ID of each query with its job. By default
+  Trino keeps the last 100 queries, and each for at least 15 minutes; the
+  page of an older one is gone.
 - **Superset**'s dashboards are recorded by `saravus relay`
   ([trino.md](trino.md)), which names them `12` or `Revenue (12)`.

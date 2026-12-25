@@ -6,6 +6,7 @@ package storesrc
 import (
 	"github.com/aimd54/saravus/internal/config"
 	"github.com/aimd54/saravus/internal/journey"
+	"github.com/aimd54/saravus/internal/store"
 	"github.com/aimd54/saravus/internal/view"
 )
 
@@ -18,8 +19,9 @@ func (s *Source) link(d *drawing) {
 		}
 		var to config.LinkedHop
 		if h.Job != nil {
+			last := h.Facts.Facts.Newest
 			to = config.LinkedHop{Integration: h.Job.Integration, Namespace: h.Job.Namespace, Name: h.Job.Name, Team: h.Job.Team,
-				RunID: h.Facts.Facts.Newest.ID, EngineID: h.Facts.Facts.Newest.EngineID}
+				RunID: last.ID, EngineID: store.EngineRun(last.EngineID, h.Job.Integration)}
 		} else {
 			to = config.LinkedHop{Dataset: true, Namespace: h.Dataset.Namespace, Name: h.Dataset.Name, Team: h.Dataset.Team}
 		}

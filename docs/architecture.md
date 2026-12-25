@@ -193,8 +193,10 @@ A run's outcome is its latest FAIL or ABORT, or without one its latest
 COMPLETE, since Spark follows a failed write's FAIL with a COMPLETE
 ([ADR-0010](adr/0010-a-failed-run-stays-failed.md)). An event without a
 job type leaves the job's kind and integration as they were: Flink gives
-them on START only. A nominal time is kept as the run's schedule only
-from Airflow; Trino's is the query's own start and end.
+them on START only. The ID the engine gave the run is kept from whichever
+event has it, which for Spark is not the COMPLETE; one over 1,000 bytes, or
+that holds what Postgres cannot, is left out. A nominal time is kept as the
+run's schedule only from Airflow; Trino's is the query's own start and end.
 
 The answers:
 
@@ -390,7 +392,8 @@ without it: a log line gives the query and how many were left out.
 
 Each query gives a START at its creation and a COMPLETE or FAIL at its
 end, for one run with a random UUID. They carry the rows written, except
-for a `DELETE`, and never the statement or its plan. A failure is
+for a `DELETE`, and never the statement or its plan. Both events carry the
+query's ID, in the standard `externalQuery` facet. A failure is
 described by Trino's error code and type, since its message can quote the
 query's values.
 
@@ -622,6 +625,12 @@ dataset, and the run. The notes of what changed come last (see "The list of
 changes"). Events that share rows wait for each other and do not deadlock.
 `Prune` deletes edges and datasets in that order too. Listings order text
 with `COLLATE "C"`, so the order does not depend on the database's locale.
+
+`runs.engine_id` holds the ID the engine gave a run: a Flink job ID alone, or
+the ID of a Spark application, an Airflow DAG run or a Trino query after the
+engine's integration and a slash, as in `SPARK/app-20261016021402-0007`. A
+Flink job ID holds no slash, and only those are compared with the Flink job
+that last wrote a table.
 
 Retention: raw events are kept 14 days, for debugging; runs, and edges
 and nodes not seen again, are kept a year.
@@ -989,7 +998,8 @@ a history have none. [links.md](links.md) says how to write an entry.
 
 An address must use `https`, or `http` on loopback, and write out its scheme,
 host and port, with no user. One that does not is refused at start, as is a
-placeholder that does not exist. A value is percent-encoded byte by byte, so
+placeholder that does not exist. An engine's ID fills a link only for a job
+of that engine's integration. A value is percent-encoded byte by byte, so
 that it stays the piece of the address it was put in. The interface, in `web/src/links.ts`, drops a
 link whose scheme it does not accept, and opens the others in a new tab
 without telling the tool where the reader came from.

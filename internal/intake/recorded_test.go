@@ -6,6 +6,7 @@ package intake_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"os"
 	"reflect"
@@ -239,7 +240,11 @@ func TestTheRecordingThroughIntake(t *testing.T) {
 		t.Errorf("events with a parent: %v, want %v", parents, want)
 	}
 
-	// Only Flink's runs carry an engine ID, the one its facet gives.
+	// Every run carries the ID its engine gives it, Spark's that of the
+	// application, kept from its START.
+	dagRuns := []string{"AIRFLOW/manual__2026-12-15T16:03:32.342514+00:00", "AIRFLOW/manual__2026-12-15T16:03:18.908864+00:00",
+		"AIRFLOW/scheduled__2026-12-15T00:00:00+00:00", "AIRFLOW/scheduled__2026-12-14T00:00:00+00:00", "AIRFLOW/scheduled__2026-12-13T00:00:00+00:00"}
+	applications := []string{"SPARK/local-1797350616297", "SPARK/local-1797350602335", "SPARK/local-1797350582043", "SPARK/local-1797350571045", "SPARK/local-1797350559590"}
 	engines := map[string][]string{}
 	for _, j := range g.Jobs {
 		rs, err := r.st.Runs(context.Background(), j.Ref, 100)
@@ -253,8 +258,16 @@ func TestTheRecordingThroughIntake(t *testing.T) {
 		}
 	}
 	if want := map[string][]string{
-		"ingest-orders":         {"e3e2fec7cd98b33e3d5e1cf2e9445709"},
-		"ingest-orders-failing": {"1da86c97fc63565db558a06d91c1ad94"},
+		"ingest-orders":               {"e3e2fec7cd98b33e3d5e1cf2e9445709"},
+		"ingest-orders-failing":       {"1da86c97fc63565db558a06d91c1ad94"},
+		"20261215_160357_00004_izzmi": {"TRINO/20261215_160357_00004_izzmi"},
+		"20261215_160359_00005_izzmi": {"TRINO/20261215_160359_00005_izzmi"},
+		taskJob.Name:                  dagRuns,
+		createJob.Name:                applications,
+		appendJob.Name:                applications,
+		// A DAG and its Spark application have one name.
+		dagJob.Name: slices.Concat(applications[:1], dagRuns[:1], applications[1:2], dagRuns[1:2], applications[2:3], dagRuns[2:3],
+			applications[3:4], dagRuns[3:4], applications[4:], dagRuns[4:]),
 	}; !reflect.DeepEqual(engines, want) {
 		t.Errorf("engine IDs: %v, want %v", engines, want)
 	}
@@ -361,6 +374,38 @@ func TestAFlinkJobIDThatCannotBeRecorded(t *testing.T) {
 		}
 		if !strings.Contains(r.logs.String(), "run.flink_job") {
 			t.Errorf("%s: the log does not name the facet", what)
+		}
+	}
+}
+
+// The flink_job facet counts over another engine's in the same event.
+func TestAFlinkJobIDCountsOverAnotherEngines(t *testing.T) {
+	const id = "e3e2fec7cd98b33e3d5e1cf2e9445709"
+	for facet, want := range map[string]string{
+		`"flink_job":{"_producer":"https://p.internal","_schemaURL":"https://p.internal/s","jobId":"` + id + `"},`: id,
+		"": "AIRFLOW/scheduled__2026-12-13T00:00:00+00:00",
+	} {
+		var doc map[string]any
+		if err := json.Unmarshal(body(t, "0005-airflow"), &doc); err != nil {
+			t.Fatal(err)
+		}
+		run := doc["run"].(map[string]any)
+		facets, err := json.Marshal(run["facets"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		run["facets"] = json.RawMessage("{" + facet + string(facets[1:]))
+		ev, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := newRig(t)
+		if code, _, answer := r.post(t, r.token(t, "team-sales"), ev); code != http.StatusOK {
+			t.Fatalf("%d %s", code, answer)
+		}
+		runs, err := r.st.Runs(context.Background(), dagJob, 10)
+		if err != nil || len(runs) != 1 || runs[0].EngineID != want {
+			t.Errorf("with %q: %v %+v, want the ID %s", facet, err, runs, want)
 		}
 	}
 }

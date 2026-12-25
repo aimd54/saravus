@@ -139,6 +139,9 @@ type Event struct {
 	// FlinkJobID is the flink_job run facet's jobId, in lower case; empty
 	// without one that can be recorded.
 	FlinkJobID string
+	// EngineRun is how another engine names the run; zero when the event
+	// does not say.
+	EngineRun EngineRun
 	// Job, Inputs and Outputs belong to run and job events.
 	Job     Job
 	Inputs  []Dataset
@@ -180,6 +183,9 @@ func Parse(body []byte) (Event, error) {
 	if w.Job != nil {
 		e.Job = Job{Ref: Ref{w.Job.Namespace, w.Job.Name}, Facets: decode[facets.JobFacets](w.Job.Facets, "job", &dropped)}
 	}
+	if w.Run != nil {
+		e.EngineRun = engineRun(e, w.Run.Facets, &dropped)
+	}
 	for i, d := range w.Inputs {
 		e.Inputs = append(e.Inputs, dataset(d, fmt.Sprintf("inputs[%d]", i), &dropped))
 	}
@@ -187,7 +193,7 @@ func Parse(body []byte) (Event, error) {
 		e.Outputs = append(e.Outputs, dataset(d, fmt.Sprintf("outputs[%d]", i), &dropped))
 	}
 	slices.Sort(dropped)
-	e.Dropped = dropped
+	e.Dropped = slices.Compact(dropped)
 	return e, nil
 }
 
@@ -240,7 +246,8 @@ func flinkJobID(raw rawFacets, dropped *[]string) string {
 	return strings.ToLower(f.JobID)
 }
 
-// MaxEngineID is the longest ID an engine may give a run, in bytes.
+// MaxEngineID is the longest ID an engine may give a run, in bytes. Airflow
+// keeps at most 250 characters.
 const MaxEngineID = 1000
 
 // usable reports whether an engine's ID for a run can be recorded.

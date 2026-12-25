@@ -32,10 +32,14 @@ func TestLinksOfTheExample(t *testing.T) {
 		hop  config.LinkedHop
 		want []config.Address
 	}{
-		"a DAG": {config.LinkedHop{Integration: "AIRFLOW", Namespace: "team-sales", Name: "daily_revenue"},
-			[]config.Address{{Label: "Airflow", URL: "https://airflow.internal/dags/daily_revenue"}}},
-		"a task in a group": {config.LinkedHop{Integration: "AIRFLOW", Namespace: "team-sales", Name: "daily_revenue.load.orders"},
-			[]config.Address{{Label: "Airflow", URL: "https://airflow.internal/dags/daily_revenue/tasks/load.orders"}}},
+		"a DAG": {config.LinkedHop{Integration: "AIRFLOW", Namespace: "team-sales", Name: "daily_revenue", EngineID: "scheduled__2026-12-13T00:00:00+00:00"},
+			[]config.Address{{Label: "Airflow", URL: "https://airflow.internal/dags/daily_revenue/runs/scheduled__2026-12-13T00%3A00%3A00%2B00%3A00"}}},
+		"a Spark application": {config.LinkedHop{Integration: "SPARK", Namespace: "team-sales", Name: "daily_revenue", EngineID: "app-20261016021402-0007"},
+			[]config.Address{{Label: "Spark History", URL: "https://spark-history.internal/history/app-20261016021402-0007/"}}},
+		"a Trino query": {config.LinkedHop{Integration: "TRINO", Namespace: "trino", Name: "etl/lake.gold.revenue", EngineID: "20261215_160357_00004_izzmi"},
+			[]config.Address{{Label: "Trino", URL: "https://trino.internal/ui/#/queries/20261215_160357_00004_izzmi"}}},
+		"a task in a group": {config.LinkedHop{Integration: "AIRFLOW", Namespace: "team-sales", Name: "daily_revenue.load.orders", EngineID: "by hand"},
+			[]config.Address{{Label: "Airflow", URL: "https://airflow.internal/dags/daily_revenue/runs/by%20hand/tasks/load.orders"}}},
 		"a Flink job": {config.LinkedHop{Integration: "FLINK", Namespace: "team-ingest", Name: "ingest-orders", EngineID: "e3e2fec7cd98b33e3d5e1cf2e9445709"},
 			[]config.Address{{Label: "Flink", URL: "https://flink.internal/#/job/running/e3e2fec7cd98b33e3d5e1cf2e9445709/overview"}}},
 		"a Flink job without its ID": {config.LinkedHop{Integration: "FLINK", Namespace: "team-ingest", Name: "ingest-orders"}, nil},

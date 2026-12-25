@@ -5,8 +5,10 @@ package relay_test
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -74,7 +76,11 @@ func (w whole) hopFrom(t *testing.T, job lineage.Ref, name string) journey.Hop {
 func (w whole) upstream(t *testing.T, id, name string) journey.Hop {
 	t.Helper()
 	now := time.Date(2026, 12, 23, 23, 30, 0, 0, time.UTC)
-	src := storesrc.New(w.store, health.Defaults(), time.Hour, func() time.Time { return now })
+	links, err := config.CompileLinks([]config.Link{{Label: "Trino", Integration: "TRINO", URL: "https://trino.internal/ui/#/queries/{{run.engineID}}"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := storesrc.New(w.store, health.Defaults(), time.Hour, func() time.Time { return now }).Linking(links)
 	loaded(t, src)
 	j, err := src.Journey(context.Background(), view.Everything(), id, journey.Upstream, 3)
 	if err != nil {
@@ -120,6 +126,29 @@ func failedThenSucceeded(t *testing.T, st store.Store) {
 	}
 	if len(g.Jobs) != 1 || len(g.Datasets) != 2 || len(g.Edges) != 2 {
 		t.Errorf("recorded %+v", g)
+	}
+}
+
+func TestAWriteLeadsToItsQuery(t *testing.T) { writeLeadsToItsQuery(t, memory.New()) }
+
+// writeLeadsToItsQuery checks that the link of a write's job holds the ID
+// Trino gave the last query.
+func writeLeadsToItsQuery(t *testing.T, st store.Store) {
+	w := newWhole(t, st, nil)
+	queries := bodies(t, "insert-fails-then-succeeds")
+	for i, n := range []int{1, 3} {
+		w.post(t, queries[n-1:n+1]...)
+		w.settled(t, i+1)
+		var e struct {
+			Metadata struct{ QueryID string }
+		}
+		if err := json.Unmarshal(queries[n], &e); err != nil || e.Metadata.QueryID == "" {
+			t.Fatalf("query ID %q: %v", e.Metadata.QueryID, err)
+		}
+		want := []journey.Link{{Label: "Trino", URL: "https://trino.internal/ui/#/queries/" + e.Metadata.QueryID}}
+		if got := w.hop(t, "alice/lake.sales.daily").Detail.Links; !slices.Equal(got, want) {
+			t.Errorf("the job links to %+v, want %+v", got, want)
+		}
 	}
 }
 

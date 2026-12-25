@@ -128,6 +128,9 @@ func integration(j lineage.Job) string {
 // job that could not be recorded is left out: it names no run.
 func run(e lineage.Event, integration string) *store.RunUpdate {
 	u := &store.RunUpdate{ID: e.RunID, Type: e.Type, EngineID: e.FlinkJobID}
+	if u.EngineID == "" {
+		u.EngineID = store.EngineID(e.EngineRun.Integration, e.EngineRun.ID)
+	}
 	f := e.RunFacets
 	if f.ParentRunFacet != nil {
 		u.Parent = strings.ToLower(f.ParentRunFacet.Run.RunID)

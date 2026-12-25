@@ -63,6 +63,7 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"AParentThatNamesNoRunEndsTheClimb", aParentThatNamesNoRunEndsTheClimb},
 		{"EveryJobsRunsAreReadAtOnce", everyJobsRunsAreReadAtOnce},
 		{"ARunKeepsTheLatestEngineID", aRunKeepsTheLatestEngineID},
+		{"ARunKeepsTheIDOfAnyEngine", aRunKeepsTheIDOfAnyEngine},
 		{"AnEventItCannotHoldIsRefused", anEventItCannotHoldIsRefused},
 		{"TheLongestNamesAreHeld", theLongestNamesAreHeld},
 		{"PingAnswers", func(t *testing.T, s store.Store) {
@@ -912,6 +913,40 @@ func everyJobsRunsAreReadAtOnce(t *testing.T, s store.Store) {
 	// The newest five runs of parts are parts of the first.
 	if got := jobRuns(t, s, parts.Ref, 1); len(got) != 1 || got[0].ID != RunID(40) {
 		t.Fatalf("parts: %+v", got)
+	}
+}
+
+// The ID an engine gave a run, whatever its characters, comes back from every
+// read of the run, and an end that does not repeat it keeps it.
+func aRunKeepsTheIDOfAnyEngine(t *testing.T, s store.Store) {
+	for i, id := range []string{
+		store.EngineID("SPARK", "app-20261016021402-0007"), store.EngineID("AIRFLOW", "scheduled__2026-12-13T00:00:00+00:00"),
+		store.EngineID("AIRFLOW", `by hand/"é" %2F\`), store.EngineID("TRINO", "20261215_160357_00004_izzmi"), FlinkJobID,
+	} {
+		job := lineage.Ref{Namespace: "team-ingest", Name: fmt.Sprint("job-", i)}
+		at := At(5, 10, i, 0)
+		end := at.Add(time.Second)
+		recordAll(t, s, []store.Record{
+			rec(fmt.Sprint(i, "a"), at, "team-ingest", store.JobClaim{Ref: job, Kind: store.Batch}, &store.RunUpdate{ID: RunID(1), Type: lineage.Start, EngineID: id}, nil, in),
+			rec(fmt.Sprint(i, "b"), end, "team-ingest", store.JobClaim{Ref: job, Kind: store.Batch}, &store.RunUpdate{ID: RunID(1), Type: lineage.Complete}, nil, in),
+		})
+		want := store.Run{ID: RunID(1), Job: job, Start: &at, End: &end, Outcome: store.Completed, EngineID: id}
+		runs, err := s.Runs(ctx, job, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "runs", runs, []store.Run{want})
+		equal(t, "outermost runs", jobRuns(t, s, job, 10), []store.JobRun{{Run: want}})
+		all, err := s.AllJobRuns(ctx, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "the runs of every job", all[job], []store.JobRun{{Run: want}})
+		hops, err := s.Hops(ctx, []store.HopRef{{Kind: store.JobHop, Ref: job}}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "a hop's runs", hops.Runs[job], []store.JobRun{{Run: want}})
 	}
 }
 

@@ -32,3 +32,5 @@ func TestATableIsNoLongerAtRiskOnceAFailedInsertSucceedsInPostgres(t *testing.T)
 }
 
 func TestADashboardEndsAJourneyInPostgres(t *testing.T) { dashboardEndsAJourney(t, openPostgres(t)) }
+
+func TestAWriteLeadsToItsQueryInPostgres(t *testing.T) { writeLeadsToItsQuery(t, openPostgres(t)) }

@@ -87,7 +87,8 @@ func writer(s Snapshots, jobs []Job) string {
 	return s.Engine
 }
 
-// Ran reports whether an engine gave a run of j this ID.
+// Ran reports whether Flink gave a run of j this ID. The IDs of other engines
+// never count.
 func (j Job) Ran(engineID string) bool {
 	return slices.ContainsFunc(j.facts().engines, func(id string) bool { return strings.EqualFold(id, engineID) })
 }

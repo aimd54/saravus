@@ -20,6 +20,11 @@ func TestSnapshot(t *testing.T) {
 	started := at(11, 10, 9, 0)
 	stream := r.NewJob("ingest-orders", store.Stream, []store.JobRun{ran(started, 0, running, func(run *store.JobRun) { run.EngineID = id })})
 	nameless := r.NewJob("nameless", store.Batch, []store.JobRun{ran(started, minute)})
+	const dagRun = "scheduled__2026-11-10T09:00:00+00:00"
+	taskOf := func(run string) health.Job {
+		return r.NewJob("load", store.Batch, []store.JobRun{ran(started, minute, func(r *store.JobRun) { r.EngineID = store.EngineID("AIRFLOW", run) })})
+	}
+	task, lookalike := taskOf(dagRun), taskOf(id)
 	history := nights(every(at(11, 1, 2, 0), day, 9)...)
 	for i := range history {
 		rows(&history[i])
@@ -60,6 +65,12 @@ func TestSnapshot(t *testing.T) {
 		{"a writer whose run has no ID", found(func(s *health.Snapshots) { s.EngineID = strings.Repeat("a", 1001) }), []health.Job{nameless}, written,
 			journey.StateUnknown, "", "by flink,", "no job writing it has a cadence"},
 		{"no writer named, and a run without an ID", found(func(s *health.Snapshots) { s.EngineID = "" }), []health.Job{nameless}, written,
+			journey.StateUnknown, "", "by flink,", "no job writing it has a cadence"},
+		{"a writer named as an Airflow DAG run is", found(func(s *health.Snapshots) { s.EngineID = dagRun }), []health.Job{task}, written,
+			journey.StateUnknown, "", "by flink,", "no job writing it has a cadence"},
+		{"a writer named as an Airflow DAG run is kept", found(func(s *health.Snapshots) { s.EngineID = "airflow/" + dagRun }), []health.Job{task}, written,
+			journey.StateUnknown, "", "by flink,", "no job writing it has a cadence"},
+		{"a DAG run with a Flink job's ID", found(), []health.Job{lookalike}, written,
 			journey.StateUnknown, "", "by flink,", "no job writing it has a cadence"},
 		{"no writer named", found(func(s *health.Snapshots) { s.EngineID, s.Engine, s.Added = "", "", nil }), []health.Job{stream}, written,
 			journey.StateOK, "written", "Written at 10 Nov 10:00 UTC", ""},

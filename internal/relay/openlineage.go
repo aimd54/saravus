@@ -24,7 +24,7 @@ func facet(schema string, fields object) object {
 }
 
 // encode writes the START and the end of a query as OpenLineage events for
-// one run. They carry neither the statement nor its plan.
+// one run. They carry the query's ID, and neither the statement nor its plan.
 func encode(q query, j job, datasets, runID string) (start, end []byte, err error) {
 	dataset := func(t table) object { return object{"namespace": datasets, "name": t.String()} }
 	inputs, outputs := []object{}, []object{}
@@ -35,6 +35,8 @@ func encode(q query, j job, datasets, runID string) (start, end []byte, err erro
 		outputs = append(outputs, dataset(*q.output))
 	}
 	encoded := func(kind string, at time.Time, runFacets object) ([]byte, error) {
+		runFacets["externalQuery"] = facet("1-0-2/ExternalQueryRunFacet.json#/$defs/ExternalQueryRunFacet",
+			object{"externalQueryId": q.id, "source": datasets})
 		return json.Marshal(object{
 			"eventType": kind, "eventTime": at.Format(time.RFC3339Nano), "producer": producer, "schemaURL": schemaURL,
 			"run": object{"runId": runID, "facets": runFacets},

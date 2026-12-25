@@ -188,8 +188,8 @@ type RunUpdate struct {
 	Error        string
 	NominalStart *time.Time
 	Rows         *int64
-	// EngineID is the engine's own ID for the run, such as a Flink job
-	// ID; empty when the event gives none.
+	// EngineID is the engine's own ID for the run, written as the function
+	// EngineID does; empty when the event gives none.
 	EngineID string
 }
 

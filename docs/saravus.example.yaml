@@ -212,19 +212,25 @@ catalog:
 # shown only to people who see the hop in full. The scheme, host and port
 # are written out, over https or on this machine.
 links:
-  # An Airflow DAG, then a task. A task's job is named dag.task, so a dot
+  # The last run of an Airflow DAG, then of a task. A task's job is named dag.task, so a dot
   # in a DAG's own ID needs a match of its own.
   - label: Airflow
     integration: AIRFLOW
     match: '[^/]+/([^.]+)'
-    url: https://airflow.internal/dags/$1
+    url: https://airflow.internal/dags/$1/runs/{{run.engineID}}
   - label: Airflow
     integration: AIRFLOW
     match: '[^/]+/([^.]+)\.(.+)'
-    url: https://airflow.internal/dags/$1/tasks/$2
+    url: https://airflow.internal/dags/$1/runs/{{run.engineID}}/tasks/$2
   - label: Flink
     integration: FLINK
     url: https://flink.internal/#/job/running/{{run.engineID}}/overview
+  - label: Spark History
+    integration: SPARK
+    url: https://spark-history.internal/history/{{run.engineID}}/
+  - label: Trino
+    integration: TRINO
+    url: https://trino.internal/ui/#/queries/{{run.engineID}}
   # A dashboard saravus relay recorded, named 12 or Revenue (12).
   - label: Superset
     integration: SUPERSET

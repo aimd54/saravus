@@ -32,7 +32,7 @@ type Facts struct {
 	// Recent are the last runs, newest first.
 	Recent []RecentRun
 
-	// engines are the IDs engines gave the runs, each once. Ran compares
+	// engines are the Flink job IDs of the runs, each once. Ran compares
 	// them, and nothing gives them all out.
 	engines []string
 }
@@ -77,7 +77,7 @@ type RunFacts struct {
 	// that owned it then.
 	ReasonJob  lineage.Ref
 	ReasonTeam string
-	// EngineID is the ID the engine gave the run.
+	// EngineID is the ID the engine gave the run, as store.EngineID writes it.
 	EngineID string
 }
 
@@ -124,7 +124,7 @@ func (r Rules) facts(c Cadence, runs []store.JobRun) *Facts {
 			}
 		}
 		f.Rows = f.Rows || run.Rows != nil
-		if run.EngineID != "" && !engines[run.EngineID] {
+		if store.IsFlinkJob(run.EngineID) && !engines[run.EngineID] {
 			engines[run.EngineID] = true
 			f.engines = append(f.engines, run.EngineID)
 		}
