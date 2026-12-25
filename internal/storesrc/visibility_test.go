@@ -42,13 +42,15 @@ func jobRef(team, name string) lineage.Ref { return lineage.Ref{Namespace: team,
 // board records runs by hand.
 type board struct {
 	t  testing.TB
-	st *memory.Store
+	st store.Store
 	// team owns each table; topics are read by streams.
 	team   map[string]string
 	topics map[string]bool
 	n      int
 	// jobs names the job that last recorded each run ID.
 	jobs map[string]lineage.Ref
+	// scheduled is the nominal start of the next run, taken by it.
+	scheduled *time.Time
 }
 
 // run records one run of a job that reads and writes tables; reason fails
@@ -58,8 +60,9 @@ func (b *board) run(team, name string, kind store.JobKind, id string, at time.Ti
 	b.t.Helper()
 	b.n++
 	rows := int64(7_654_321)
-	r := store.Record{Key: fmt.Sprint(b.n), ReceivedAt: at, Time: at, Team: team,
+	r := store.Record{Key: fmt.Sprint(b.n), ReceivedAt: at, Time: at, Team: team, Raw: []byte("{}"),
 		Job: &store.JobClaim{Ref: jobRef(team, name), Kind: kind}, Run: &store.RunUpdate{ID: id, EngineID: "engine of " + name, Type: typ, Error: reason, Parent: parent, Rows: &rows}}
+	r.Run.NominalStart, b.scheduled = b.scheduled, nil
 	if parent != "" {
 		above, ok := b.jobs[parent]
 		if !ok {
@@ -101,7 +104,7 @@ var boardNow = storetest.At(5, 12, 0, 0)
 // peek claims a read of b.private, which nothing else of a's touches.
 // build failed without an error of its own, under a run of b's dag. b's twin
 // failed under the run ID of build, and peek below twin's run.
-func shared(t testing.TB) *memory.Store {
+func shared(t testing.TB) store.Store {
 	b := &board{t: t, st: memory.New(), topics: map[string]bool{"a.events": true}, team: map[string]string{
 		"b.raw": "team-b", "b.mid": "team-b", "b.shared": "team-b", "b.private": "team-b", "a.daily": "team-a", "a.events": "team-a",
 		"c.copy": "team-c", "free": "unowned", "free.far": "unowned"}}
@@ -422,6 +425,69 @@ func TestHiddenRunsOfOneIDAreTwoRuns(t *testing.T) {
 	}
 }
 
+// weekOfNights is a job of team a that has run at half past two for a week,
+// under runs that a job of another team scheduled at two. The last night is
+// missing.
+func weekOfNights(t testing.TB, st store.Store, above string) *board {
+	b := &board{t: t, st: st, n: 5000, team: map[string]string{"a.night": "team-a", "b.night": "team-b"}}
+	for i := range 7 {
+		at := storetest.At(20+i, 2, 0, 0)
+		dag, run := storetest.RunID(100+i), storetest.RunID(200+i)
+		b.scheduled = &at
+		b.run(above, "dag", store.Batch, dag, at, nil, nil, lineage.Complete, "", "")
+		b.run("team-a", "night", store.Batch, run, at.Add(20*time.Minute), nil, []string{"a.night"}, lineage.Start, "", dag)
+		b.run("team-a", "night", store.Batch, run, at.Add(30*time.Minute), nil, []string{"a.night"}, lineage.Complete, "", dag)
+	}
+	return b
+}
+
+// checkSchedules checks that a job says when it is scheduled only to those
+// who may read the name of the job whose run said so, on its journey, on its
+// table's and on its full history.
+func checkSchedules(t *testing.T, open func(t *testing.T) store.Store) {
+	const byItself, scheduled = "usually ends every 1 d", "usually ends 30 min after its scheduled start, every 1 d"
+	a, both, admin := view.Viewer{Teams: []string{"team-a"}}, view.Viewer{Teams: []string{"team-a", "team-b"}}, view.Viewer{Admin: true}
+	for _, tc := range []struct {
+		name, above string
+		viewer      view.Viewer
+		want        string
+	}{
+		{"a hidden job's schedule", "team-b", a, byItself},
+		{"a schedule of nobody's job", "unowned", a, byItself},
+		{"their own job's schedule", "team-a", a, scheduled},
+		{"a schedule of the other of their teams", "team-b", both, scheduled},
+		{"an admin", "team-b", admin, scheduled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := weekOfNights(t, open(t), tc.above)
+			// By itself the job is due at half past two and late 15 minutes
+			// after, as by its schedule: only the words may differ.
+			s := storesrc.New(b.st, health.Defaults(), time.Hour, func() time.Time { return storetest.At(26, 12, 0, 0) })
+			job := storesrc.JobID(jobRef("team-a", "night"))
+			_, drawn := see(t, s, tc.viewer, job)
+			h, err := s.History(ctx, tc.viewer, job)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(h.Runs) != 7 {
+				t.Errorf("%d runs in its history, want 7", len(h.Runs))
+			}
+			for from, hop := range map[string]journey.Hop{"journey": drawn["night"], "full history": h.Hop} {
+				if got, _, _ := strings.Cut(hop.Detail.Cadence, "; "); got != tc.want {
+					t.Errorf("its %s says it %q, want %q", from, hop.Detail.Cadence, tc.want)
+				}
+			}
+			if hop := drawn["a.night"]; hop.State != journey.StateOK {
+				t.Errorf("its table is %s: %+v", hop.State, hop.Detail)
+			}
+		})
+	}
+}
+
+func TestAScheduleOfAHiddenJobIsWithheld(t *testing.T) {
+	checkSchedules(t, func(*testing.T) store.Store { return memory.New() })
+}
+
 // answering is a Live that gives every question the same answer.
 type answering struct {
 	table health.Snapshots
@@ -525,7 +591,7 @@ func TestOnlyWhatAViewerSeesChangesTheirJourney(t *testing.T) {
 // varied is a random graph. fixed decides what team a sees; hidden decides
 // the names, states and number of the hops it does not. Each other team
 // has one connected set of hidden hops.
-func varied(t *testing.T, fixed, hidden uint64) *memory.Store {
+func varied(t *testing.T, fixed, hidden uint64) store.Store {
 	f, r := rand.New(rand.NewPCG(fixed, 0)), rand.New(rand.NewPCG(fixed, hidden))
 	b := &board{t: t, st: memory.New(), team: map[string]string{}}
 	at := boardNow.Add(-2 * time.Hour)

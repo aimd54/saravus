@@ -12,6 +12,7 @@ import (
 	"github.com/aimd54/saravus/internal/health"
 	"github.com/aimd54/saravus/internal/journey"
 	"github.com/aimd54/saravus/internal/lineage"
+	"github.com/aimd54/saravus/internal/owner"
 	"github.com/aimd54/saravus/internal/store"
 	"github.com/aimd54/saravus/internal/view"
 )
@@ -225,7 +226,7 @@ func (s *sight) order(hops []int32) {
 func (s *sight) bad(i int32) bool {
 	h := s.at(i)
 	if h.job != nil {
-		return h.failed || s.now > h.late
+		return h.failed || s.now > s.judged(h).late
 	}
 	if h.dataset.Topic || s.class(i) != view.Full {
 		return false
@@ -233,7 +234,7 @@ func (s *sight) bad(i int32) bool {
 	rows := slices.ContainsFunc(h.in, func(e end) bool { return !s.faded(e) && s.at(e.to).rows })
 	return slices.ContainsFunc(h.in, func(e end) bool {
 		w := s.at(e.to)
-		return !s.faded(e) && (w.rows || !rows) && s.now > w.due
+		return !s.faded(e) && (w.rows || !rows) && s.now > s.judged(w).due
 	})
 }
 
@@ -300,11 +301,26 @@ func (s *sight) link(n *slot, e end, access store.Access) Link {
 	return l
 }
 
+// judged is what the viewer may know of a job. A schedule taken from other
+// jobs counts when each is one whose name they may read, or is of the job's
+// own team, whose runs already say when it runs.
+func (s *sight) judged(n *slot) *judged {
+	for _, r := range n.schedulers {
+		if s.g.named(s.v, r) {
+			continue
+		}
+		if i, ok := s.g.refs[jobRef(r)]; !ok || n.team == owner.Unowned || s.at(i).team != n.team {
+			return n.alone
+		}
+	}
+	return &n.judged
+}
+
 // facts are a copy of what is known of a job, without what the viewer may
-// not read: the run IDs, errors and rows of a hidden job, and the error a
-// run takes from one.
+// not read: the run IDs, errors and rows of a hidden job, and the error and
+// the schedule a run takes from one.
 func (s *sight) facts(n *slot) health.Job {
-	job, full := n.facts, s.owns(n.team)
+	job, full := s.judged(n).facts, s.owns(n.team)
 	secret := func(r health.RunFacts) bool {
 		return !full || r.Reason != "" && !s.g.named(s.v, r.ReasonJob)
 	}

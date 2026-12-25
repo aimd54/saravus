@@ -510,6 +510,7 @@ func twoJobsEachRecordARunUnderOneID(t *testing.T, s store.Store) {
 		ID, Own, Reason string
 		ReasonJob       lineage.Ref
 		Scheduled       *time.Time
+		ScheduledJob    lineage.Ref
 	}
 	check := func(what string, want map[lineage.Ref]said) {
 		t.Helper()
@@ -531,18 +532,18 @@ func twoJobsEachRecordARunUnderOneID(t *testing.T, s store.Store) {
 					t.Errorf("%s: %s of %s: %+v", what, from, ref, rs)
 					continue
 				}
-				equal(t, what+": "+from+" of "+ref.String(), said{rs[0].ID, rs[0].Error, rs[0].Reason, rs[0].ReasonJob, rs[0].Scheduled}, w)
+				equal(t, what+": "+from+" of "+ref.String(), said{rs[0].ID, rs[0].Error, rs[0].Reason, rs[0].ReasonJob, rs[0].Scheduled, rs[0].ScheduledJob}, w)
 			}
 		}
 	}
 	want := map[lineage.Ref]said{
-		one.Ref:        {RunID(1), "one failed", "one failed", one.Ref, ptr(At(9, 1, 0, 0))},
-		two.Ref:        {RunID(1), "two failed", "two failed", two.Ref, ptr(At(2, 2, 0, 0))},
-		nameless.Ref:   {RunID(1), "the nameless failed", "the nameless failed", nameless.Ref, ptr(At(9, 3, 0, 0))},
-		noJobAtAll.Ref: {RunID(1), "nobody's failed", "nobody's failed", lineage.Ref{}, ptr(At(9, 4, 0, 0))},
-		belowOne.Ref:   {RunID(2), "", "one failed", one.Ref, ptr(At(9, 1, 0, 0))},
-		belowTwo.Ref:   {RunID(2), "", "two failed", two.Ref, ptr(At(2, 2, 0, 0))},
-		sameID.Ref:     {RunID(1), "", "one failed", one.Ref, ptr(At(9, 1, 0, 0))},
+		one.Ref:        {RunID(1), "one failed", "one failed", one.Ref, ptr(At(9, 1, 0, 0)), one.Ref},
+		two.Ref:        {RunID(1), "two failed", "two failed", two.Ref, ptr(At(2, 2, 0, 0)), two.Ref},
+		nameless.Ref:   {RunID(1), "the nameless failed", "the nameless failed", nameless.Ref, ptr(At(9, 3, 0, 0)), nameless.Ref},
+		noJobAtAll.Ref: {RunID(1), "nobody's failed", "nobody's failed", lineage.Ref{}, ptr(At(9, 4, 0, 0)), lineage.Ref{}},
+		belowOne.Ref:   {RunID(2), "", "one failed", one.Ref, ptr(At(9, 1, 0, 0)), one.Ref},
+		belowTwo.Ref:   {RunID(2), "", "two failed", two.Ref, ptr(At(2, 2, 0, 0)), two.Ref},
+		sameID.Ref:     {RunID(1), "", "one failed", one.Ref, ptr(At(9, 1, 0, 0)), one.Ref},
 		noJob.Ref:      {ID: RunID(3)},
 		noName.Ref:     {ID: RunID(3)},
 		noRun.Ref:      {ID: RunID(3)},
@@ -795,6 +796,7 @@ func aRunTakesItsScheduleAndReasonFromAbove(t *testing.T, s store.Store) {
 	}
 	// The nearest error above is the task's, not the DAG's.
 	equal(t, "the failed append's schedule", got[0].Scheduled, ptr(At(3, 2, 0, 0)))
+	equal(t, "the job that gave the schedule", got[0].ScheduledJob, dagJob.Ref)
 	equal(t, "the failed append's own schedule", got[0].NominalStart, (*time.Time)(nil))
 	equal(t, "the failed append's reason", got[0].Reason, "spark-submit failed")
 	equal(t, "the failed append's own error", got[0].Error, "")
@@ -811,6 +813,7 @@ func aRunTakesItsScheduleAndReasonFromAbove(t *testing.T, s store.Store) {
 		t.Fatalf("the completed create: %+v", got)
 	}
 	dag := jobRuns(t, s, dagJob.Ref, 1)[0]
+	equal(t, "the job of the DAG's own schedule", dag.ScheduledJob, dagJob.Ref)
 	equal(t, "the DAG's own reason", dag.Reason, "task_failure")
 	equal(t, "the job of the DAG's own reason", dag.ReasonJob, dagJob.Ref)
 }

@@ -404,6 +404,8 @@ const parentSQL = `(SELECT id, job_namespace, job_name, parent, parent_namespace
 var jobRunsSQL = `SELECT r.id::text, r.parent, r.parent_namespace, r.parent_name, r.started_at, r.ended_at, r.outcome, r.error,
   r.nominal_start, r.output_rows, r.engine_id,
   coalesce(r.nominal_start, above.scheduled),
+  CASE WHEN r.nominal_start IS NOT NULL THEN r.job_namespace ELSE coalesce(above.scheduled_namespace, '') END,
+  CASE WHEN r.nominal_start IS NOT NULL THEN r.job_name ELSE coalesce(above.scheduled_name, '') END,
   CASE WHEN r.error = '' AND r.outcome = 'fail' THEN coalesce(above.reason, '') ELSE r.error END,
   CASE WHEN r.error <> '' THEN r.job_namespace WHEN r.outcome = 'fail' THEN coalesce(above.reason_namespace, '') ELSE '' END,
   CASE WHEN r.error <> '' THEN r.job_name WHEN r.outcome = 'fail' THEN coalesce(above.reason_name, '') ELSE '' END
@@ -421,6 +423,8 @@ FROM runs r CROSS JOIN LATERAL (
   )
   SELECT coalesce(bool_or(same), false) AS inner_run,
     (array_agg(nominal_start ORDER BY depth) FILTER (WHERE nominal_start IS NOT NULL))[1] AS scheduled,
+    (array_agg(job_namespace ORDER BY depth) FILTER (WHERE nominal_start IS NOT NULL))[1] AS scheduled_namespace,
+    (array_agg(job_name ORDER BY depth) FILTER (WHERE nominal_start IS NOT NULL))[1] AS scheduled_name,
     (array_agg(error ORDER BY depth) FILTER (WHERE error <> ''))[1] AS reason,
     (array_agg(job_namespace ORDER BY depth) FILTER (WHERE error <> ''))[1] AS reason_namespace,
     (array_agg(job_name ORDER BY depth) FILTER (WHERE error <> ''))[1] AS reason_name
@@ -445,7 +449,7 @@ func jobRuns(ctx context.Context, q querier, job lineage.Ref, limit int) ([]stor
 		run := store.JobRun{Run: store.Run{Job: job}}
 		var outcome string
 		err := r.Scan(&run.ID, &run.Parent, &run.ParentJob.Namespace, &run.ParentJob.Name, &run.Start, &run.End, &outcome, &run.Error, &run.NominalStart, &run.Rows,
-			&run.EngineID, &run.Scheduled, &run.Reason, &run.ReasonJob.Namespace, &run.ReasonJob.Name)
+			&run.EngineID, &run.Scheduled, &run.ScheduledJob.Namespace, &run.ScheduledJob.Name, &run.Reason, &run.ReasonJob.Namespace, &run.ReasonJob.Name)
 		run.Outcome, run.Start, run.End = store.Outcome(outcome), utcp(run.Start), utcp(run.End)
 		run.NominalStart, run.Scheduled = utcp(run.NominalStart), utcp(run.Scheduled)
 		return run, err
@@ -483,6 +487,8 @@ func allJobRunsSQL(jobs string, read, climb int) string {
 ), above AS (
   SELECT n, bool_or(same) AS inner_run,
     (array_agg(nominal_start ORDER BY depth) FILTER (WHERE nominal_start IS NOT NULL))[1] AS scheduled,
+    (array_agg(job_namespace ORDER BY depth) FILTER (WHERE nominal_start IS NOT NULL))[1] AS scheduled_namespace,
+    (array_agg(job_name ORDER BY depth) FILTER (WHERE nominal_start IS NOT NULL))[1] AS scheduled_name,
     (array_agg(error ORDER BY depth) FILTER (WHERE error <> ''))[1] AS reason,
     (array_agg(job_namespace ORDER BY depth) FILTER (WHERE error <> ''))[1] AS reason_namespace,
     (array_agg(job_name ORDER BY depth) FILTER (WHERE error <> ''))[1] AS reason_name
@@ -490,6 +496,8 @@ func allJobRunsSQL(jobs string, read, climb int) string {
 )
 SELECT c.namespace, c.name, c.id::text, c.parent, c.parent_namespace, c.parent_name, c.started_at, c.ended_at,
   c.outcome, c.error, c.nominal_start, c.output_rows, c.engine_id, coalesce(a.inner_run, false), coalesce(c.nominal_start, a.scheduled),
+  CASE WHEN c.nominal_start IS NOT NULL THEN c.namespace ELSE coalesce(a.scheduled_namespace, '') END,
+  CASE WHEN c.nominal_start IS NOT NULL THEN c.name ELSE coalesce(a.scheduled_name, '') END,
   CASE WHEN c.error = '' AND c.outcome = 'fail' THEN coalesce(a.reason, '') ELSE c.error END,
   CASE WHEN c.error <> '' THEN c.namespace WHEN c.outcome = 'fail' THEN coalesce(a.reason_namespace, '') ELSE '' END,
   CASE WHEN c.error <> '' THEN c.name WHEN c.outcome = 'fail' THEN coalesce(a.reason_name, '') ELSE '' END
@@ -557,8 +565,8 @@ func allJobRuns(ctx context.Context, tx pgx.Tx, jobs source, limit int) (map[lin
 	var outcome string
 	var inner bool
 	_, err = pgx.ForEachRow(rows, []any{&run.Job.Namespace, &run.Job.Name, &run.ID, &run.Parent, &run.ParentJob.Namespace, &run.ParentJob.Name,
-		&run.Start, &run.End, &outcome, &run.Error, &run.NominalStart, &run.Rows, &run.EngineID, &inner, &run.Scheduled, &run.Reason,
-		&run.ReasonJob.Namespace, &run.ReasonJob.Name}, func() error {
+		&run.Start, &run.End, &outcome, &run.Error, &run.NominalStart, &run.Rows, &run.EngineID, &inner, &run.Scheduled,
+		&run.ScheduledJob.Namespace, &run.ScheduledJob.Name, &run.Reason, &run.ReasonJob.Namespace, &run.ReasonJob.Name}, func() error {
 		seen[run.Job]++
 		if inner {
 			return nil

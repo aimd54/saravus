@@ -25,6 +25,20 @@ import (
 	"github.com/aimd54/saravus/internal/view"
 )
 
+func TestAScheduleOfAHiddenJobIsWithheldFromPostgres(t *testing.T) {
+	checkSchedules(t, func(t *testing.T) store.Store {
+		st, err := postgres.Open(ctx, pgtest.NewDB(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(st.Close)
+		if err := st.Migrate(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return st
+	})
+}
+
 // chain is how many jobs feed each other in a row; a journey from the
 // end of a chain at this depth reaches every one of them.
 const chain = 10

@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/aimd54/saravus/internal/health"
+	"github.com/aimd54/saravus/internal/lineage"
 	"github.com/aimd54/saravus/internal/store"
 )
 
@@ -48,19 +49,47 @@ func (g *Graph) Apply(refs []store.HopRef, h store.Hops) {
 
 func datasetNode(d store.Dataset) *node {
 	r := datasetRef(d.Ref)
-	return &node{id: idOf(r), ref: r, team: d.Team, first: d.FirstSeen, dataset: &d, late: never, due: never}
+	return &node{id: idOf(r), ref: r, team: d.Team, first: d.FirstSeen, dataset: &d, judged: judged{late: never, due: never}}
 }
 
 func jobNode(rules health.Rules, j store.Job, runs []store.JobRun) *node {
 	r := jobRef(j.Ref)
-	job := rules.NewJob("", j.Kind, runs)
-	n := &node{id: idOf(r), ref: r, team: j.Team, first: j.FirstSeen, job: &j, facts: job,
-		failed: job.Failed(), rows: job.Facts.Rows,
-		late: after(rules.LateAfter(job)), due: never}
-	if j.Kind == store.Batch {
-		n.due = after(job.Facts.Due.Add(job.Cadence.Tolerance), job.Facts.HasDue)
+	n := &node{id: idOf(r), ref: r, team: j.Team, first: j.FirstSeen, job: &j, judged: judge(rules, j.Kind, runs)}
+	var own []store.JobRun
+	for i, run := range runs {
+		if run.Scheduled == nil || run.ScheduledJob == j.Ref {
+			continue
+		}
+		if own == nil {
+			own = slices.Clone(runs)
+		}
+		own[i].Scheduled, own[i].ScheduledJob = nil, lineage.Ref{}
+		if !slices.Contains(n.schedulers, run.ScheduledJob) {
+			n.schedulers = append(n.schedulers, run.ScheduledJob)
+		}
+	}
+	if own != nil {
+		alone := judge(rules, j.Kind, own)
+		n.alone = &alone
 	}
 	return n
+}
+
+func judge(rules health.Rules, kind store.JobKind, runs []store.JobRun) judged {
+	job := rules.NewJob("", kind, runs)
+	k := judged{facts: job, failed: job.Failed(), rows: job.Facts.Rows, late: after(rules.LateAfter(job)), due: never}
+	if kind == store.Batch {
+		k.due = after(job.Facts.Due.Add(job.Cadence.Tolerance), job.Facts.HasDue)
+	}
+	return k
+}
+
+// unscheduled is what the runs of a job say by themselves.
+func (n *node) unscheduled() *judged {
+	if n.alone != nil {
+		return n.alone
+	}
+	return &n.judged
 }
 
 // detach takes the edges of the hops named from both their ends.
@@ -140,7 +169,9 @@ func (g *Graph) attach(edges []store.Edge) {
 		if e.Access == store.Writes {
 			job = p.from
 		}
-		edge := end{fades: after(g.rules.FadesAfter(g.slots[job].facts, e.LastSeen)), first: e.FirstSeen, last: e.LastSeen}
+		// One edge is drawn to every viewer, so a schedule that one of them
+		// may not know does not say for how long.
+		edge := end{fades: after(g.rules.FadesAfter(g.slots[job].unscheduled().facts, e.LastSeen)), first: e.FirstSeen, last: e.LastSeen}
 		from, to := &g.slots[p.from], &g.slots[p.to]
 		edge.to = p.to
 		from.out = append(from.out, edge)

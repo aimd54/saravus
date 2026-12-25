@@ -94,6 +94,18 @@ func (b *built) withholdFacts(job lineage.Ref, f *health.Facts) *health.Facts {
 	return &known
 }
 
+// Unscheduled is runs, those of job, without the schedules they take from
+// other jobs.
+func Unscheduled(job lineage.Ref, runs []store.JobRun) []store.JobRun {
+	out := slices.Clone(runs)
+	for i := range out {
+		if out[i].ScheduledJob != job {
+			out[i].Scheduled, out[i].ScheduledJob = nil, lineage.Ref{}
+		}
+	}
+	return out
+}
+
 // find gives a visible hop. A box is not one: it cannot be opened.
 func (b *built) find(id string) (journey.Hop, error) {
 	for _, h := range b.graph.Hops {
@@ -123,7 +135,7 @@ func (s Reference) build(ctx context.Context, v view.Viewer, now time.Time) (bui
 	byRef := map[lineage.Ref]store.Job{}
 	for _, j := range g.Jobs {
 		byRef[j.Ref] = j
-		jobs[j.Ref] = s.rules.NewJob(j.Name, j.Kind, runs[j.Ref])
+		jobs[j.Ref] = s.rules.NewJob(j.Name, j.Kind, Unscheduled(j.Ref, runs[j.Ref]))
 	}
 	var drawn []store.Edge
 	var links []view.Link
@@ -146,6 +158,13 @@ func (s Reference) build(ctx context.Context, v view.Viewer, now time.Time) (bui
 	b.classes = view.Classify(hops, links, v)
 	for _, j := range g.Jobs {
 		job := jobs[j.Ref]
+		if !slices.ContainsFunc(runs[j.Ref], func(r store.JobRun) bool {
+			of, held := byRef[r.ScheduledJob]
+			sameTeam := held && of.Team == j.Team && j.Team != owner.Unowned
+			return r.Scheduled != nil && r.ScheduledJob != j.Ref && !sameTeam && b.job(r.ScheduledJob) != view.Full
+		}) {
+			job = s.rules.NewJob(j.Name, j.Kind, runs[j.Ref])
+		}
 		if b.job(j.Ref) != view.Full {
 			job.Name = "a job of " + j.Team
 			if j.Team == owner.Unowned {

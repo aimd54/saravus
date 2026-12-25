@@ -57,11 +57,18 @@ type node struct {
 	first   time.Time
 	dataset *store.Dataset // one of the two is set
 	job     *store.Job
-	facts   health.Job // of job, without a name
+	judged  // of job
+	// schedulers are the other jobs whose runs gave those of job a schedule.
+	// alone is what the runs of job say without it, nil when there are none.
+	schedulers []lineage.Ref
+	alone      *judged
+}
 
-	// What the state of a job, and of the tables it writes, follows from: it
-	// is late after late, its tables are after due, and both are never when
-	// they never are.
+// judged is what is known of a job, and what its state and those of the
+// tables it writes follow from: it is late after late, its tables are after
+// due, and both are never when they never are.
+type judged struct {
+	facts        health.Job // without a name
 	failed, rows bool
 	late, due    int64
 }

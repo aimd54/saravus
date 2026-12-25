@@ -220,6 +220,53 @@ func TestFactsWithheld(t *testing.T) {
 	}
 }
 
+// A schedule taken from another job counts for those who may read that job's
+// name as the graph stands, and for how long an edge is drawn it counts for
+// nobody.
+func TestASchedulersTeamIsReadWhenDrawn(t *testing.T) {
+	l := newLake()
+	d := l.table("team-a", "d", noon)
+	mine, theirs := l.job("team-a", "mine", store.Completed), l.job("team-b", "theirs", store.Completed)
+	l.runs[mine] = nil
+	for i := range 8 {
+		// One run a day, each for a night two months before the last one's.
+		end, scheduled := noon.Add(-time.Duration(i)*24*time.Hour), noon.Add(-time.Duration(i)*60*24*time.Hour)
+		l.runs[mine] = append(l.runs[mine], store.JobRun{Run: store.Run{Job: mine, End: &end, Outcome: store.Completed}, Scheduled: &scheduled, ScheduledJob: theirs})
+	}
+	l.join(mine, store.Writes, d, noon.Add(-10*24*time.Hour))
+	g := l.graph()
+	every := func(what string, v view.Viewer, want time.Duration) {
+		t.Helper()
+		hop, err := g.Hop(v, noon, ID(jobRef(mine)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		equal(t, what, hop.Hops[0].Facts.Cadence.Every, want)
+		if len(hop.Hops[0].Links) != 0 {
+			t.Errorf("%s: an edge unseen for ten days is drawn: %+v", what, hop.Hops[0].Links)
+		}
+	}
+	const day = 24 * time.Hour
+	every("a hidden job's schedule", teamA, day)
+	every("a schedule an admin reads", view.Everything(), 60*day)
+	// Only theirs is applied again: mine is not told.
+	hand := func(team string) {
+		j := l.jobs[theirs]
+		j.Team = team
+		l.jobs[theirs] = j
+		refs := []store.HopRef{jobRef(theirs)}
+		g.Apply(refs, l.hops(refs))
+	}
+	hand("team-a")
+	every("once the job is theirs", teamA, 60*day)
+	hand("team-c")
+	every("once it is another team's", teamA, day)
+	delete(l.jobs, theirs)
+	refs := []store.HopRef{jobRef(theirs)}
+	g.Apply(refs, l.hops(refs))
+	every("once it is gone", teamA, day)
+}
+
 func TestQueriesRefused(t *testing.T) {
 	l := newLake()
 	a := ID(datasetRef(l.table("team-a", "a", noon)))

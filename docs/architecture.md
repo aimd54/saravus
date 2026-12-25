@@ -791,6 +791,7 @@ that still `continues` has more.
 | Inputs, outputs, evidence and status of the viewer's dataset | the names of other teams' jobs; several of one team are listed once |
 | The history of the viewer's dataset | for another team's run: its ID, which is replaced, its failure reason, and its row count, which covers every table it wrote |
 | A failed run of the viewer's job | a reason taken from a run above it that belongs to another team |
+| The cadence and the state of the viewer's job | a schedule taken from a run above it that belongs to another team |
 | The lag of another team's stream on the viewer's topic | the metrics API's error message, which can quote the job's name |
 | Another team's dataset | everything but its name, kind, team and the viewer's own jobs on it, until the catalog answers |
 
@@ -841,6 +842,11 @@ minutes, is late. Intervals of whole days are counted in
 change; the binary embeds the time zone data, so any zone works in an
 image that has none. One missed night does not break a cadence; a
 weekday schedule's weekends do, and the job is then `unknown`.
+
+A run may take its schedule from a run above it that belongs to a job of
+another team. For a viewer who may not read that job's name, the job is
+judged by its own runs, as one without a schedule. How long an edge is drawn
+follows from the job's own runs for every viewer.
 
 A table the catalog knows is judged by its last write: the write's time
 and rows replace those of the runs, and its writer is the job whose run

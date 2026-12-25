@@ -82,7 +82,7 @@ func randomLake(r *rand.Rand) lake {
 	return g
 }
 
-func (g lake) record(t *testing.T) *memory.Store {
+func (g lake) record(t *testing.T) store.Store {
 	b := &board{t: t, st: memory.New(), team: map[string]string{}, topics: map[string]bool{}}
 	for _, n := range g.tables {
 		b.team[n] = g.team[n]

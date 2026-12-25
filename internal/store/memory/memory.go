@@ -367,6 +367,9 @@ func above(r store.Run) (runKey, bool) {
 // of the same job.
 func (s *Store) climb(r store.Run) (store.JobRun, bool) {
 	jr := store.JobRun{Run: r, Scheduled: r.NominalStart, Reason: r.Error}
+	if r.NominalStart != nil {
+		jr.ScheduledJob = r.Job
+	}
 	if r.Error != "" {
 		jr.ReasonJob = r.Job
 	}
@@ -380,8 +383,8 @@ func (s *Store) climb(r store.Run) (store.JobRun, bool) {
 		if p.Job == r.Job {
 			return store.JobRun{}, false
 		}
-		if jr.Scheduled == nil {
-			jr.Scheduled = p.NominalStart
+		if jr.Scheduled == nil && p.NominalStart != nil {
+			jr.Scheduled, jr.ScheduledJob = p.NominalStart, p.Job
 		}
 		if jr.Reason == "" && r.Outcome == store.Failed && p.Error != "" {
 			jr.Reason, jr.ReasonJob = p.Error, p.Job

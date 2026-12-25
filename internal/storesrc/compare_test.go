@@ -30,9 +30,9 @@ import (
 
 // recordRuns records g with a history of runs for each job: late, failed,
 // open and on time, of every kind, some with an error of their own and
-// others below a failed run of another team's. It corrects which links have
+// others below a failed run of another team's or a scheduled one. It corrects which links have
 // faded: those of a running stream have not, however old.
-func (g lake) recordRuns(t *testing.T, r *rand.Rand) *memory.Store {
+func (g lake) recordRuns(t *testing.T, r *rand.Rand) store.Store {
 	b := &board{t: t, st: memory.New(), team: g.team, topics: map[string]bool{}}
 	for _, n := range g.tables {
 		b.topics[n] = r.IntN(6) == 0
@@ -43,6 +43,8 @@ func (g lake) recordRuns(t *testing.T, r *rand.Rand) *memory.Store {
 		kind := []store.JobKind{store.Batch, store.Batch, store.Batch, store.Stream, store.Dashboard}[r.IntN(5)]
 		every := []time.Duration{time.Hour, 24 * time.Hour}[r.IntN(2)]
 		n := 1 + r.IntN(9)
+		nightly := r.IntN(3) == 0
+		scheduler := g.jobs[r.IntN(len(g.jobs))]
 		behind := time.Duration(r.IntN(3)) * every / 2
 		names := func(writes, faded bool) []string {
 			var out []string
@@ -63,6 +65,14 @@ func (g lake) recordRuns(t *testing.T, r *rand.Rand) *memory.Store {
 				parent = id()
 				above := g.jobs[r.IntN(len(g.jobs))]
 				b.run(g.team[above], above+"dag", store.Batch, parent, at, nil, nil, lineage.Fail, "reason of "+above, "")
+			}
+			if parent == "" && nightly {
+				parent = id()
+				// Half an hour before, so that a schedule tells another time
+				// than the runs do.
+				nominal := at.Add(-30*time.Minute + time.Duration(k%2)*time.Minute)
+				b.scheduled = &nominal
+				b.run(g.team[scheduler], scheduler+"dag", store.Batch, parent, at, nil, nil, lineage.Complete, "", "")
 			}
 			run := id()
 			b.run(g.team[j], j, kind, run, at, names(false, false), names(true, false), lineage.Start, "", parent)
@@ -86,7 +96,7 @@ func (g lake) recordRuns(t *testing.T, r *rand.Rand) *memory.Store {
 		t.Fatal(err)
 	}
 	for _, j := range drawn.Jobs {
-		judged[j.Name] = health.Defaults().NewJob(j.Name, j.Kind, runs[j.Ref])
+		judged[j.Name] = health.Defaults().NewJob(j.Name, j.Kind, storesrc.Unscheduled(j.Ref, runs[j.Ref]))
 	}
 	for _, e := range drawn.Edges {
 		for i, l := range g.links {

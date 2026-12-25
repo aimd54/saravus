@@ -261,6 +261,9 @@ type JobRun struct {
 	// Scheduled is the nominal start of the run, or of the nearest run
 	// above it that has one.
 	Scheduled *time.Time
+	// ScheduledJob is the job whose run gave Scheduled, which another team
+	// may own; zero without a schedule.
+	ScheduledJob lineage.Ref
 	// Reason is the error of a run that failed, or of the nearest run
 	// above it that has one. It is empty for a run that did not fail.
 	Reason string
