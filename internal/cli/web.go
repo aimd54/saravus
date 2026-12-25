@@ -54,6 +54,10 @@ func newWebCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			links, err := hopLinks(cfgPath)
+			if err != nil {
+				return err
+			}
 			log := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), nil))
 			login, err := webLogin(cfgPath, log)
 			if err != nil {
@@ -79,7 +83,7 @@ func newWebCmd() *cobra.Command {
 			defer st.Close()
 			ctx, cancel := context.WithCancel(ctx)
 			defer cancel()
-			src := storesrc.New(st, rules, refresh, time.Now)
+			src := storesrc.New(st, rules, refresh, time.Now).Linking(links)
 			if reader != nil {
 				src.Reading(reader, within)
 			}
@@ -101,7 +105,7 @@ func newWebCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&cfgPath, "config", "", "the configuration file, for its health, metrics, catalog, login and ownership sections")
+	f.StringVar(&cfgPath, "config", "", "the configuration file, for its health, metrics, catalog, links, login and ownership sections")
 	f.StringVar(&addr, "addr", "127.0.0.1:8080", "address to listen on")
 	metricsAddr = metricsFlag(cmd)
 	f.DurationVar(&refresh, "refresh", 15*time.Second, "how often open views are refreshed when no event arrives; above 5m, a quiet view says that its data is old")
@@ -125,6 +129,18 @@ func healthRules(path string) (health.Rules, error) {
 	}
 	return health.Rules{Zone: zone, Deviations: c.Health.Deviations, MinTolerance: c.Health.MinTolerance, FadeAfter: c.Health.FadeAfter,
 		CheckpointLate: c.Metrics.Streams.LateAfter}, nil
+}
+
+// hopLinks reads the links section of the file at path.
+func hopLinks(path string) (config.Links, error) {
+	if path == "" {
+		return config.Links{}, nil
+	}
+	c, err := config.Load(path)
+	if err != nil {
+		return config.Links{}, err
+	}
+	return config.CompileLinks(c.Links)
 }
 
 // webLogin prepares the login the file at path describes; nil without one.

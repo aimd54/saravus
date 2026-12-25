@@ -46,6 +46,8 @@
   Polaris and downloads the engines. Run it through `mise exec --` after
   changing any pin in `hack/characterize/pins.env`, and commit the new
   recordings with the pin: `make check` fails while the two differ.
+  `docs/links.md` names versions too: after a new one, read its paths again
+  in that tool's source.
 - `make characterize-answers` records what VictoriaMetrics, vmalert and
   Polaris answer while a Flink job runs, and replaces
   `internal/fixtures/answers/`. Run it too after changing a pin in

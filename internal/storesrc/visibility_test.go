@@ -61,7 +61,7 @@ func (b *board) run(team, name string, kind store.JobKind, id string, at time.Ti
 	b.n++
 	rows := int64(7_654_321)
 	r := store.Record{Key: fmt.Sprint(b.n), ReceivedAt: at, Time: at, Team: team, Raw: []byte("{}"),
-		Job: &store.JobClaim{Ref: jobRef(team, name), Kind: kind}, Run: &store.RunUpdate{ID: id, EngineID: "engine of " + name, Type: typ, Error: reason, Parent: parent, Rows: &rows}}
+		Job: &store.JobClaim{Ref: jobRef(team, name), Kind: kind, Integration: "SPARK"}, Run: &store.RunUpdate{ID: id, EngineID: "engine of " + name, Type: typ, Error: reason, Parent: parent, Rows: &rows}}
 	r.Run.NominalStart, b.scheduled = b.scheduled, nil
 	if parent != "" {
 		above, ok := b.jobs[parent]
@@ -136,11 +136,11 @@ type secrets struct {
 func hops() map[string]secrets {
 	out := map[string]secrets{}
 	for _, n := range []string{"b.raw", "b.mid", "b.shared", "b.private", "a.daily", "a.events", "c.copy", "free", "free.far"} {
-		out[n] = secrets{id: storesrc.DatasetID(tableRef(n)), name: n}
+		out[n] = secrets{id: storesrc.DatasetID(tableRef(n)), name: n, rest: []string{"/dataset/" + n}}
 	}
 	for n, team := range map[string]string{"dag": "team-b", "load": "team-b", "relay": "team-b", "build": "team-a", "fix": "team-b", "patch": "team-b",
 		"copy": "team-c", "back": "team-b", "board": "team-c", "peek": "team-a", "tail": "team-b", "twin": "team-b"} {
-		out[n] = secrets{id: storesrc.JobID(jobRef(team, n)), name: n, rest: []string{n + "-reason"}}
+		out[n] = secrets{id: storesrc.JobID(jobRef(team, n)), name: n, rest: []string{n + "-reason", "/job/" + n + "/", "engine%20of%20" + n}}
 	}
 	for i, n := range []string{"dag", "load", "relay", "build", "fix", "patch", "copy", "back", "board", "peek", "tail"} {
 		s := out[n]
@@ -221,6 +221,7 @@ func TestNothingHiddenIsServed(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			// A stream sends its second journey at the refresh.
 			src := storesrc.NewLevel(shared(t), health.Defaults(), 20*time.Millisecond, func() time.Time { return boardNow })
+			src.Linking(boardLinks(t))
 			h := httptest.NewServer(server.New(src, fstest.MapFS{}, slog.New(slog.DiscardHandler),
 				server.Options{Viewer: func(context.Context) view.Viewer { return c.viewer }}))
 			defer h.Close()

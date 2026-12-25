@@ -328,4 +328,13 @@ describe('Card', () => {
     expect(within(links).getByRole('link', { name: 'Logs' })).toHaveAttribute('href', 'https://logs.internal/x');
     expect(within(links).getByRole('button', { name: 'Full history' })).toBeInTheDocument();
   });
+
+  it('shows only the links that open a tool over https', () => {
+    const links = ['https://a.internal/x', 'javascript:alert(1)', 'http://b.internal/', 'https://a.internal/x'].map((url, i) => ({ label: `L${i}`, url }));
+    const { container } = card(hop({ detail: { status: 's', runs: [], numbers: [], inputs: [], outputs: [], links } }), unfolded);
+    const shown = [...container.querySelectorAll('.sv-links a')];
+    expect(shown.map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('rel')])).toEqual([
+      ['L0', 'https://a.internal/x', 'noreferrer'], ['L3', 'https://a.internal/x', 'noreferrer'],
+    ]);
+  });
 });

@@ -33,7 +33,7 @@ type Facts struct {
 	Recent []RecentRun
 
 	// engines are the IDs engines gave the runs, each once. Ran compares
-	// them, and nothing gives them out.
+	// them, and nothing gives them all out.
 	engines []string
 }
 
@@ -77,6 +77,8 @@ type RunFacts struct {
 	// that owned it then.
 	ReasonJob  lineage.Ref
 	ReasonTeam string
+	// EngineID is the ID the engine gave the run.
+	EngineID string
 }
 
 // RecentRun is a run as its bar shows it. Seconds is 0 when its start or
@@ -87,7 +89,7 @@ type RecentRun struct {
 }
 
 func runFacts(run store.JobRun) RunFacts {
-	f := RunFacts{ID: run.ID, Start: run.Start, End: run.End, Outcome: run.Outcome, Rows: run.Rows, ReasonJob: run.ReasonJob, ReasonTeam: run.ReasonTeam}
+	f := RunFacts{ID: run.ID, Start: run.Start, End: run.End, Outcome: run.Outcome, Rows: run.Rows, ReasonJob: run.ReasonJob, ReasonTeam: run.ReasonTeam, EngineID: run.EngineID}
 	if run.Reason != "" {
 		if f.Reason = Excerpt(run.Reason); f.Reason == "" {
 			f.Reason = " "

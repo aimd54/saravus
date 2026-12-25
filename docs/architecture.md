@@ -468,7 +468,8 @@ the `ownership` patterns, the
 `SARAVUS_DATABASE_URL`, so the file can sit in a ConfigMap and the URL in
 a Secret. `web` needs only the URL; given the same file, it reads the
 `health` section (see "Health"), the `metrics` and `catalog` sections
-(see "Live state"), and the `login` section with `ownership.people` (see
+(see "Live state"), the `links` (see "Links to other tools"), and the
+`login` section with `ownership.people` (see
 "Login and sessions"). `relay` needs only the `relay` section, and
 `ownership.people` to read groups by.
 
@@ -978,6 +979,21 @@ twice its job's interval, and at least `health.fadeAfter`, is no longer
 drawn; a running stream's edges stay, and a dashboard's fade only once it
 has been viewed for that long without them.
 
+## Links to other tools
+
+`config.CompileLinks` checks the `links` section and compiles it
+([ADR-0031](adr/0031-links-to-other-tools.md)), and `storesrc` gives each hop
+of a journey that its viewer sees in full the links that cover it. They come
+from the graph alone, so they stay while the store is away. The home view and
+a history have none. [links.md](links.md) says how to write an entry.
+
+An address must use `https`, or `http` on loopback, and write out its scheme,
+host and port, with no user. One that does not is refused at start, as is a
+placeholder that does not exist. A value is percent-encoded byte by byte, so
+that it stays the piece of the address it was put in. The interface, in `web/src/links.ts`, drops a
+link whose scheme it does not accept, and opens the others in a new tab
+without telling the tool where the reader came from.
+
 ## Metrics
 
 With `--metrics-addr`, `intake`, `web` and `relay` each serve Prometheus
@@ -1215,6 +1231,11 @@ the last journey viewed in the tab.
   the names, run IDs and reasons each of several viewers must not be served,
   and another varies the hidden hops of random graphs and expects the same
   answers.
+- **Links.** `internal/config` fills every placeholder with hostile names, in
+  a path, a query and a fragment, and reads each back from the parsed
+  address; it also tries each kind of address that must be refused.
+  `internal/storesrc` compares all the links two viewers get with those they
+  should.
 - **Recorded answers.** `internal/fixtures/answers` holds what
   VictoriaMetrics, vmalert and Polaris answered while a Flink job ran,
   recorded by `make characterize-answers`. A test ties it to its pins.

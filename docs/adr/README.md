@@ -32,3 +32,4 @@ changes only through a new record superseding it.
 | [0024](0024-the-image-and-releases.md) | One small image, and releases that can be checked | accepted |
 | [0025](0025-metrics-that-name-nobody.md) | Metrics on an address of their own, naming nobody | accepted |
 | [0026](0026-upgrades-one-release-at-a-time.md) | Ready means started, and upgrades go one release at a time | accepted |
+| [0031](0031-links-to-other-tools.md) | Links to other tools come from the configuration alone | accepted |

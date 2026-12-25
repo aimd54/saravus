@@ -19,6 +19,7 @@ func TestSnapshot(t *testing.T) {
 	const id = "e3e2fec7cd98b33e3d5e1cf2e9445709"
 	started := at(11, 10, 9, 0)
 	stream := r.NewJob("ingest-orders", store.Stream, []store.JobRun{ran(started, 0, running, func(run *store.JobRun) { run.EngineID = id })})
+	nameless := r.NewJob("nameless", store.Batch, []store.JobRun{ran(started, minute)})
 	history := nights(every(at(11, 1, 2, 0), day, 9)...)
 	for i := range history {
 		rows(&history[i])
@@ -56,6 +57,10 @@ func TestSnapshot(t *testing.T) {
 			journey.StateOK, "written", "Written at 10 Nov 10:00 UTC by ingest-orders", ""},
 		{"a writer not recorded", found(func(s *health.Snapshots) { s.EngineID = "0000" }), []health.Job{stream}, written,
 			journey.StateOK, "written", "by flink,", ""},
+		{"a writer whose run has no ID", found(func(s *health.Snapshots) { s.EngineID = strings.Repeat("a", 1001) }), []health.Job{nameless}, written,
+			journey.StateUnknown, "", "by flink,", "no job writing it has a cadence"},
+		{"no writer named, and a run without an ID", found(func(s *health.Snapshots) { s.EngineID = "" }), []health.Job{nameless}, written,
+			journey.StateUnknown, "", "by flink,", "no job writing it has a cadence"},
 		{"no writer named", found(func(s *health.Snapshots) { s.EngineID, s.Engine, s.Added = "", "", nil }), []health.Job{stream}, written,
 			journey.StateOK, "written", "Written at 10 Nov 10:00 UTC", ""},
 		{"a stream's table past its commits", found(), []health.Job{stream}, last.Add(30 * minute),

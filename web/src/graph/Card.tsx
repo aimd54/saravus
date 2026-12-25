@@ -4,6 +4,7 @@
 import { ArrowLeft, Route } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import type { Hop, Side, State } from '../api/types';
+import { opens } from '../links';
 import { follow } from '../router';
 import { ago, figureText } from '../time';
 import { useNameFit } from './fit';
@@ -235,7 +236,7 @@ function Full({ hop, now, unfolded, onHistory, own }: CardProps) {
         )}
       </div>
       <div className="sv-links">
-        {d?.links.map((l) => <a key={l.url} href={l.url} target="_blank" rel="noreferrer">{l.label}</a>)}
+        {d?.links.filter((l) => opens(l.url)).map((l, i) => <a key={i} href={l.url} target="_blank" rel="noreferrer">{l.label}</a>)}
         {own && <a href={own.href} aria-label={journeyLabel(hop)} onClick={(e) => follow(e, own.href)}>Journey</a>}
         <button type="button" onClick={(e) => { e.stopPropagation(); onHistory?.(hop.id); }}>Full history</button>
       </div>

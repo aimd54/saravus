@@ -527,7 +527,7 @@ func TestNothingHiddenIsDrawn(t *testing.T) {
 						if !link.Full {
 							asked++
 							if f := link.Facts.Facts; f != nil {
-								if f.Newest.ID != "" || f.Newest.Rows != nil || f.Ended.Rows != nil {
+								if f.Newest.ID != "" || f.Newest.EngineID != "" || f.Ended.EngineID != "" || f.Newest.Rows != nil || f.Ended.Rows != nil {
 									t.Fatalf("seed %d: a link tells of a run of %v: %+v", seed, link.Ask(), f)
 								}
 								// The run's engine ID is there to match, and not to read.

@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aimd54/saravus/internal/config"
 	"github.com/aimd54/saravus/internal/fixtures/answers"
 	"github.com/aimd54/saravus/internal/health"
 	"github.com/aimd54/saravus/internal/lineage"
@@ -46,6 +47,29 @@ func TestHealthRules(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := Execute(context.Background(), []string{"web", "--config", path}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "health.minTolerance") {
 		t.Fatalf("web with a refused file: exit %d, stderr %q", code, errb.String())
+	}
+}
+
+func TestHopLinks(t *testing.T) {
+	if l, err := hopLinks(""); err != nil || l.Of(config.LinkedHop{Dataset: true, Name: "t"}) != nil {
+		t.Fatalf("without a file: %+v, %v", l, err)
+	}
+	path := filepath.Join(t.TempDir(), "saravus.yaml")
+	write := func(url string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte("links: [{label: Catalog, url: '"+url+"'}]\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("https://catalog.internal/{{dataset.name}}")
+	l, err := hopLinks(path)
+	if got := l.Of(config.LinkedHop{Dataset: true, Name: "a/b"}); err != nil || len(got) != 1 || got[0].URL != "https://catalog.internal/a%2Fb" {
+		t.Fatalf("from the file: %+v, %v", got, err)
+	}
+	write("javascript:alert(1)")
+	var out, errb bytes.Buffer
+	if code := Execute(context.Background(), []string{"web", "--config", path}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "links[0]: url") {
+		t.Fatalf("web with a refused link: exit %d, stderr %q", code, errb.String())
 	}
 }
 

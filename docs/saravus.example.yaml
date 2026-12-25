@@ -207,6 +207,30 @@ catalog:
       namespace: $1
       table: $2
 
+# Links from a hop's card to the tools that hold its details; docs/links.md
+# says what each part means. Every entry that covers a hop gives it a link,
+# shown only to people who see the hop in full. The scheme, host and port
+# are written out, over https or on this machine.
+links:
+  # An Airflow DAG, then a task. A task's job is named dag.task, so a dot
+  # in a DAG's own ID needs a match of its own.
+  - label: Airflow
+    integration: AIRFLOW
+    match: '[^/]+/([^.]+)'
+    url: https://airflow.internal/dags/$1
+  - label: Airflow
+    integration: AIRFLOW
+    match: '[^/]+/([^.]+)\.(.+)'
+    url: https://airflow.internal/dags/$1/tasks/$2
+  - label: Flink
+    integration: FLINK
+    url: https://flink.internal/#/job/running/{{run.engineID}}/overview
+  # A dashboard saravus relay recorded, named 12 or Revenue (12).
+  - label: Superset
+    integration: SUPERSET
+    match: 'dashboards/(?:.+ \()?([0-9]+)\)?'
+    url: https://superset.internal/superset/dashboard/$1/
+
 # Who may see what: web logs people in through an OpenID Connect provider
 # and shows each person their teams' hops. Without this section web has no
 # login and shows everything to whoever reaches it.

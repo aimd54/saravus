@@ -274,7 +274,12 @@ func TestParseReadsTheFlinkJobID(t *testing.T) {
 	if e := set("E3E2FEC7CD98B33E3D5E1CF2E9445709"); e.FlinkJobID != "e3e2fec7cd98b33e3d5e1cf2e9445709" || e.Dropped != nil {
 		t.Fatalf("upper case: %q, dropped %v", e.FlinkJobID, e.Dropped)
 	}
-	if e := set(42); e.FlinkJobID != "" || !slices.Equal(e.Dropped, []string{"run.flink_job"}) {
-		t.Fatalf("a number: %q, dropped %v", e.FlinkJobID, e.Dropped)
+	if e := set(strings.Repeat("a", 1000)); len(e.FlinkJobID) != 1000 || e.Dropped != nil {
+		t.Fatalf("the longest: %d bytes, dropped %v", len(e.FlinkJobID), e.Dropped)
+	}
+	for _, bad := range []any{42, "", "a\x00", "a\ufffd", strings.Repeat("a", 1001)} {
+		if e := set(bad); e.FlinkJobID != "" || !slices.Equal(e.Dropped, []string{"run.flink_job"}) {
+			t.Errorf("%.20v: %.20q, dropped %v", bad, e.FlinkJobID, e.Dropped)
+		}
 	}
 }

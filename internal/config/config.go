@@ -38,6 +38,7 @@ type Config struct {
 	Health    Health    `yaml:"health"`
 	Metrics   Metrics   `yaml:"metrics"`
 	Catalog   Catalog   `yaml:"catalog"`
+	Links     []Link    `yaml:"links"`
 	// Login is nil when web has no login.
 	Login *Login `yaml:"login"`
 	// Relay is nil in a file that configures no relay.
@@ -464,6 +465,9 @@ func (c Config) validate() error {
 	errs = append(errs, c.validateLogin()...)
 	errs = append(errs, c.Relay.validate()...)
 	errs = append(errs, c.validateExchanges()...)
+	if _, err := CompileLinks(c.Links); err != nil {
+		errs = append(errs, err)
+	}
 	// The patterns come from a map, so sort for a stable message.
 	slices.SortStableFunc(errs, func(a, b error) int { return cmp.Compare(a.Error(), b.Error()) })
 	return errors.Join(errs...)

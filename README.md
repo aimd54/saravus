@@ -56,6 +56,10 @@ their events with a token that is renewed.
 write, with the Superset dashboards behind them;
 [docs/trino.md](docs/trino.md) says how to set it up.
 
+With a `links` section in the configuration, cards link to the tools that
+hold a hop's details, such as Airflow and Flink;
+[docs/links.md](docs/links.md) says how to write one.
+
 With `--metrics-addr`, `intake`, `web` and `relay` serve Prometheus
 metrics of themselves on a second address;
 [docs/metrics.md](docs/metrics.md) lists them, with alert rules and what to

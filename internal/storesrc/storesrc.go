@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/aimd54/saravus/internal/config"
 	"github.com/aimd54/saravus/internal/graph"
 	"github.com/aimd54/saravus/internal/health"
 	"github.com/aimd54/saravus/internal/journey"
@@ -46,6 +47,7 @@ type Source struct {
 	rules   health.Rules
 	live    Live
 	within  time.Duration
+	links   config.Links
 	// key names boxes and other teams' runs. It lives as long as the
 	// source, so a restart gives them new names.
 	key []byte
@@ -65,6 +67,12 @@ type Live interface {
 // question within one deadline.
 func (s *Source) Reading(l Live, within time.Duration) *Source {
 	s.live, s.within = l, within
+	return s
+}
+
+// Linking makes s give the hops of each journey the links that l holds.
+func (s *Source) Linking(l config.Links) *Source {
+	s.links = l
 	return s
 }
 
@@ -145,7 +153,9 @@ func (s *Source) around(g *graph.Graph, v view.Viewer, q graph.Query) (*drawing,
 	if err != nil {
 		return nil, err
 	}
-	return s.draw(d, q.Now), nil
+	out := s.draw(d, q.Now)
+	s.link(out)
+	return out, nil
 }
 
 func (s *Source) Summaries(_ context.Context, v view.Viewer) (journey.Summaries, error) {

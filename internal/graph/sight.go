@@ -340,7 +340,7 @@ func (s *sight) source(n *slot, job lineage.Ref, team string) *slot {
 }
 
 // facts are a copy of what is known of a job, without what the viewer may
-// not read: the run IDs, errors and rows of a hidden job, and the error and
+// not read: the run IDs, the engine's own among them, errors and rows of a hidden job, and the error and
 // the schedule a run takes from one.
 func (s *sight) facts(n *slot) health.Job {
 	job, full := s.judged(n).facts, s.owns(n.team)
@@ -354,7 +354,7 @@ func (s *sight) facts(n *slot) health.Job {
 		}
 		r.ReasonTeam = "" // which may be the one of an earlier read
 		if !full {
-			r.ID, r.Rows = "", nil
+			r.ID, r.EngineID, r.Rows = "", "", nil
 		}
 	}
 	return job

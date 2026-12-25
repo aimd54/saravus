@@ -346,3 +346,21 @@ func TestTheRecordingInReverse(t *testing.T) {
 		t.Errorf("runs:\n got %+v\nwant %+v", rruns, runs)
 	}
 }
+
+// A Flink job ID that cannot be recorded leaves the event's run without one.
+func TestAFlinkJobIDThatCannotBeRecorded(t *testing.T) {
+	for what, id := range map[string]string{"too long": strings.Repeat("a", 4<<10), "a NUL": `a\u0000`} {
+		r := newRig(t)
+		ev := bytes.ReplaceAll(body(t, "0001-flink"), []byte("e3e2fec7cd98b33e3d5e1cf2e9445709"), []byte(id))
+		if code, _, answer := r.post(t, r.token(t, "team-ingest"), ev); code != http.StatusOK {
+			t.Errorf("%s: %d %s", what, code, answer)
+		}
+		runs, err := r.st.Runs(context.Background(), ingestJob, 10)
+		if err != nil || len(runs) != 1 || runs[0].EngineID != "" {
+			t.Errorf("%s: %v %.200v", what, err, runs)
+		}
+		if !strings.Contains(r.logs.String(), "run.flink_job") {
+			t.Errorf("%s: the log does not name the facet", what)
+		}
+	}
+}

@@ -137,7 +137,7 @@ type Event struct {
 	RunID     string
 	RunFacets facets.RunFacets
 	// FlinkJobID is the flink_job run facet's jobId, in lower case; empty
-	// without one.
+	// without one that can be recorded.
 	FlinkJobID string
 	// Job, Inputs and Outputs belong to run and job events.
 	Job     Job
@@ -224,7 +224,7 @@ func decode[T any](raw rawFacets, where string, dropped *[]string) T {
 }
 
 // flinkJobID reads the flink_job run facet, which the SDK has no type
-// for. A facet whose jobId is not a string is dropped.
+// for. A facet without a usable jobId is dropped.
 func flinkJobID(raw rawFacets, dropped *[]string) string {
 	msg, ok := raw["flink_job"]
 	if !ok {
@@ -233,11 +233,19 @@ func flinkJobID(raw rawFacets, dropped *[]string) string {
 	var f struct {
 		JobID string `json:"jobId"`
 	}
-	if err := json.Unmarshal(msg, &f); err != nil {
+	if err := json.Unmarshal(msg, &f); err != nil || !usable(strings.ToLower(f.JobID)) {
 		*dropped = append(*dropped, "run.flink_job")
 		return ""
 	}
 	return strings.ToLower(f.JobID)
+}
+
+// MaxEngineID is the longest ID an engine may give a run, in bytes.
+const MaxEngineID = 1000
+
+// usable reports whether an engine's ID for a run can be recorded.
+func usable(id string) bool {
+	return id != "" && len(id) <= MaxEngineID && !strings.ContainsRune(id, 0) && !strings.ContainsRune(id, utf8.RuneError)
 }
 
 // brief keeps the first line of a schema error, which says where the body
