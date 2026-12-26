@@ -24,7 +24,7 @@ import (
 // events of each test recorded one at a time, in one group, and in groups cut
 // at random with repeats.
 func Run(t *testing.T, open func(t *testing.T) store.Store) {
-	tests := []struct {
+	tests := append(slices.Clone(pruneTests), []struct {
 		name string
 		f    func(t *testing.T, s store.Store)
 	}{
@@ -52,13 +52,10 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"AnEventNotesItsHops", anEventNotesItsHops},
 		{"ARefusedOrRepeatedEventNotesNothing", aRefusedOrRepeatedEventNotesNothing},
 		{"ARunNotesTheJobsBelowIt", aRunNotesTheJobsBelowIt},
-		{"PruneNotesWhatItDeletes", pruneNotesWhatItDeletes},
-		{"PruneNotesTheJobsBelowADeletedRun", pruneNotesTheJobsBelowADeletedRun},
 		{"ACursorIsReadAgain", aCursorIsReadAgain},
 		{"HopsReadsTheSameAsEverything", hopsReadsTheSameAsEverything},
 		{"OwnersNameEveryHop", ownersNameEveryHop},
 		{"AReadSeesOneMoment", aReadSeesOneMoment},
-		{"PruneRemovesWhatIsPastRetention", pruneRemovesWhatIsPastRetention},
 		{"RunsAreNewestFirstAndLimited", runsAreNewestFirstAndLimited},
 		{"APartOfARunOfTheSameJobIsLeftOut", aPartOfARunOfTheSameJobIsLeftOut},
 		{"ARunTakesItsScheduleAndReasonFromAbove", aRunTakesItsScheduleAndReasonFromAbove},
@@ -76,7 +73,7 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 				t.Fatal(err)
 			}
 		}},
-	}
+	}...)
 	for _, way := range ways {
 		t.Run(way.name, func(t *testing.T) {
 			for _, tc := range tests {
@@ -577,10 +574,10 @@ func twoJobsEachRecordARunUnderOneID(t *testing.T, s store.Store) {
 	send(noJobAtAll, 9, run(1, lineage.Other))
 	at = wantChanged(t, s, "the runs of jobs without a name", at, jobHop(nameless.Ref), jobHop(noJobAtAll.Ref))
 
-	if p, err := s.Prune(ctx, At(5, 0, 0, 0).Add(store.RunRetention)); err != nil || p.Runs != 1 {
-		t.Fatalf("pruned %+v, %v; want one run", p, err)
+	if p := prune(t, s, At(5, 0, 0, 0).Add(Keep.Hops), Keep); p.Jobs != 1 {
+		t.Fatalf("pruned %+v; want one job", p)
 	}
-	wantChanged(t, s, "the run of two deleted", at, jobHop(two.Ref), jobHop(belowTwo.Ref))
+	wantChanged(t, s, "the run of two deleted with its job", at, jobHop(two.Ref), jobHop(belowTwo.Ref))
 	delete(want, two.Ref)
 	want[belowTwo.Ref] = said{ID: RunID(2)}
 	check("pruned", want)
@@ -682,39 +679,6 @@ func aRepeatUnderAnotherKeyChangesNoRow(t *testing.T, s store.Store) {
 	equal(t, "raw events", len(after.Events), 2*len(before.Events))
 	equal(t, "the graph", after.Graph, before.Graph)
 	equal(t, "the runs", after.Runs, before.Runs)
-}
-
-func pruneRemovesWhatIsPastRetention(t *testing.T, s store.Store) {
-	recordAll(t, s, Sales())
-	// Fifteen days after the last receipt every raw event is past
-	// retention; nothing else is.
-	p, err := s.Prune(ctx, At(4, 8, 30, 1).Add(15*24*time.Hour))
-	if err != nil {
-		t.Fatal(err)
-	}
-	equal(t, "pruned at 15 days", p, store.Pruned{Events: 10})
-	sn := snap(t, s)
-	if len(sn.Events) != 0 || len(sn.Graph.Jobs) != 3 || len(sn.Runs[Spark.String()]) != 3 {
-		t.Fatalf("after 15 days: %d events, %d jobs, %d daily runs", len(sn.Events), len(sn.Graph.Jobs), len(sn.Runs[Spark.String()]))
-	}
-	// A year after the 3rd at 12:00: R2 (ended the 2nd) and R3 (ended the
-	// 3rd at 02:09:30) and R1 (started the 1st, never ended) are gone; the
-	// stream job's two edges, last seen the 3rd at 12:00, are not yet.
-	p, err = s.Prune(ctx, At(3, 12, 0, 0).Add(store.RunRetention))
-	if err != nil {
-		t.Fatal(err)
-	}
-	equal(t, "pruned at a year", p, store.Pruned{Runs: 3})
-	// A year after the 4th at 08:30:01, everything is gone.
-	p, err = s.Prune(ctx, At(4, 8, 30, 1).Add(store.RunRetention))
-	if err != nil {
-		t.Fatal(err)
-	}
-	equal(t, "pruned at a year and a day", p, store.Pruned{Runs: 2, Edges: 5, Jobs: 3, Datasets: 3})
-	sn = snap(t, s)
-	if len(sn.Graph.Datasets)+len(sn.Graph.Jobs)+len(sn.Graph.Edges) != 0 {
-		t.Fatalf("left after pruning everything: %+v", sn.Graph)
-	}
 }
 
 func runsAreNewestFirstAndLimited(t *testing.T, s store.Store) {

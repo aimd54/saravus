@@ -74,8 +74,8 @@ func (r *recording) Record(ctx context.Context, rec store.Record) (bool, error) 
 	return stored, err
 }
 
-func (r *recording) Prune(ctx context.Context, now time.Time) (store.Pruned, error) {
-	p, err := r.Postgres.Prune(ctx, now)
+func (r *recording) Prune(ctx context.Context, now time.Time, keep store.Retention) (store.Pruned, error) {
+	p, err := r.Postgres.Prune(ctx, now, keep)
 	if !errors.Is(err, store.ErrPruning) {
 		r.ran(ctx, prune, err)
 	}

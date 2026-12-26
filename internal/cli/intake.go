@@ -91,7 +91,7 @@ func newIntakeCmd() *cobra.Command {
 				started.Store(true)
 				m.Started()
 				var tasks sync.WaitGroup
-				tasks.Go(func() { prune(ctx, kept, log) })
+				tasks.Go(func() { prune(ctx, kept, store.DefaultRetention(), log) })
 				tasks.Go(func() { rotate(ctx, kept, log) })
 				tasks.Wait()
 				return nil
@@ -110,11 +110,11 @@ func newIntakeCmd() *cobra.Command {
 
 // prune removes what is past retention, now and every hour, unless another
 // process does.
-func prune(ctx context.Context, st store.Store, log *slog.Logger) {
+func prune(ctx context.Context, st store.Store, keep store.Retention, log *slog.Logger) {
 	t := time.NewTicker(time.Hour)
 	defer t.Stop()
 	for {
-		p, err := st.Prune(ctx, time.Now())
+		p, err := st.Prune(ctx, time.Now(), keep)
 		if err != nil && !errors.Is(err, store.ErrPruning) && ctx.Err() == nil {
 			log.Warn("pruning failed; trying again in an hour", "err", err)
 		}

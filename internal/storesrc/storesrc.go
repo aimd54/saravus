@@ -28,7 +28,7 @@ import (
 const (
 	// judgedRuns leaves room for failed runs and runs by hand beside the
 	// ones a cadence is learned from.
-	judgedRuns  = 3 * health.Window
+	judgedRuns  = store.JudgedRuns
 	historyRuns = 500
 	source      = "openlineage"
 )

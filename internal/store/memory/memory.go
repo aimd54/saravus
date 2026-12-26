@@ -182,7 +182,7 @@ func (s *Store) Read(ctx context.Context, f func(context.Context, store.Reader) 
 	return f(ctx, reader{s})
 }
 
-// latest is the time a run is ordered and pruned by.
+// latest is the time a run is pruned by.
 func latest(r *store.Run) time.Time {
 	var t time.Time
 	if r.Start != nil {
@@ -207,6 +207,11 @@ func started(r store.Run) time.Time {
 	return time.Time{}
 }
 
+// newestFirst orders runs as they are listed.
+func newestFirst(a, b store.Run) int {
+	return cmp.Or(started(b).Compare(started(a)), cmp.Compare(b.ID, a.ID))
+}
+
 func (s *Store) Runs(_ context.Context, job lineage.Ref, limit int) ([]store.Run, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -216,7 +221,7 @@ func (s *Store) Runs(_ context.Context, job lineage.Ref, limit int) ([]store.Run
 			out = append(out, r.Run)
 		}
 	}
-	slices.SortFunc(out, func(a, b store.Run) int { return cmp.Or(started(b).Compare(started(a)), cmp.Compare(b.ID, a.ID)) })
+	slices.SortFunc(out, newestFirst)
 	return out[:min(limit, len(out))], nil
 }
 
@@ -246,9 +251,7 @@ func (s *Store) runsOf(wanted func(lineage.Ref) bool, limit int) map[lineage.Ref
 		}
 	}
 	for job, rs := range out {
-		slices.SortFunc(rs, func(a, b store.JobRun) int {
-			return cmp.Or(started(b.Run).Compare(started(a.Run)), cmp.Compare(b.ID, a.ID))
-		})
+		slices.SortFunc(rs, func(a, b store.JobRun) int { return newestFirst(a.Run, b.Run) })
 		out[job] = rs[:min(limit, len(rs))]
 		for i, r := range out[job] {
 			if r.Reason != "" {
@@ -315,58 +318,119 @@ func (s *Store) Events(_ context.Context, limit int) ([]store.Event, error) {
 	return out[:min(limit, len(out))], nil
 }
 
-func (s *Store) Prune(_ context.Context, now time.Time) (store.Pruned, error) {
+func (s *Store) Prune(_ context.Context, now time.Time, keep store.Retention) (store.Pruned, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var p store.Pruned
-	raw, old := now.Add(-store.RawRetention), now.Add(-store.RunRetention)
+	raw, old := now.Add(-keep.Events), now.Add(-keep.Hops)
 	for k, e := range s.events {
 		if e.ReceivedAt.Before(raw) {
 			delete(s.events, k)
 			p.Events++
 		}
 	}
-	for k, r := range s.rows.Runs {
-		// A run with neither time goes with its job, as Postgres's
-		// foreign key takes it.
-		if t := latest(&r.Run); !t.IsZero() && t.Before(old) {
-			delete(s.rows.Runs, k)
-			s.changes.note(store.HopRef{Kind: store.JobHop, Ref: r.Job}, k.ID)
-			p.Runs++
-		}
-	}
-	named := map[lineage.Ref]bool{}
+	p.Runs = s.pruneRuns(now.Add(-keep.Runs))
+	named := map[store.HopRef]bool{}
+	open := s.openStreams()
 	for k, e := range s.rows.Edges {
-		if e.LastSeen.Before(old) {
+		job, dataset := store.HopRef{Kind: store.JobHop, Ref: k.Job}, store.HopRef{Kind: store.DatasetHop, Ref: k.Dataset}
+		if e.LastSeen.Before(old) && !open[k.Job] {
 			delete(s.rows.Edges, k)
-			s.changes.note(store.HopRef{Kind: store.JobHop, Ref: k.Job}, "")
-			s.changes.note(store.HopRef{Kind: store.DatasetHop, Ref: k.Dataset}, "")
+			s.changes.note(job, "")
+			s.changes.note(dataset, "")
 			p.Edges++
 			continue
 		}
-		named[e.Job], named[e.Dataset] = true, true
+		named[job], named[dataset] = true, true
 	}
 	for k, j := range s.rows.Jobs {
-		if j.LastSeen.Before(old) && !named[k] {
-			delete(s.rows.Jobs, k)
-			s.changes.note(store.HopRef{Kind: store.JobHop, Ref: k}, "")
-			p.Jobs++
-			for rk := range s.rows.Runs {
-				if rk.Job == k {
-					delete(s.rows.Runs, rk) // not counted, as a cascade is not
-					s.changes.note(store.HopRef{Kind: store.JobHop, Ref: k}, rk.ID)
-				}
+		hop := store.HopRef{Kind: store.JobHop, Ref: k}
+		if !j.LastSeen.Before(old) || named[hop] || open[k] {
+			continue
+		}
+		delete(s.rows.Jobs, k)
+		s.changes.note(hop, "")
+		p.Jobs++
+		for rk := range s.rows.Runs {
+			if rk.Job == k {
+				delete(s.rows.Runs, rk) // not counted, as a cascade is not
+				s.changes.note(hop, rk.ID)
 			}
 		}
 	}
 	for k, d := range s.rows.Datasets {
-		if d.LastSeen.Before(old) && !named[k] {
+		hop := store.HopRef{Kind: store.DatasetHop, Ref: k}
+		if d.LastSeen.Before(old) && !named[hop] {
 			delete(s.rows.Datasets, k)
-			s.changes.note(store.HopRef{Kind: store.DatasetHop, Ref: k}, "")
+			s.changes.note(hop, "")
 			p.Datasets++
 		}
 	}
 	return p, nil
+}
+
+// runsByJob is every job's runs, newest first.
+func (s *Store) runsByJob() map[lineage.Ref][]store.Run {
+	of := map[lineage.Ref][]store.Run{}
+	for _, r := range s.rows.Runs {
+		of[r.Job] = append(of[r.Job], r.Run)
+	}
+	for _, rs := range of {
+		slices.SortFunc(rs, newestFirst)
+	}
+	return of
+}
+
+// pruneRuns deletes the runs that started and ended before old, but for the
+// newest of each job and those above another run. A run with neither time goes
+// with its job, as Postgres's foreign key takes it.
+func (s *Store) pruneRuns(old time.Time) (gone int64) {
+	var due []merge.RunKey
+	for job, rs := range s.runsByJob() {
+		for _, r := range rs[min(store.KeptRuns, len(rs)):] {
+			if t := latest(&r); !t.IsZero() && t.Before(old) {
+				due = append(due, merge.RunKey{ID: r.ID, Job: job})
+			}
+		}
+	}
+	below := map[merge.RunKey]int{}
+	parent := func(k merge.RunKey) (merge.RunKey, bool) {
+		p, named := above(s.rows.Runs[k].Run)
+		return p, named && p != k
+	}
+	for k := range s.rows.Runs {
+		if p, named := parent(k); named {
+			below[p]++
+		}
+	}
+	// A run deleted may have been the last one below another.
+	for again := true; again; {
+		again = false
+		due = slices.DeleteFunc(due, func(k merge.RunKey) bool {
+			if below[k] > 0 {
+				return false
+			}
+			if p, named := parent(k); named {
+				below[p]--
+			}
+			delete(s.rows.Runs, k)
+			s.changes.note(store.HopRef{Kind: store.JobHop, Ref: k.Job}, "")
+			gone, again = gone+1, true
+			return true
+		})
+	}
+	return gone
+}
+
+// openStreams is the streams whose newest run has no end.
+func (s *Store) openStreams() map[lineage.Ref]bool {
+	open := map[lineage.Ref]bool{}
+	for job, rs := range s.runsByJob() {
+		if j, ok := s.rows.Jobs[job]; ok && j.Kind == store.Stream && rs[0].End == nil {
+			open[job] = true
+		}
+	}
+	return open
 }
 
 func (s *Store) Ping(context.Context) error { return nil }

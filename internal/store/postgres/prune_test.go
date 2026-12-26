@@ -27,7 +27,7 @@ func counted(t *testing.T, s *Store) (p store.Pruned) {
 	return p
 }
 
-// backlog records, for each of some jobs, runs that ended a second apart from
+// backlog records, for each of some jobs, runs a second apart from
 // at on, with a table each. The names sort as the numbers do.
 func backlog(t *testing.T, s *Store, jobs, runs int, at time.Time) {
 	t.Helper()
@@ -36,27 +36,27 @@ func backlog(t *testing.T, s *Store, jobs, runs int, at time.Time) {
 		`INSERT INTO jobs SELECT 'ns', 'j' || lpad(j::text, 6, '0'), 'team-sales', 'batch', '', $3, $3 FROM generate_series(1, $1) j WHERE $2 > 0`,
 		`INSERT INTO edges SELECT 'ns', 'j' || lpad(j::text, 6, '0'), 'ns', 'd' || lpad(j::text, 6, '0'), 'writes', $3, $3 FROM generate_series(1, $1) j WHERE $2 > 0`,
 		`INSERT INTO runs (id, job_namespace, job_name, started_at, ended_at, outcome)
-SELECT gen_random_uuid(), 'ns', 'j' || lpad(j::text, 6, '0'), $3, $3::timestamptz + i * interval '1 second', 'complete' FROM generate_series(1, $1) j, generate_series(1, $2) i`,
+SELECT gen_random_uuid(), 'ns', 'j' || lpad(j::text, 6, '0'), $3::timestamptz + i * interval '1 second', $3::timestamptz + i * interval '1 second', 'complete' FROM generate_series(1, $1) j, generate_series(1, $2) i`,
 		`INSERT INTO events SELECT j || ' ' || i, $3, $3, 's', 'team-sales', '{}' FROM generate_series(1, $1) j, generate_series(1, $2) i`,
 	} {
 		exec(t, s.pool, sql, jobs, runs, at)
 	}
 }
 
-// Each kind is larger than a transaction may delete, and one job has more
-// runs than that.
+// Each kind is larger than a transaction may delete, and so are the runs that
+// each job has beside those it keeps until it goes.
 func TestABacklogLargerThanATransactionIsPruned(t *testing.T) {
 	s := roomy(t, "")
 	s.limits.pruneJobs, s.limits.pruneRows = 3, 7
 	at := storetest.At(1, 0, 0, 0)
-	backlog(t, s, 10, 20, at)
+	backlog(t, s, 10, store.KeptRuns+20, at)
 	mustRecord(t, s, reading("new", "new", at.Add(48*time.Hour), started(1), hop("new")))
 	had := counted(t, s)
-	p, err := s.Prune(context.Background(), at.Add(store.RunRetention+time.Hour))
+	p, err := s.Prune(context.Background(), at.Add(storetest.Keep.Hops+time.Hour), storetest.Keep)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (store.Pruned{Events: 201, Runs: 200, Edges: 10, Jobs: 10, Datasets: 10}); p != want {
+	if want := (store.Pruned{Events: 10*(store.KeptRuns+20) + 1, Runs: 200, Edges: 10, Jobs: 10, Datasets: 10}); p != want {
 		t.Errorf("pruned %+v, want %+v", p, want)
 	}
 	if left, want := counted(t, s), (store.Pruned{Runs: 1, Edges: 1, Jobs: 1, Datasets: 1}); left != want {
@@ -70,22 +70,23 @@ func TestATransactionThatFailsUndoesNoOther(t *testing.T) {
 	ctx, s := context.Background(), roomy(t, "")
 	s.limits.pruneJobs, s.limits.pruneRows, s.limits.pruneFor = 2, 50, 300*time.Millisecond
 	at := storetest.At(1, 0, 0, 0)
-	backlog(t, s, 10, 5, at)
+	const runs = store.KeptRuns + 5
+	backlog(t, s, 10, runs, at)
 	release := hold(t, s, "SELECT FROM runs WHERE job_name = 'j000006' FOR UPDATE")
-	later := at.Add(store.RunRetention + time.Hour)
-	p, err := s.Prune(ctx, later)
+	later := at.Add(storetest.Keep.Hops + time.Hour)
+	p, err := s.Prune(ctx, later, storetest.Keep)
 	if err == nil {
 		t.Error("nothing says that some runs could not be deleted")
 	}
-	// The jobs' transaction fails too, for the same rows.
-	if want := (store.Pruned{Events: 50, Runs: 20, Edges: 10, Datasets: 10}); p.Events != want.Events || p.Runs != want.Runs || p.Edges != want.Edges || p.Datasets != want.Datasets {
+	// The sixth job cannot go either, for the same rows.
+	if want := (store.Pruned{Events: 10 * runs, Runs: 20, Edges: 10, Jobs: 4, Datasets: 10}); p != want {
 		t.Errorf("pruned %+v, want %+v", p, want)
 	}
-	if left := counted(t, s); left.Runs != 30 {
-		t.Errorf("%d runs left, want 30", left.Runs)
+	if left := counted(t, s); left.Runs != 6*runs {
+		t.Errorf("%d runs left, want %d", left.Runs, 6*runs)
 	}
 	release()
-	if _, err := s.Prune(ctx, later); err != nil {
+	if _, err := s.Prune(ctx, later, storetest.Keep); err != nil {
 		t.Fatal(err)
 	}
 	if left := counted(t, s); left != (store.Pruned{}) {
@@ -102,12 +103,12 @@ func TestOneProcessPrunesAtATime(t *testing.T) {
 	defer other.Close()
 	at := storetest.At(1, 0, 0, 0)
 	backlog(t, s, 10, 5, at)
-	later := at.Add(store.RunRetention + time.Hour)
+	later := at.Add(storetest.Keep.Hops + time.Hour)
 	release := hold(t, s, "SELECT FROM runs WHERE job_name = 'j000001' FOR UPDATE")
 	pruned := make(chan error, 1)
-	go func() { _, err := s.Prune(ctx, later); pruned <- err }()
+	go func() { _, err := s.Prune(ctx, later, storetest.Keep); pruned <- err }()
 	waiting(t, s, 1)
-	if p, err := other.Prune(ctx, later); !errors.Is(err, store.ErrPruning) || p != (store.Pruned{}) {
+	if p, err := other.Prune(ctx, later, storetest.Keep); !errors.Is(err, store.ErrPruning) || p != (store.Pruned{}) {
 		t.Errorf("beside another: %+v, %v", p, err)
 	}
 	mustRecord(t, other, reading("new", "new", later, started(1), hop("new")))
@@ -118,7 +119,7 @@ func TestOneProcessPrunesAtATime(t *testing.T) {
 	if left, want := counted(t, s), (store.Pruned{Events: 1, Runs: 1, Edges: 1, Jobs: 1, Datasets: 1}); left != want {
 		t.Errorf("left %+v, want %+v", left, want)
 	}
-	if p, err := other.Prune(ctx, later); err != nil || p != (store.Pruned{}) {
+	if p, err := other.Prune(ctx, later, storetest.Keep); err != nil || p != (store.Pruned{}) {
 		t.Errorf("after the other: %+v, %v", p, err)
 	}
 }
@@ -128,22 +129,22 @@ func TestOneProcessPrunesAtATime(t *testing.T) {
 func TestPruningBesideEventsLosesNone(t *testing.T) {
 	ctx, url := context.Background(), newDB(t)
 	at := storetest.At(1, 0, 0, 0)
-	later := at.Add(store.RunRetention + time.Hour)
-	const jobs, rounds = 40, 15
+	later := at.Add(storetest.Keep.Hops + time.Hour)
+	const jobs, rounds = 40, 8
 	var stores []*Store
 	for range 2 {
 		s := open(t, url+"&pool_max_conns=6")
-		s.limits.pruneJobs, s.limits.pruneRows = 3, 7
+		s.limits.pruneJobs, s.limits.pruneRows = 7, 40
 		stores = append(stores, s)
 	}
 	var total store.Pruned
 	var mu sync.Mutex
 	for round := range rounds {
-		backlog(t, stores[0], jobs, 4, at)
+		backlog(t, stores[0], jobs, store.KeptRuns+4, at)
 		var wg sync.WaitGroup
 		for w, s := range stores {
 			wg.Go(func() {
-				p, err := s.Prune(ctx, later)
+				p, err := s.Prune(ctx, later, storetest.Keep)
 				if err != nil && !errors.Is(err, store.ErrPruning) {
 					t.Error(err)
 				}
@@ -167,7 +168,7 @@ func TestPruningBesideEventsLosesNone(t *testing.T) {
 			})
 		}
 		wg.Wait()
-		if _, err := stores[0].Prune(ctx, later); err != nil {
+		if _, err := stores[0].Prune(ctx, later, storetest.Keep); err != nil {
 			t.Fatal(err)
 		}
 		if left := counted(t, stores[0]); left.Edges != jobs || left.Jobs != jobs || left.Datasets != jobs || left.Events != int64(2*jobs*(round+1)) {
@@ -187,24 +188,35 @@ func TestPruningBesideEventsLosesNone(t *testing.T) {
 	}
 }
 
-// A pass looks each run up, whether some are due or none, and does not read
-// all the others for it. The planner may look at a few more.
+// A pass reads the runs that each job keeps and those it deletes, and not all
+// the others. The planner may look at a few more.
 func TestAPassReadsTheRunsItDeletes(t *testing.T) {
 	s := open(t, newDB(t)+"&pool_max_conns=1")
 	defer s.Close()
 	at := storetest.At(1, 0, 0, 0)
-	backlog(t, s, 20, 100, at)
+	backlog(t, s, 5, 1000, at)
 	exec(t, s.pool, "ANALYZE runs")
+	const kept = 5 * store.KeptRuns
 	var p store.Pruned
 	pass := func() (err error) {
-		p, err = s.Prune(context.Background(), at.Add(store.RunRetention))
+		p, err = s.Prune(context.Background(), at.Add(storetest.Keep.Runs), storetest.Keep)
 		return err
 	}
-	if n := runsRead(t, s, pass); n > 20 || p.Runs != 0 {
-		t.Errorf("%d runs read of 2000 to delete %d, want hardly any", n, p.Runs)
+	if n := runsRead(t, s, pass); n > kept+50 || p.Runs != 0 {
+		t.Errorf("%d runs read of 5000 to delete %d, want about %d", n, p.Runs, kept)
 	}
-	exec(t, s.pool, "UPDATE runs SET started_at = $1, ended_at = $1 WHERE job_name = 'j000007' AND ended_at <= $2", at.Add(-time.Hour), at.Add(10*time.Second))
-	if n := runsRead(t, s, pass); n > 100 || p.Runs != 10 {
-		t.Errorf("%d runs read of 2000 to delete %d, want a few for each of 10", n, p.Runs)
+	exec(t, s.pool, "UPDATE runs SET started_at = $1, ended_at = $1 WHERE job_name = 'j000003' AND ended_at <= $2", at.Add(-time.Hour), at.Add(10*time.Second))
+	// The jobs are looked at again until there is nothing to delete.
+	if n := runsRead(t, s, pass); n > 2*kept+150 || p.Runs != 10 {
+		t.Errorf("%d runs read of 5000 to delete %d, want about %d", n, p.Runs, 2*kept)
 	}
+}
+
+// With transactions of a few rows, the same goes and the same stays.
+func TestPruneInSmallSteps(t *testing.T) {
+	storetest.RunPrune(t, func(t *testing.T) store.Store {
+		s := open(t, newDB(t))
+		s.limits.pruneJobs, s.limits.pruneRows = 2, 3
+		return s
+	})
 }

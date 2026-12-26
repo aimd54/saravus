@@ -150,12 +150,12 @@ func TestAnEventLocksNoRowOfItsParent(t *testing.T) {
 	}
 }
 
-// Prune deletes the edges and datasets an event names again a year later.
+// Prune deletes the edges and datasets an event names again a year and more later.
 // They lie in the table in the reverse of the order the event locks them, and
 // so they do in their index: the database's collation has ~ first and Z last.
 func TestPruneAndAnEventLockRowsInOneOrder(t *testing.T) {
 	first := storetest.At(1, 0, 0, 0)
-	later := first.Add(store.RunRetention + 24*time.Hour)
+	later := first.Add(storetest.Keep.Hops + 24*time.Hour)
 	names, reversed := refs("Z", "m", "~"), refs("~", "m", "Z")
 	for _, tc := range []struct {
 		name  string
@@ -179,7 +179,7 @@ func TestPruneAndAnEventLockRowsInOneOrder(t *testing.T) {
 			}
 			again := reading("again", "one", later, nil, tc.again...)
 			prune := func() error {
-				_, err := s.Prune(context.Background(), later)
+				_, err := s.Prune(context.Background(), later, storetest.Keep)
 				return err
 			}
 			release := hold(t, s, tc.held)
@@ -214,7 +214,7 @@ func TestPruneIsTriedAgainAfterADeadlock(t *testing.T) {
 	var p store.Pruned
 	go func() {
 		var err error
-		p, err = s.Prune(context.Background(), at.Add(store.RunRetention+time.Hour))
+		p, err = s.Prune(context.Background(), at.Add(storetest.Keep.Hops+time.Hour), storetest.Keep)
 		pruned <- err
 	}()
 	waiting(t, s, 1) // it has a and waits for b
@@ -246,7 +246,7 @@ func TestPruneNotesWhatItDeletesInOrder(t *testing.T) {
 	var p store.Pruned
 	go func() {
 		var err error
-		p, err = s.Prune(context.Background(), at.Add(store.RunRetention+time.Hour))
+		p, err = s.Prune(context.Background(), at.Add(storetest.Keep.Hops+time.Hour), storetest.Keep)
 		pruned <- err
 	}()
 	waiting(t, s, 1)
@@ -271,7 +271,7 @@ func TestRotateBetweenPruneAndAnEvent(t *testing.T) {
 	s := roomy(t, "")
 	s.limits.partAge, s.limits.lockWait = 0, 5*time.Second
 	first := storetest.At(1, 0, 0, 0)
-	later := first.Add(store.RunRetention + 24*time.Hour)
+	later := first.Add(storetest.Keep.Hops + 24*time.Hour)
 	for _, d := range refs("a", "m") {
 		r := reading(d.Name, "", first, nil, d)
 		r.Job, r.Edges = nil, nil
@@ -280,7 +280,7 @@ func TestRotateBetweenPruneAndAnEvent(t *testing.T) {
 	_, since, _ := read(t, s, "")
 	release := hold(t, s, "SELECT FROM datasets WHERE name = 'm' FOR UPDATE")
 	meet(t, s, release, recording(s, reading("again", "one", later, nil, refs("a", "m")...)),
-		func() error { _, err := s.Prune(context.Background(), later); return err },
+		func() error { _, err := s.Prune(context.Background(), later, storetest.Keep); return err },
 		func() error { return s.Rotate(context.Background()) })
 	if got, want := parts(t, s), "changes_1 changes_2 | 1 closed, 2 open"; got != want {
 		t.Errorf("parts %q, want %q", got, want)

@@ -145,7 +145,11 @@ func (s *story) step(t *testing.T, st store.Store) string {
 		s.c.add(time.Duration(s.r.IntN(36*60)) * time.Minute)
 		return "later"
 	case k <= 6:
-		p, err := st.Prune(ctx, s.c.now())
+		keep := storetest.Keep
+		if s.r.IntN(2) == 0 {
+			keep = store.Retention{Events: 24 * time.Hour, Runs: 7 * 24 * time.Hour, Hops: 35 * 24 * time.Hour}
+		}
+		p, err := st.Prune(ctx, s.c.now(), keep)
 		if err != nil {
 			t.Fatal(err)
 		}

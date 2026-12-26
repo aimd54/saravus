@@ -78,7 +78,7 @@ func (n *numbered) Table(_ context.Context, _ view.Credential, d lineage.Ref) he
 // pruned, and its name recorded again. The graph still says who owned it.
 func TestWhoReadsRunsIsDecidedWithThem(t *testing.T) {
 	st, c := &lab{Store: memory.New()}, &clock{}
-	old := c.now().Add(-store.RunRetention)
+	old := c.now().Add(-storetest.Keep.Hops)
 	for _, job := range []string{"load", "tail"} {
 		kind := store.Batch
 		if job == "tail" {
@@ -113,7 +113,7 @@ func TestWhoReadsRunsIsDecidedWithThem(t *testing.T) {
 	st.away.Store(false)
 
 	st.behind.Store(true)
-	if _, err := st.Prune(ctx, c.now()); err != nil {
+	if _, err := st.Prune(ctx, c.now(), storetest.Keep); err != nil {
 		t.Fatal(err)
 	}
 	record(t, st, "team-b", "load", store.Batch, 1, c.now(), "reason-of-b", "lent")

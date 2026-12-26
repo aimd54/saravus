@@ -771,7 +771,7 @@ func TestNoViewerIsShownAnOlderGraph(t *testing.T) {
 		case turn%7 == 0:
 			st.lose.Store(true)
 		case turn%5 == 0:
-			if _, err := st.Prune(ctx, boardNow.Add(-time.Hour).Add(time.Duration(n)*time.Second).Add(store.RunRetention)); err != nil {
+			if _, err := st.Prune(ctx, boardNow.Add(-time.Hour).Add(time.Duration(n)*time.Second).Add(storetest.Keep.Hops), storetest.Keep); err != nil {
 				t.Fatal(err)
 			}
 		}

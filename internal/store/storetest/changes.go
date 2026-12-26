@@ -118,31 +118,24 @@ func aRunNotesTheJobsBelowIt(t *testing.T, s store.Store) {
 func pruneNotesWhatItDeletes(t *testing.T, s store.Store) {
 	recordAll(t, s, Sales())
 	at := now(t, s)
-	prune := func(day, h, m, sec int) {
-		t.Helper()
-		if _, err := s.Prune(ctx, At(day, h, m, sec).Add(store.RunRetention)); err != nil {
-			t.Fatal(err)
-		}
-	}
+	last := At(4, 8, 30, 0)
 	// Raw events are no part of a hop.
-	if p, err := s.Prune(ctx, At(4, 8, 30, 1).Add(store.RawRetention)); err != nil || p.Events == 0 {
-		t.Fatalf("pruned %+v, %v; want events", p, err)
+	if p := prune(t, s, last.Add(Keep.Events+2*time.Second), Keep); p.Events == 0 {
+		t.Fatalf("pruned %+v; want events", p)
 	}
 	at = wantChanged(t, s, "raw events", at)
-	prune(3, 12, 0, 0)
-	at = wantChanged(t, s, "runs of two jobs", at, jobHop(Flink), jobHop(Spark))
-	// The stream job's edges, last seen the 3rd at 12:00, and with them the
-	// job and the topic. The table it wrote stays, read by the daily job.
-	prune(3, 12, 0, 1)
-	at = wantChanged(t, s, "the stream job", at, jobHop(Flink), datasetHop(Topic), datasetHop(Ingest))
-	prune(5, 0, 0, 0)
-	at = wantChanged(t, s, "everything left", at, jobHop(Spark), jobHop(Dash), datasetHop(Ingest), datasetHop(Gold))
-	prune(5, 0, 0, 0)
-	wantChanged(t, s, "nothing left", at)
+	// The daily job's edges, and with them the job. The table it wrote stays,
+	// read by the dashboard.
+	prune(t, s, last.Add(Keep.Hops), Keep)
+	at = wantChanged(t, s, "the daily job", at, jobHop(Spark), datasetHop(Ingest), datasetHop(Gold))
+	prune(t, s, last.Add(Keep.Hops+time.Second), Keep)
+	at = wantChanged(t, s, "the dashboard", at, jobHop(Dash), datasetHop(Gold))
+	prune(t, s, last.Add(Keep.Hops+day), Keep)
+	wantChanged(t, s, "nothing left to delete", at)
 }
 
 // A run takes its schedule from above, so one whose parent is deleted reads
-// otherwise. A run with no time goes with its job.
+// otherwise. A run goes with its job, whatever is below it.
 func pruneNotesTheJobsBelowADeletedRun(t *testing.T, s store.Store) {
 	for i, job := range []store.JobClaim{chain(0), chain(1)} {
 		u := run(i, lineage.Running)
@@ -157,11 +150,7 @@ func pruneNotesTheJobsBelowADeletedRun(t *testing.T, s store.Store) {
 		})
 	}
 	at := now(t, s)
-	p, err := s.Prune(ctx, At(5, 0, 0, 0).Add(store.RunRetention))
-	if err != nil {
-		t.Fatal(err)
-	}
-	equal(t, "pruned", p, store.Pruned{Events: 4, Runs: 1, Jobs: 2})
+	equal(t, "pruned", prune(t, s, At(5, 0, 0, 0).Add(Keep.Hops), Keep), store.Pruned{Events: 4, Jobs: 2})
 	wantChanged(t, s, "two deleted runs", at, jobHop(chain(0).Ref), jobHop(chain(1).Ref), jobHop(chain(2).Ref), jobHop(chain(3).Ref))
 }
 
@@ -313,10 +302,8 @@ func ownersNameEveryHop(t *testing.T, s store.Store) {
 		Datasets: []store.Dataset{{Ref: Spark, Team: "team-elsewhere"}}}
 	recordAll(t, s, []store.Record{twin})
 	same("a small history", 7)
-	if _, err := s.Prune(ctx, At(3, 12, 0, 1).Add(store.RunRetention)); err != nil {
-		t.Fatal(err)
-	}
-	same("the stream job pruned", 5)
+	prune(t, s, At(4, 8, 30, 0).Add(Keep.Hops), Keep)
+	same("the daily job pruned", 6)
 }
 
 // aReadSeesOneMoment records an event between two reads of one Read.

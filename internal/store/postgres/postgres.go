@@ -441,10 +441,6 @@ func newestFirst(a, b store.JobRun) int {
 	return cmp.Compare(b.ID, a.ID)
 }
 
-// candidates is how many of a job's newest runs AllJobRuns reads for each
-// run it returns. A job with more parts than that is read by JobRuns.
-const candidates = 2
-
 func (s *Store) AllJobRuns(ctx context.Context, limit int) (map[lineage.Ref][]store.JobRun, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -473,8 +469,10 @@ func byIndex(ctx context.Context, tx pgx.Tx) error {
 	return err
 }
 
+// allJobRuns reads some more runs than it returns. A job with more parts than
+// that is read by jobRuns.
 func allJobRuns(ctx context.Context, tx pgx.Tx, jobs source, limit int) (map[lineage.Ref][]store.JobRun, error) {
-	read, n := candidates*limit, len(jobs.args)
+	read, n := store.ReadPerRun*limit, len(jobs.args)
 	rows, err := tx.Query(ctx, allJobRunsSQL(jobs.sql, n+1, n+2), slices.Concat(jobs.args, []any{read, store.MaxParents})...)
 	if err != nil {
 		return nil, err

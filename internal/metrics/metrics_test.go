@@ -93,11 +93,11 @@ func (f *fakePG) Ping(context.Context) error {
 	}
 	return nil
 }
-func (f *fakePG) Prune(ctx context.Context, now time.Time) (store.Pruned, error) {
+func (f *fakePG) Prune(ctx context.Context, now time.Time, keep store.Retention) (store.Pruned, error) {
 	if f.err != nil {
 		return store.Pruned{}, f.err
 	}
-	return f.Store.Prune(ctx, now)
+	return f.Store.Prune(ctx, now, keep)
 }
 
 // fakeSource draws one hop, or fails with err.
@@ -322,11 +322,11 @@ func TestIntakeCountsWhatItsStoreDoes(t *testing.T) {
 		t.Errorf("last rotated at %v, now %v", rotated, before)
 	}
 	pg.err = store.ErrUnavailable
-	if _, err := st.Prune(ctx, time.Now()); !errors.Is(err, store.ErrUnavailable) {
+	if _, err := st.Prune(ctx, time.Now(), store.DefaultRetention()); !errors.Is(err, store.ErrUnavailable) {
 		t.Fatalf("pruned: %v", err)
 	}
 	pg.err = store.ErrPruning
-	if _, err := st.Prune(ctx, time.Now()); !errors.Is(err, store.ErrPruning) {
+	if _, err := st.Prune(ctx, time.Now(), store.DefaultRetention()); !errors.Is(err, store.ErrPruning) {
 		t.Fatalf("pruned beside another process: %v", err)
 	}
 	pg.err = store.ErrUnavailable

@@ -28,6 +28,11 @@
 // job's team, and the sender that recorded it when that one is listed. Only a
 // job whose team is unowned gains one, once, from the first event of its own
 // sender, still listed, that names one.
+//
+// Prune removes what is older than a Retention, but never what a journey is
+// drawn from: the KeptRuns newest runs of each job, a run that another one
+// names as its parent, and a stream whose newest run has not ended, with its
+// edges and datasets.
 package store
 
 import (
@@ -57,11 +62,33 @@ var (
 	ErrPruning = errors.New("another process is pruning the store")
 )
 
+// Retention is how long what is recorded is kept. The package comment says
+// what stays for longer.
+type Retention struct {
+	// Events is for raw events, since they were received.
+	Events time.Duration
+	// Runs is for runs, since they started and ended.
+	Runs time.Duration
+	// Hops is for jobs, datasets and edges, since an event last named them.
+	Hops time.Duration
+}
+
+// DefaultRetention is what the configuration does not change.
+func DefaultRetention() Retention {
+	const day = 24 * time.Hour
+	return Retention{Events: 14 * day, Runs: 365 * day, Hops: 400 * day}
+}
+
 const (
-	// RawRetention is how long raw events are kept, for debugging.
-	RawRetention = 14 * 24 * time.Hour
-	// RunRetention is how long runs, and edges and nodes not seen, are kept.
-	RunRetention = 365 * 24 * time.Hour
+	// JudgedRuns is how many of a job's outermost runs its state is read
+	// from: three times those a cadence is learned from.
+	JudgedRuns = 42
+	// ReadPerRun is how many runs AllJobRuns and Hops read for each one they
+	// return, since some are parts of others.
+	ReadPerRun = 2
+	// KeptRuns is how many of a job's newest runs Prune leaves, whatever
+	// their age: those its state is read from.
+	KeptRuns = ReadPerRun * JudgedRuns
 )
 
 // JobKind is how a job is drawn.
@@ -423,10 +450,10 @@ type Store interface {
 	Changed(ctx context.Context, since Cursor) (hops []HopRef, next Cursor, whole bool, err error)
 	// Owners returns every recorded hop with the team that owns it.
 	Owners(ctx context.Context) (map[HopRef]string, error)
-	// Prune removes what is past retention at now, or gives ErrPruning. When
-	// it cannot remove one kind of data it goes on with the others, and
-	// returns what it did remove with the error.
-	Prune(ctx context.Context, now time.Time) (Pruned, error)
+	// Prune removes what is past keep at now, or gives ErrPruning. When it
+	// cannot remove one kind of data it goes on with the others, and returns
+	// what it did remove with the error.
+	Prune(ctx context.Context, now time.Time, keep Retention) (Pruned, error)
 	Ping(ctx context.Context) error
 	Close()
 }

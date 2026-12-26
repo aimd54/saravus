@@ -306,3 +306,8 @@ func TestEventsSavedInGroupsReachOpenJourneys(t *testing.T) {
 		t.Errorf("%d sent and %d events saved together, too few to say anything", sent, b.together.Load())
 	}
 }
+
+func TestAShortLimitChangesNoStateInPostgres(t *testing.T) {
+	st, _ := openPostgres(t)
+	checkShortLimits(t, st)
+}

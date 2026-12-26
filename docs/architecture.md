@@ -676,13 +676,20 @@ that name one busy dataset do not wait for each other. Events of one minute
 that disagree on a dataset's team or topic are settled by what they say, like
 events of one time. The time a job's kind and integration come from is exact.
 
-Retention: raw events are kept 14 days, for debugging; runs, and edges
-and nodes not seen again, are kept a year. `Prune` deletes in transactions of
-at most 5,000 rows, or 200 jobs, and goes on until nothing is left to delete.
-Each transaction stays done whatever happens to the next. Postgres ends a
-statement after 30 seconds, and the kind of data it was for is then left until
-the next pass, while the others go on. An advisory lock lets one process prune
-at a time; `Prune` returns `ErrPruning` to another.
+Retention: raw events are kept 14 days, for debugging, runs a year, and jobs,
+datasets and edges 400 days after an event last named them. Whatever its age,
+what a journey is drawn from stays
+([ADR-0034](adr/0034-what-a-journey-needs-stays.md)): the 84 newest runs of
+each job, a run that another one names as its parent, and a stream whose
+newest run has no end, with its edges and datasets.
+
+`Prune` deletes in transactions of at most 5,000 rows, or 200 jobs, and goes
+on until nothing is left to delete. A deleted run may have been the last one
+below another, so it then looks at the jobs of the parents again. Each
+transaction stays done whatever happens to the next. Postgres ends a statement
+after 30 seconds, and the kind of data it was for is then left until the next
+pass, while the others go on. An advisory lock lets one process prune at a
+time; `Prune` returns `ErrPruning` to another.
 
 ### The recorder
 
@@ -1622,8 +1629,8 @@ journey goes 20 hops upstream from a table, 21 hops in all:
 | 100 | a year | 131.8, 94.1, 120.7 | 0.15, 0.13, 0.32 |
 | 400 | a year | 383 | 0.26 |
 
-Each figure is one run; the last row has a single one. A year is the most
-a store keeps.
+Each figure is one run; the last row has a single one. A store keeps a
+year of runs.
 
 `BenchmarkOpenJourneys` times what 300 open journeys cost, by the same
 graphs as below: 3 people at each of 100 journeys of 21 hops, one after the

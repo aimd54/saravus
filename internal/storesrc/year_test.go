@@ -21,6 +21,7 @@ import (
 	"github.com/aimd54/saravus/internal/store"
 	"github.com/aimd54/saravus/internal/store/postgres"
 	"github.com/aimd54/saravus/internal/store/postgres/pgtest"
+	"github.com/aimd54/saravus/internal/store/storetest"
 	"github.com/aimd54/saravus/internal/storesrc"
 	"github.com/aimd54/saravus/internal/view"
 )
@@ -137,7 +138,7 @@ func BenchmarkJourneyYear(b *testing.B) {
 				b.Fatal(err)
 			}
 			now := yearEnd.Add(3 * time.Hour)
-			if _, err := st.Prune(ctx, now); err != nil {
+			if _, err := st.Prune(ctx, now, storetest.Keep); err != nil {
 				b.Fatal(err)
 			}
 			// A store that has run for a year has its statistics.
