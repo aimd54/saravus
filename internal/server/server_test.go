@@ -694,6 +694,29 @@ func TestAPIAnswersAreSecured(t *testing.T) {
 	}
 }
 
+// A proxy that keeps to HTTP does not compress an answer marked this way
+// (ADR-0037).
+func TestAPIAnswersAreNotToBeTransformed(t *testing.T) {
+	s := serve(t, liveFake(oneHop()), ui)
+	want := func(path string, res *http.Response, status int) {
+		t.Helper()
+		if cc := res.Header.Get("Cache-Control"); res.StatusCode != status || cc != "no-store, no-transform" {
+			t.Errorf("%s: status %d, Cache-Control %q", path, res.StatusCode, cc)
+		}
+	}
+	for path, status := range map[string]int{
+		"/api/v1/journeys":         200,
+		"/api/v1/journeys/dash":    200,
+		"/api/v1/hops/job/history": 200,
+		"/api/v1/nothing":          404,
+	} {
+		res, _ := get(t, s.URL+path)
+		want(path, res, status)
+	}
+	live := "/api/v1/journeys/dash/live"
+	want(live, openLive(t, s.URL+live), 200)
+}
+
 func TestAppNotBuilt(t *testing.T) {
 	s := serve(t, &fake{}, fstest.MapFS{})
 	if res, body := get(t, s.URL+"/"); res.StatusCode != 503 || !strings.Contains(body, "make web") {

@@ -41,7 +41,8 @@ long as your rules for such data allow, and no longer.
 text that one team's senders chose beside text that team may not read.
 Compressed together, their size can tell whoever watches the network about
 the second ([ADR-0037](adr/0037-journeys-are-not-compressed.md)). `web` sends
-them uncompressed, and a proxy set to compress JSON would undo that.
+them uncompressed and with `Cache-Control: no-transform`, which asks proxies to
+leave them so. Not every proxy heeds it, so set it there too.
 
 The interface's own files, under `/assets/`, are the same for everybody and
 hold nothing recorded, so they are safe to compress. They are nearly all of

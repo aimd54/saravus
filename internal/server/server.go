@@ -306,9 +306,13 @@ func (s *server) history(w http.ResponseWriter, r *http.Request, v view.Viewer) 
 	}
 }
 
+// cacheControl keeps an answer of the API out of caches, and asks proxies not
+// to compress it (ADR-0037).
+const cacheControl = "no-store, no-transform"
+
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Cache-Control", cacheControl)
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
