@@ -1,0 +1,843 @@
+{
+  "root": "lg-dash-1",
+  "direction": "upstream",
+  "depth": 10,
+  "observedAt": "2026-10-16T02:40:00Z",
+  "hops": [
+    {
+      "id": "lg-topic-0",
+      "role": "dataset",
+      "kind": "topic",
+      "kindLabel": "KAFKA TOPIC",
+      "name": "web.clickstream_sessions_enriched",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "lag 40"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "lag within range"
+        }
+      ],
+      "detail": {
+        "status": "Lag within its usual range",
+        "outputs": [
+          "web.clickstream_sessions_enriched-ingest"
+        ]
+      }
+    },
+    {
+      "id": "lg-stream-0",
+      "role": "job",
+      "kind": "stream",
+      "kindLabel": "FLINK",
+      "name": "web.clickstream_sessions_enriched-ingest",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "ckpt 7 s"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "checkpoint 7 s ago"
+        }
+      ],
+      "detail": {
+        "status": "Running",
+        "inputs": [
+          "web.clickstream_sessions_enriched"
+        ],
+        "outputs": [
+          "web.clickstream_sessions_enriched_raw"
+        ]
+      }
+    },
+    {
+      "id": "lg-raw-0",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "web.clickstream_sessions_enriched_raw",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T02:39:49Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "snapshot 11 s ago"
+        }
+      ],
+      "detail": {
+        "status": "Written by the stream",
+        "inputs": [
+          "web.clickstream_sessions_enriched-ingest"
+        ]
+      }
+    },
+    {
+      "id": "lg-topic-1",
+      "role": "dataset",
+      "kind": "topic",
+      "kindLabel": "KAFKA TOPIC",
+      "name": "payments.card_authorisations_v3",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "lag 80"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "lag within range"
+        }
+      ],
+      "detail": {
+        "status": "Lag within its usual range",
+        "outputs": [
+          "payments.card_authorisations_v3-ingest"
+        ]
+      }
+    },
+    {
+      "id": "lg-stream-1",
+      "role": "job",
+      "kind": "stream",
+      "kindLabel": "FLINK",
+      "name": "payments.card_authorisations_v3-ingest",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "ckpt 7 s"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "checkpoint 7 s ago"
+        }
+      ],
+      "detail": {
+        "status": "Running",
+        "inputs": [
+          "payments.card_authorisations_v3"
+        ],
+        "outputs": [
+          "payments.card_authorisations_v3_raw"
+        ]
+      }
+    },
+    {
+      "id": "lg-raw-1",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "payments.card_authorisations_v3_raw",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T02:39:49Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "snapshot 11 s ago"
+        }
+      ],
+      "detail": {
+        "status": "Written by the stream",
+        "inputs": [
+          "payments.card_authorisations_v3-ingest"
+        ]
+      }
+    },
+    {
+      "id": "lg-topic-2",
+      "role": "dataset",
+      "kind": "topic",
+      "kindLabel": "KAFKA TOPIC",
+      "name": "logistics.parcel_scan_events_eu_west",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "lag 120"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "lag within range"
+        }
+      ],
+      "detail": {
+        "status": "Lag within its usual range",
+        "outputs": [
+          "logistics.parcel_scan_events_eu_west-ingest"
+        ]
+      }
+    },
+    {
+      "id": "lg-stream-2",
+      "role": "job",
+      "kind": "stream",
+      "kindLabel": "FLINK",
+      "name": "logistics.parcel_scan_events_eu_west-ingest",
+      "team": "team-analytics",
+      "state": "unknown",
+      "figure": {
+        "text": "no metrics"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "metrics unavailable: the query returned no series"
+        }
+      ],
+      "detail": {
+        "status": "No metrics: the query for this job returned nothing",
+        "inputs": [
+          "logistics.parcel_scan_events_eu_west"
+        ],
+        "outputs": [
+          "logistics.parcel_scan_events_eu_west_raw"
+        ]
+      }
+    },
+    {
+      "id": "lg-raw-2",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "logistics.parcel_scan_events_eu_west_raw",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T02:39:49Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "snapshot 11 s ago"
+        }
+      ],
+      "detail": {
+        "status": "Written by the stream",
+        "inputs": [
+          "logistics.parcel_scan_events_eu_west-ingest"
+        ]
+      }
+    },
+    {
+      "id": "lg-topic-3",
+      "role": "dataset",
+      "kind": "topic",
+      "kindLabel": "KAFKA TOPIC",
+      "name": "crm.customer_profile_changes_cdc",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "lag 160"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "lag within range"
+        }
+      ],
+      "detail": {
+        "status": "Lag within its usual range",
+        "outputs": [
+          "crm.customer_profile_changes_cdc-ingest"
+        ]
+      }
+    },
+    {
+      "id": "lg-stream-3",
+      "role": "job",
+      "kind": "stream",
+      "kindLabel": "FLINK",
+      "name": "crm.customer_profile_changes_cdc-ingest",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "ckpt 7 s"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "checkpoint 7 s ago"
+        }
+      ],
+      "detail": {
+        "status": "Running",
+        "inputs": [
+          "crm.customer_profile_changes_cdc"
+        ],
+        "outputs": [
+          "crm.customer_profile_changes_cdc_raw"
+        ]
+      }
+    },
+    {
+      "id": "lg-raw-3",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "crm.customer_profile_changes_cdc_raw",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T02:39:49Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "snapshot 11 s ago"
+        }
+      ],
+      "detail": {
+        "status": "Written by the stream",
+        "inputs": [
+          "crm.customer_profile_changes_cdc-ingest"
+        ]
+      }
+    },
+    {
+      "id": "lg-batch-2",
+      "role": "job",
+      "kind": "batch",
+      "kindLabel": "SPARK · AIRFLOW",
+      "name": "card_authorisations_by_merchant-build",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "ended 01:42"
+      },
+      "evidence": [
+        {
+          "source": "runs",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last run ok"
+        }
+      ],
+      "detail": {
+        "status": "Nightly build",
+        "outputs": [
+          "silver.card_authorisations_by_merchant"
+        ]
+      }
+    },
+    {
+      "id": "lg-silver-2",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "silver.card_authorisations_by_merchant",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T01:48:00Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot"
+        }
+      ],
+      "detail": {
+        "status": "Nightly table",
+        "inputs": [
+          "card_authorisations_by_merchant-build"
+        ]
+      }
+    },
+    {
+      "id": "lg-batch-3",
+      "role": "job",
+      "kind": "batch",
+      "kindLabel": "SPARK · AIRFLOW",
+      "name": "authorisations_with_parcel_scans-build",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "ended 01:43"
+      },
+      "evidence": [
+        {
+          "source": "runs",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last run ok"
+        }
+      ],
+      "detail": {
+        "status": "Nightly build",
+        "outputs": [
+          "silver.authorisations_with_parcel_scans"
+        ]
+      }
+    },
+    {
+      "id": "lg-silver-3",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "silver.authorisations_with_parcel_scans",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T01:47:00Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot"
+        }
+      ],
+      "detail": {
+        "status": "Nightly table",
+        "inputs": [
+          "authorisations_with_parcel_scans-build"
+        ]
+      }
+    },
+    {
+      "id": "lg-batch-4",
+      "role": "job",
+      "kind": "batch",
+      "kindLabel": "SPARK · AIRFLOW",
+      "name": "parcel_scans_by_depot_hourly-build",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "ended 01:44"
+      },
+      "evidence": [
+        {
+          "source": "runs",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last run ok"
+        }
+      ],
+      "detail": {
+        "status": "Nightly build",
+        "outputs": [
+          "silver.parcel_scans_by_depot_hourly"
+        ]
+      }
+    },
+    {
+      "id": "lg-silver-4",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "silver.parcel_scans_by_depot_hourly",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T01:46:00Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot"
+        }
+      ],
+      "detail": {
+        "status": "Nightly table",
+        "inputs": [
+          "parcel_scans_by_depot_hourly-build"
+        ]
+      }
+    },
+    {
+      "id": "lg-batch-5",
+      "role": "job",
+      "kind": "batch",
+      "kindLabel": "SPARK · AIRFLOW",
+      "name": "parcel_scans_with_customer_profile-build",
+      "team": "team-analytics",
+      "state": "failed",
+      "figure": {
+        "text": "01:47"
+      },
+      "evidence": [
+        {
+          "source": "runs",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last run failed"
+        }
+      ],
+      "detail": {
+        "status": "Nightly build",
+        "outputs": [
+          "silver.parcel_scans_with_customer_profile"
+        ]
+      }
+    },
+    {
+      "id": "lg-silver-5",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "silver.parcel_scans_with_customer_profile",
+      "team": "team-analytics",
+      "state": "late",
+      "figure": {
+        "text": "due 02:15"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot"
+        }
+      ],
+      "detail": {
+        "status": "Nightly table",
+        "inputs": [
+          "parcel_scans_with_customer_profile-build"
+        ]
+      }
+    },
+    {
+      "id": "lg-gold-job-1",
+      "role": "job",
+      "kind": "batch",
+      "kindLabel": "TRINO WRITE",
+      "name": "card_authorisation_success_by_merchant-publish",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "ended 02:31"
+      },
+      "evidence": [
+        {
+          "source": "runs",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last run ok"
+        }
+      ],
+      "detail": {
+        "status": "Publishes the gold table",
+        "outputs": [
+          "gold.card_authorisation_success_by_merchant"
+        ]
+      }
+    },
+    {
+      "id": "lg-gold-1",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "gold.card_authorisation_success_by_merchant",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T00:40:00Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot"
+        }
+      ],
+      "detail": {
+        "status": "Gold table"
+      }
+    },
+    {
+      "id": "lg-gold-job-2",
+      "role": "job",
+      "kind": "batch",
+      "kindLabel": "TRINO WRITE",
+      "name": "parcel_delivery_promise_accuracy_weekly-publish",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "ended 02:32"
+      },
+      "evidence": [
+        {
+          "source": "runs",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last run ok"
+        }
+      ],
+      "atRisk": {
+        "cause": "lg-batch-5"
+      },
+      "detail": {
+        "status": "Publishes the gold table",
+        "outputs": [
+          "gold.parcel_delivery_promise_accuracy_weekly"
+        ]
+      }
+    },
+    {
+      "id": "lg-gold-2",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "gold.parcel_delivery_promise_accuracy_weekly",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T00:40:00Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot"
+        }
+      ],
+      "atRisk": {
+        "cause": "lg-batch-5"
+      },
+      "detail": {
+        "status": "Gold table"
+      }
+    },
+    {
+      "id": "lg-dash-1",
+      "role": "dashboard",
+      "kind": "dashboard",
+      "kindLabel": "DASHBOARD",
+      "name": "Card authorisation success and fraud review",
+      "team": "team-analytics",
+      "state": "ok",
+      "figure": {
+        "text": "viewed",
+        "since": "2026-10-16T02:37:00Z"
+      },
+      "evidence": [
+        {
+          "source": "superset",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "viewed"
+        }
+      ],
+      "atRisk": {
+        "cause": "lg-batch-5"
+      },
+      "detail": {
+        "status": "Viewed recently"
+      }
+    },
+    {
+      "id": "team-payments",
+      "role": "collapsed",
+      "kind": "team",
+      "kindLabel": "OTHER TEAM",
+      "name": "team-payments",
+      "team": "team-payments",
+      "box": {
+        "side": "upstream",
+        "continues": false
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "lg-topic-0\u003elg-stream-0",
+      "from": "lg-topic-0",
+      "to": "lg-stream-0",
+      "flow": "flowing"
+    },
+    {
+      "id": "lg-stream-0\u003elg-raw-0",
+      "from": "lg-stream-0",
+      "to": "lg-raw-0",
+      "flow": "flowing"
+    },
+    {
+      "id": "lg-topic-1\u003elg-stream-1",
+      "from": "lg-topic-1",
+      "to": "lg-stream-1",
+      "flow": "flowing"
+    },
+    {
+      "id": "lg-stream-1\u003elg-raw-1",
+      "from": "lg-stream-1",
+      "to": "lg-raw-1",
+      "flow": "flowing"
+    },
+    {
+      "id": "lg-topic-2\u003elg-stream-2",
+      "from": "lg-topic-2",
+      "to": "lg-stream-2",
+      "flow": "flowing"
+    },
+    {
+      "id": "lg-stream-2\u003elg-raw-2",
+      "from": "lg-stream-2",
+      "to": "lg-raw-2",
+      "flow": "flowing"
+    },
+    {
+      "id": "lg-topic-3\u003elg-stream-3",
+      "from": "lg-topic-3",
+      "to": "lg-stream-3",
+      "flow": "flowing"
+    },
+    {
+      "id": "lg-stream-3\u003elg-raw-3",
+      "from": "lg-stream-3",
+      "to": "lg-raw-3",
+      "flow": "flowing"
+    },
+    {
+      "id": "lg-raw-2\u003elg-batch-2",
+      "from": "lg-raw-2",
+      "to": "lg-batch-2",
+      "flow": "idle"
+    },
+    {
+      "id": "lg-raw-3\u003elg-batch-2",
+      "from": "lg-raw-3",
+      "to": "lg-batch-2",
+      "flow": "idle"
+    },
+    {
+      "id": "lg-batch-2\u003elg-silver-2",
+      "from": "lg-batch-2",
+      "to": "lg-silver-2",
+      "flow": "idle"
+    },
+    {
+      "id": "lg-raw-3\u003elg-batch-3",
+      "from": "lg-raw-3",
+      "to": "lg-batch-3",
+      "flow": "idle"
+    },
+    {
+      "id": "lg-raw-0\u003elg-batch-3",
+      "from": "lg-raw-0",
+      "to": "lg-batch-3",
+      "flow": "idle"
+    },
+    {
+      "id": "lg-batch-3\u003elg-silver-3",
+      "from": "lg-batch-3",
+      "to": "lg-silver-3",
+      "flow": "idle"
+    },
+    {
+      "id": "lg-raw-0\u003elg-batch-4",
+      "from": "lg-raw-0",
+      "to": "lg-batch-4",
+      "flow": "idle"
+    },
+    {
+      "id": "lg-raw-1\u003elg-batch-4",
+      "from": "lg-raw-1",
+      "to": "lg-batch-4",
+      "flow": "idle"
+    },
+    {
+      "id": "lg-batch-4\u003elg-silver-4",
+      "from": "lg-batch-4",
+      "to": "lg-silver-4",
+      "flow": "idle"
+    },
+    {
+      "id": "lg-raw-1\u003elg-batch-5",
+      "from": "lg-raw-1",
+      "to": "lg-batch-5",
+      "flow": "idle"
+    },
+    {
+      "id": "lg-raw-2\u003elg-batch-5",
+      "from": "lg-raw-2",
+      "to": "lg-batch-5",
+      "flow": "idle"
+    },
+    {
+      "id": "lg-batch-5\u003elg-silver-5",
+      "from": "lg-batch-5",
+      "to": "lg-silver-5",
+      "flow": "missing"
+    },
+    {
+      "id": "lg-silver-2\u003elg-gold-job-1",
+      "from": "lg-silver-2",
+      "to": "lg-gold-job-1",
+      "flow": "idle"
+    },
+    {
+      "id": "lg-silver-3\u003elg-gold-job-1",
+      "from": "lg-silver-3",
+      "to": "lg-gold-job-1",
+      "flow": "idle"
+    },
+    {
+      "id": "lg-gold-job-1\u003elg-gold-1",
+      "from": "lg-gold-job-1",
+      "to": "lg-gold-1",
+      "flow": "idle"
+    },
+    {
+      "id": "lg-silver-4\u003elg-gold-job-2",
+      "from": "lg-silver-4",
+      "to": "lg-gold-job-2",
+      "flow": "idle"
+    },
+    {
+      "id": "lg-silver-5\u003elg-gold-job-2",
+      "from": "lg-silver-5",
+      "to": "lg-gold-job-2",
+      "flow": "idle"
+    },
+    {
+      "id": "lg-gold-job-2\u003elg-gold-2",
+      "from": "lg-gold-job-2",
+      "to": "lg-gold-2",
+      "flow": "idle"
+    },
+    {
+      "id": "lg-gold-1\u003elg-dash-1",
+      "from": "lg-gold-1",
+      "to": "lg-dash-1",
+      "flow": "idle"
+    },
+    {
+      "id": "lg-gold-2\u003elg-dash-1",
+      "from": "lg-gold-2",
+      "to": "lg-dash-1",
+      "flow": "idle"
+    },
+    {
+      "id": "team-payments\u003elg-topic-1",
+      "from": "team-payments",
+      "to": "lg-topic-1",
+      "flow": "idle"
+    }
+  ]
+}

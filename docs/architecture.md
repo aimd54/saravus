@@ -1252,6 +1252,13 @@ An idle edge is a grey line. A flowing edge is the accent colour with
 droplets 26 pixels apart moving at 36 pixels a second. A missing write is
 dashed in the failed colour with a ✕ at its middle.
 
+An edge is a curve, unless the curve would pass behind a card that is not one
+of its two. It then follows the way round that the layout computes, in level
+and upright runs with rounded corners, from the middle of a side to the middle
+of a side. `web/src/graph/routes.ts` chooses, from the places of the cards
+alone, so a state that changes redraws no line in the other form. A card that
+unfolds can. While cards move, the ends of a route move with them.
+
 A card unfolds in 220 milliseconds and folds in 180. A hop whose state
 changes ripples for 600 milliseconds, and the live dot beats once per
 refresh. With motion paused, the droplets stop, layout changes apply at
@@ -1464,23 +1471,24 @@ the last journey viewed in the tab.
   tests with `promtool` in a pinned container, and `make check` includes it.
 - **Interface.** Vitest and Testing Library, in jsdom, test the decoder
   against the Go side's golden files, the tokens' values, the silhouettes'
-  geometry, the cards and their cues, the layout and anchoring, the live
-  hook's fallbacks and backoff, and the shell.
+  geometry, the cards and their cues, the layout and anchoring, the way of each
+  edge of three journeys with each card unfolded in turn, the live hook's
+  fallbacks and backoff, and the shell.
 - **End to end.** Playwright runs the built binary as a real demo: one held
   at the failed step, one at the step before it and one moving on the
   timeline. It covers unfolding and folding by mouse and keyboard, the chips
-  and the at-risk tab, the link of a hop past a box, followed in the page and
-  in a new tab, the keyboard's reach and its focus mark, selecting
-  text in a card, the return from full history, the degraded states, a
-  stopped and a refused server, a layout worker that does not load, the
-  large journey, an update that adds and removes hops around unfolded,
-  selected and focused cards, an edge behind an unfolded card, ripples and
-  the live dot, the motion button with data still updating, a stream that
-  falls silent and recovers, a store that cannot be reached, an ended
-  session with the way back to its journey, and a logout that clears the
-  other tabs. Screenshots of the incident, folded and unfolded in both
-  themes with reduced motion, must match the approved images exactly, with
-  only the live indicator masked.
+  and the at-risk tab, the link of a hop past a box, followed in the page
+  and in a new tab, the keyboard's reach and its focus mark, selecting text
+  in a card, the return from full history, the degraded states, a stopped
+  and a refused server, a layout worker that does not load, the large
+  journey, an update that adds and removes hops around unfolded, selected
+  and focused cards, edges that go round the cards between their two in the
+  journey of 50 hops, ripples and the live dot, the motion button with data
+  still updating, a stream that falls silent and recovers, a store that
+  cannot be reached, an ended session with the way back to its journey, and
+  a logout that clears the other tabs. Screenshots of the incident, folded
+  and unfolded in both themes with reduced motion, must match the approved
+  images exactly, with only the live indicator masked.
 
 Screenshots depend on the browser and its fonts, so they run in a pinned
 image, `mcr.microsoft.com/playwright:v1.64.1-noble`, with Chromium set to

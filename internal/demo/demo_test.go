@@ -450,9 +450,19 @@ func TestGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The two largest, whose layouts the interface's tests check.
+	wide, err := d.Journey(ctx, view.Everything(), "lg-dash-1", journey.Upstream, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	during, err := d.Journey(ctx, view.Everything(), "rl-dash", journey.Upstream, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, v := range map[string]any{
 		"journey.json": j, "journey-depth1.json": cut, "journey-downstream.json": down, "journey-both.json": both,
 		"journey-crossing.json": across, "journey-through.json": behind,
+		"journey-large.json": wide, "journey-release.json": during,
 		"summaries.json": summaries(t, d), "history.json": h,
 	} {
 		got, err := json.MarshalIndent(v, "", "  ")

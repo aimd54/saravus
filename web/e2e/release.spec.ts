@@ -150,39 +150,33 @@ test('the unfolded card holds still in every frame while hops come and go', asyn
   expect(Math.max(...frames.map((f) => distance(f, frames[0]!)))).toBeLessThan(STILL);
 });
 
-test('an edge that passes an unfolded card runs behind it', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto(`${JOURNEY}&open=rl-build-dresden`);
-  await settled(page, DURING, 'rl-build-dresden');
-  await page.evaluate(() => document.fonts.ready);
-  const edge = page.locator('.react-flow__edge[data-id="rl-raw-dresden>rl-replenish"]');
-  // The points of the edge, a pixel apart or so, that lie well inside the
-  // card, and what is on top at each.
-  const inside = await edge.locator('.sv-edge-line').evaluate((el) => {
-    const line = el as SVGPathElement;
-    const box = document.querySelector('[data-hop="rl-build-dresden"]')!.getBoundingClientRect();
-    const toScreen = line.getScreenCTM()!;
+// The edges with a point more than half a pixel inside a card that is not one
+// of their two, in the canvas's own pixels, and how many edges were looked at.
+const passing = (page: Page) => page.evaluate(() => {
+  const cards = [...document.querySelectorAll<HTMLElement>('.react-flow__node')].map((el) => {
+    const at = new DOMMatrixReadOnly(getComputedStyle(el).transform);
+    return { id: el.dataset.id!, left: at.e, top: at.f, right: at.e + el.offsetWidth, bottom: at.f + el.offsetHeight };
+  });
+  const edges = [...document.querySelectorAll('.react-flow__edge')];
+  const found = edges.flatMap((edge) => {
+    const id = edge.getAttribute('data-id')!;
+    const others = cards.filter((c) => !id.split('>').includes(c.id));
+    const line = edge.querySelector<SVGPathElement>('.sv-edge-line')!;
     const length = line.getTotalLength();
-    const tops: (string | null | undefined)[] = [];
-    for (let at = 0; at <= length; at++) {
-      const p = line.getPointAtLength(at).matrixTransform(toScreen);
-      if (p.x < box.left + 5 || p.x > box.right - 5 || p.y < box.top + 5 || p.y > box.bottom - 5) continue;
-      tops.push(document.elementFromPoint(p.x, p.y)?.closest('[data-hop]')?.getAttribute('data-hop'));
+    const behind = new Set<string>();
+    for (let at = 0; at <= length; at += 2) {
+      const p = line.getPointAtLength(at);
+      for (const c of others) if (p.x > c.left + 0.5 && p.x < c.right - 0.5 && p.y > c.top + 0.5 && p.y < c.bottom - 0.5) behind.add(`${id} behind ${c.id}`);
     }
-    return tops;
+    return [...behind];
   });
-  expect(inside.length, 'points of the edge inside the card').toBeGreaterThan(200);
-  expect(new Set(inside)).toEqual(new Set(['rl-build-dresden']));
-  // None of it shows through: the card's pixels are the same without the
-  // edge. Raised over the cards, the edge does change them.
-  const b = (await card(page, 'rl-build-dresden').boundingBox())!;
-  const pixels = () => page.screenshot({ clip: { x: b.x + 5, y: b.y + 5, width: b.width - 10, height: b.height - 10 } });
-  const drawn = await pixels();
-  await edge.evaluate((el) => { el.style.visibility = 'hidden'; });
-  expect(drawn.equals(await pixels()), 'the card without the edge behind it').toBe(true);
-  await edge.evaluate((el) => {
-    el.style.visibility = '';
-    el.closest('svg')!.style.zIndex = '2000';
-  });
-  expect(drawn.equals(await pixels()), 'the card with the edge raised over it').toBe(false);
+  return { edges: edges.length, cards: cards.length, found };
 });
+
+for (const open of ['', 'rl-build-dresden']) {
+  test(`no edge passes behind a card that is not its own, with ${open || 'no card'} unfolded`, async ({ page }) => {
+    await page.goto(`${JOURNEY}${open && `&open=${open}`}`);
+    await settled(page, DURING, open);
+    expect(await passing(page)).toEqual({ edges: 52, cards: DURING, found: [] });
+  });
+}

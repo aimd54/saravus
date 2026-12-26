@@ -61,7 +61,7 @@ export function Canvas(p: CanvasProps) {
   // The selected card while it is the last one acted on: a live update keeps
   // it still until another card is toggled.
   const [held, setHeld] = useState<string>();
-  const { frame, phase, failure } = useLayout(journey, opened, p.toggled, paused, p.engine, held);
+  const { frame, routes, phase, failure } = useLayout(journey, opened, p.toggled, paused, p.engine, held);
   const ripples = useArrivals(journey);
   const flow = useReactFlow();
   // Read in the initializer, which strict mode runs twice, and dropped in an
@@ -124,7 +124,7 @@ export function Canvas(p: CanvasProps) {
     } satisfies HopNodeType;
   });
   const edges: FlowEdgeType[] = journey.edges.filter((e) => frame[e.from] && frame[e.to]).map((e) => ({
-    id: e.id, source: e.from, target: e.to, type: 'flow', data: { flow: e.flow, toJob: hopById.get(e.to)!.role === 'job' }, focusable: false,
+    id: e.id, source: e.from, target: e.to, type: 'flow', data: { flow: e.flow, toJob: hopById.get(e.to)!.role === 'job', route: routes[e.id]?.points }, focusable: false,
     ariaLabel: edgeLabel(hopById.get(e.from)!, hopById.get(e.to)!),
   } satisfies FlowEdgeType));
 

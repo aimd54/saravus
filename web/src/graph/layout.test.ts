@@ -4,27 +4,27 @@
 import ELK from 'elkjs/lib/elk.bundled.js';
 import { describe, expect, it } from 'vitest';
 import { CARD, UNFOLDED } from './geometry';
-import { anchor, chooseAnchor, elkEngine, interpolate, type Frame } from './layout';
+import { anchor, chooseAnchor, elkEngine, interpolate, type Frame, type Layout } from './layout';
 
 const engine = elkEngine(new ELK());
 const node = (id: string, size: { width: number; height: number } = CARD) => ({ id, ...size });
 
 describe('elkEngine', () => {
   it('reads left to right with 28 pixels between layers', async () => {
-    const f = await engine([node('a'), node('b'), node('c')], [{ id: 'a>b', from: 'a', to: 'b' }, { id: 'b>c', from: 'b', to: 'c' }]);
+    const { frame: f } = await engine([node('a'), node('b'), node('c')], [{ id: 'a>b', from: 'a', to: 'b' }, { id: 'b>c', from: 'b', to: 'c' }]);
     expect(f.b!.x - (f.a!.x + CARD.width)).toBeGreaterThanOrEqual(28);
     expect(f.c!.x).toBeGreaterThan(f.b!.x);
   });
 
   it('keeps the input order within a layer', async () => {
-    const f = await engine([node('a1'), node('a2'), node('a3'), node('b')],
+    const { frame: f } = await engine([node('a1'), node('a2'), node('a3'), node('b')],
       ['a1', 'a2', 'a3'].map((a) => ({ id: `${a}>b`, from: a, to: 'b' })));
     expect(f.a1!.y).toBeLessThan(f.a2!.y);
     expect(f.a2!.y).toBeLessThan(f.a3!.y);
   });
 
   it('draws a box that both feeds a hop and is fed by it', async () => {
-    const f = await engine([node('a'), node('b'), node('box')],
+    const { frame: f } = await engine([node('a'), node('b'), node('box')],
       [{ id: 'a>b', from: 'a', to: 'b' }, { id: 'b>box', from: 'b', to: 'box' }, { id: 'box>b', from: 'box', to: 'b' }, { id: 'box>a', from: 'box', to: 'a' }]);
     const all = [f.a!, f.b!, f.box!];
     for (const [i, p] of all.entries()) {
@@ -36,17 +36,17 @@ describe('elkEngine', () => {
   });
 
   it('gives an unfolded card its size', async () => {
-    const f = await engine([node('a', UNFOLDED)], []);
+    const { frame: f } = await engine([node('a', UNFOLDED)], []);
     expect(f.a).toMatchObject({ width: 420, height: 448 });
   });
 });
 
 describe('anchor', () => {
   const prev: Frame = { a: { x: 100, y: 200, width: 148, height: 64 }, b: { x: 300, y: 200, width: 148, height: 64 } };
-  const next: Frame = { a: { x: 0, y: 0, width: 420, height: 352 }, b: { x: 450, y: 144, width: 148, height: 64 } };
+  const next: Layout = { frame: { a: { x: 0, y: 0, width: 420, height: 352 }, b: { x: 450, y: 144, width: 148, height: 64 } }, routes: {} };
 
   it('keeps the anchor’s left middle point', () => {
-    const out = anchor(prev, next, 'a');
+    const out = anchor(prev, next, 'a').frame;
     expect(out.a!.x).toBe(100);
     expect(out.a!.y + out.a!.height / 2).toBe(232);
     expect(out.b!.x - out.a!.x).toBe(450);
@@ -59,12 +59,12 @@ describe('anchor', () => {
 });
 
 it('interpolate reaches its target', () => {
-  const from: Frame = { a: { x: 0, y: 0, width: 148, height: 64 } };
-  const to: Frame = { a: { x: 100, y: 50, width: 420, height: 352 }, n: { x: 9, y: 9, width: 148, height: 64 } };
-  expect(interpolate(from, to, 0).a).toEqual(from.a);
+  const from: Layout = { frame: { a: { x: 0, y: 0, width: 148, height: 64 } }, routes: {} };
+  const to: Layout = { frame: { a: { x: 100, y: 50, width: 420, height: 352 }, n: { x: 9, y: 9, width: 148, height: 64 } }, routes: {} };
+  expect(interpolate(from, to, 0).frame.a).toEqual(from.frame.a);
   expect(interpolate(from, to, 1)).toEqual(to);
-  expect(interpolate(from, to, 0.5).a).toEqual({ x: 50, y: 25, width: 284, height: 208 });
-  expect(interpolate(from, to, 0.5).n).toEqual(to.n);
+  expect(interpolate(from, to, 0.5).frame.a).toEqual({ x: 50, y: 25, width: 284, height: 208 });
+  expect(interpolate(from, to, 0.5).frame.n).toEqual(to.frame.n);
 });
 
 describe('chooseAnchor', () => {

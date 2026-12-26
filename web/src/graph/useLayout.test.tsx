@@ -21,7 +21,7 @@ const engine: LayoutEngine = async (nodes) => {
     f[n.id] = { x: 0, y, width: n.width, height: n.height };
     y += n.height + 64;
   }
-  return f;
+  return { frame: f, routes: {} };
 };
 
 const leftMiddle = (b: Box) => ({ x: b.x, y: b.y + b.height / 2 });

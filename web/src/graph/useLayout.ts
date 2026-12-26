@@ -5,11 +5,14 @@ import { useEffect, useRef, useState } from 'react';
 import type { Journey } from '../api/types';
 import { easeIn, easeOut } from '../motion/easing';
 import { CARD, UNFOLDED } from './geometry';
-import { anchor, chooseAnchor, interpolate, type Frame, type LayoutEngine } from './layout';
+import { anchor, chooseAnchor, interpolate, type Layout, type LayoutEngine } from './layout';
+import { aroundCards } from './routes';
 
 /** --sv-dur-unfold and --sv-dur-fold, which palette.test.ts holds equal. */
 export const UNFOLD_MS = 220;
 export const FOLD_MS = 180;
+
+const EMPTY: Layout = { frame: {}, routes: {} };
 
 export type Phase = 'pending' | 'tweening' | 'idle';
 
@@ -17,10 +20,10 @@ export type Phase = 'pending' | 'tweening' | 'idle';
  *  only when the journey's hops or edges change or a card unfolds or folds,
  *  never for a state change, so live updates leave every card in place. */
 export function useLayout(journey: Journey | undefined, open: readonly string[], toggled: string | undefined, paused: boolean, engine: LayoutEngine, selected?: string) {
-  const [frame, setFrame] = useState<Frame>({});
+  const [layout, setLayout] = useState(EMPTY);
   const [phase, setPhase] = useState<Phase>('pending');
   const [failure, setFailure] = useState<string>();
-  const shown = useRef<Frame>({});
+  const shown = useRef(EMPTY);
   // The open cards of the layout on screen. toggled names the card a
   // person last opened or folded, and stays set afterwards, so it counts
   // only on the run that change causes; any other run, such as a live
@@ -35,18 +38,19 @@ export function useLayout(journey: Journey | undefined, open: readonly string[],
     let raf = 0;
     const isOpen = new Set(open);
     const toggledNow = shownOpen.current !== undefined && shownOpen.current !== openKey ? toggled : undefined;
-    void engine(journey.hops.map((h) => ({ id: h.id, ...(isOpen.has(h.id) ? UNFOLDED : CARD) })), journey.edges).then((placed) => {
+    void engine(journey.hops.map((h) => ({ id: h.id, ...(isOpen.has(h.id) ? UNFOLDED : CARD) })), journey.edges).then((laid) => {
       if (cancelled) return;
       setFailure(undefined);
+      const placed = aroundCards(laid, journey.hops, journey.edges);
       const prev = shown.current;
       shownOpen.current = openKey;
-      const a = chooseAnchor(toggledNow, selected, open, journey.root, prev, placed);
-      const target = a ? anchor(prev, placed, a) : placed;
+      const a = chooseAnchor(toggledNow, selected, open, journey.root, prev.frame, placed.frame);
+      const target = a ? anchor(prev.frame, placed, a) : placed;
       const opening = toggledNow !== undefined && isOpen.has(toggledNow);
-      const ms = paused || Object.keys(prev).length === 0 ? 0 : opening ? UNFOLD_MS : FOLD_MS;
+      const ms = paused || Object.keys(prev.frame).length === 0 ? 0 : opening ? UNFOLD_MS : FOLD_MS;
       if (ms === 0) {
         shown.current = target;
-        setFrame(target);
+        setLayout(target);
         setPhase('idle');
         return;
       }
@@ -57,7 +61,7 @@ export function useLayout(journey: Journey | undefined, open: readonly string[],
         const p = Math.min(1, (now - t0) / ms);
         const f = interpolate(prev, target, ease(p));
         shown.current = f;
-        setFrame(f);
+        setLayout(f);
         if (p < 1) raf = requestAnimationFrame(step);
         else setPhase('idle');
       };
@@ -77,5 +81,5 @@ export function useLayout(journey: Journey | undefined, open: readonly string[],
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [structure, openKey]);
 
-  return { frame, phase, failure };
+  return { ...layout, phase, failure };
 }

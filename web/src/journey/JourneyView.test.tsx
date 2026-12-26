@@ -42,7 +42,7 @@ const cut = transportOf(readFileSync(join(__dirname, '../../../internal/demo/tes
 // The cards in a row. No test here depends on where a card is, and ELK on the
 // test's own thread takes over a second on a busy machine.
 const engine: LayoutEngine = async (nodes) =>
-  Object.fromEntries(nodes.map((n, i) => [n.id, { x: i * 300, y: 0, width: n.width, height: n.height }]));
+  ({ frame: Object.fromEntries(nodes.map((n, i) => [n.id, { x: i * 300, y: 0, width: n.width, height: n.height }])), routes: {} });
 
 // Reads the URL as the app does, so a navigation re-renders the view.
 function Routed({ over }: { over: Transport }) {

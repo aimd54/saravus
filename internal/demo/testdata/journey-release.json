@@ -1,0 +1,2245 @@
+{
+  "root": "rl-dash",
+  "direction": "upstream",
+  "depth": 10,
+  "observedAt": "2026-10-16T02:40:00Z",
+  "hops": [
+    {
+      "id": "rl-topic-antwerp",
+      "role": "dataset",
+      "kind": "topic",
+      "kindLabel": "KAFKA TOPIC",
+      "name": "supply.stock_antwerp",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "lag 60"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "lag within range"
+        }
+      ],
+      "detail": {
+        "status": "Lag within its usual range",
+        "outputs": [
+          "stock_antwerp-ingest"
+        ]
+      }
+    },
+    {
+      "id": "rl-stream-antwerp",
+      "role": "job",
+      "kind": "stream",
+      "kindLabel": "FLINK",
+      "name": "stock_antwerp-ingest",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "ckpt 8 s"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "checkpoint 8 s ago"
+        }
+      ],
+      "detail": {
+        "status": "Running",
+        "inputs": [
+          "supply.stock_antwerp"
+        ],
+        "outputs": [
+          "supply.stock_antwerp_raw"
+        ]
+      }
+    },
+    {
+      "id": "rl-raw-antwerp",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "supply.stock_antwerp_raw",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T02:39:52Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot on time"
+        }
+      ],
+      "detail": {
+        "status": "Written on time",
+        "inputs": [
+          "stock_antwerp-ingest"
+        ]
+      }
+    },
+    {
+      "id": "rl-build-antwerp",
+      "role": "job",
+      "kind": "batch",
+      "kindLabel": "SPARK · AIRFLOW",
+      "name": "stock_antwerp-daily",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "ended 01:32"
+      },
+      "evidence": [
+        {
+          "source": "runs",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "the last run succeeded"
+        }
+      ],
+      "detail": {
+        "status": "Succeeded at 01:32",
+        "runs": [
+          {
+            "state": "ok",
+            "durationSeconds": 360
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 397
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 434
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 381
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 418
+          },
+          {
+            "state": "late",
+            "durationSeconds": 528
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 402
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 439
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 386
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 423
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 370
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 407
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 444
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 372
+          }
+        ],
+        "inputs": [
+          "supply.stock_antwerp_raw"
+        ],
+        "outputs": [
+          "supply.stock_antwerp_daily"
+        ]
+      }
+    },
+    {
+      "id": "rl-daily-antwerp",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "supply.stock_antwerp_daily",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T01:20:00Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot on time"
+        }
+      ],
+      "detail": {
+        "status": "Written on time",
+        "inputs": [
+          "stock_antwerp-daily"
+        ]
+      }
+    },
+    {
+      "id": "rl-topic-bilbao",
+      "role": "dataset",
+      "kind": "topic",
+      "kindLabel": "KAFKA TOPIC",
+      "name": "supply.stock_bilbao",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "lag 60"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "lag within range"
+        }
+      ],
+      "detail": {
+        "status": "Lag within its usual range",
+        "outputs": [
+          "stock_bilbao-ingest"
+        ]
+      }
+    },
+    {
+      "id": "rl-stream-bilbao",
+      "role": "job",
+      "kind": "stream",
+      "kindLabel": "FLINK",
+      "name": "stock_bilbao-ingest",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "ckpt 8 s"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "checkpoint 8 s ago"
+        }
+      ],
+      "detail": {
+        "status": "Running",
+        "inputs": [
+          "supply.stock_bilbao"
+        ],
+        "outputs": [
+          "supply.stock_bilbao_raw"
+        ]
+      }
+    },
+    {
+      "id": "rl-raw-bilbao",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "supply.stock_bilbao_raw",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T02:39:52Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot on time"
+        }
+      ],
+      "detail": {
+        "status": "Written on time",
+        "inputs": [
+          "stock_bilbao-ingest"
+        ]
+      }
+    },
+    {
+      "id": "rl-build-bilbao",
+      "role": "job",
+      "kind": "batch",
+      "kindLabel": "SPARK · AIRFLOW",
+      "name": "stock_bilbao-daily",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "ended 01:32"
+      },
+      "evidence": [
+        {
+          "source": "runs",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "the last run succeeded"
+        }
+      ],
+      "detail": {
+        "status": "Succeeded at 01:32",
+        "runs": [
+          {
+            "state": "ok",
+            "durationSeconds": 360
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 397
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 434
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 381
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 418
+          },
+          {
+            "state": "late",
+            "durationSeconds": 528
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 402
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 439
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 386
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 423
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 370
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 407
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 444
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 372
+          }
+        ],
+        "inputs": [
+          "supply.stock_bilbao_raw"
+        ],
+        "outputs": [
+          "supply.stock_bilbao_daily"
+        ]
+      }
+    },
+    {
+      "id": "rl-daily-bilbao",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "supply.stock_bilbao_daily",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T01:20:00Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot on time"
+        }
+      ],
+      "detail": {
+        "status": "Written on time",
+        "inputs": [
+          "stock_bilbao-daily"
+        ]
+      }
+    },
+    {
+      "id": "rl-topic-calais",
+      "role": "dataset",
+      "kind": "topic",
+      "kindLabel": "KAFKA TOPIC",
+      "name": "supply.stock_calais",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "lag 60"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "lag within range"
+        }
+      ],
+      "detail": {
+        "status": "Lag within its usual range",
+        "outputs": [
+          "stock_calais-ingest"
+        ]
+      }
+    },
+    {
+      "id": "rl-stream-calais",
+      "role": "job",
+      "kind": "stream",
+      "kindLabel": "FLINK",
+      "name": "stock_calais-ingest",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "ckpt 8 s"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "checkpoint 8 s ago"
+        }
+      ],
+      "detail": {
+        "status": "Running",
+        "inputs": [
+          "supply.stock_calais"
+        ],
+        "outputs": [
+          "supply.stock_calais_raw"
+        ]
+      }
+    },
+    {
+      "id": "rl-raw-calais",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "supply.stock_calais_raw",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T02:39:52Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot on time"
+        }
+      ],
+      "detail": {
+        "status": "Written on time",
+        "inputs": [
+          "stock_calais-ingest"
+        ]
+      }
+    },
+    {
+      "id": "rl-build-calais",
+      "role": "job",
+      "kind": "batch",
+      "kindLabel": "SPARK · AIRFLOW",
+      "name": "stock_calais-daily",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "ended 01:32"
+      },
+      "evidence": [
+        {
+          "source": "runs",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "the last run succeeded"
+        }
+      ],
+      "detail": {
+        "status": "Succeeded at 01:32",
+        "runs": [
+          {
+            "state": "ok",
+            "durationSeconds": 360
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 397
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 434
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 381
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 418
+          },
+          {
+            "state": "late",
+            "durationSeconds": 528
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 402
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 439
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 386
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 423
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 370
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 407
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 444
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 372
+          }
+        ],
+        "inputs": [
+          "supply.stock_calais_raw"
+        ],
+        "outputs": [
+          "supply.stock_calais_daily"
+        ]
+      }
+    },
+    {
+      "id": "rl-daily-calais",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "supply.stock_calais_daily",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T01:20:00Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot on time"
+        }
+      ],
+      "detail": {
+        "status": "Written on time",
+        "inputs": [
+          "stock_calais-daily"
+        ]
+      }
+    },
+    {
+      "id": "rl-topic-cork",
+      "role": "dataset",
+      "kind": "topic",
+      "kindLabel": "KAFKA TOPIC",
+      "name": "supply.stock_cork",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "lag 60"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "lag within range"
+        }
+      ],
+      "detail": {
+        "status": "Lag within its usual range",
+        "outputs": [
+          "stock_cork-ingest"
+        ]
+      }
+    },
+    {
+      "id": "rl-stream-cork",
+      "role": "job",
+      "kind": "stream",
+      "kindLabel": "FLINK",
+      "name": "stock_cork-ingest",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "ckpt 8 s"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "checkpoint 8 s ago"
+        }
+      ],
+      "detail": {
+        "status": "Running",
+        "inputs": [
+          "supply.stock_cork"
+        ],
+        "outputs": [
+          "supply.stock_cork_raw"
+        ]
+      }
+    },
+    {
+      "id": "rl-raw-cork",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "supply.stock_cork_raw",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T02:39:52Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot on time"
+        }
+      ],
+      "detail": {
+        "status": "Written on time",
+        "inputs": [
+          "stock_cork-ingest"
+        ]
+      }
+    },
+    {
+      "id": "rl-build-cork",
+      "role": "job",
+      "kind": "batch",
+      "kindLabel": "SPARK · AIRFLOW",
+      "name": "stock_cork-daily",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "ended 01:32"
+      },
+      "evidence": [
+        {
+          "source": "runs",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "the last run succeeded"
+        }
+      ],
+      "detail": {
+        "status": "Succeeded at 01:32",
+        "runs": [
+          {
+            "state": "ok",
+            "durationSeconds": 360
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 397
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 434
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 381
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 418
+          },
+          {
+            "state": "late",
+            "durationSeconds": 528
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 402
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 439
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 386
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 423
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 370
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 407
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 444
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 372
+          }
+        ],
+        "inputs": [
+          "supply.stock_cork_raw"
+        ],
+        "outputs": [
+          "supply.stock_cork_daily"
+        ]
+      }
+    },
+    {
+      "id": "rl-daily-cork",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "supply.stock_cork_daily",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T01:20:00Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot on time"
+        }
+      ],
+      "detail": {
+        "status": "Written on time",
+        "inputs": [
+          "stock_cork-daily"
+        ]
+      }
+    },
+    {
+      "id": "rl-topic-dresden",
+      "role": "dataset",
+      "kind": "topic",
+      "kindLabel": "KAFKA TOPIC",
+      "name": "supply.stock_dresden",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "lag 60"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "lag within range"
+        }
+      ],
+      "detail": {
+        "status": "Lag within its usual range",
+        "outputs": [
+          "stock_dresden-ingest"
+        ]
+      }
+    },
+    {
+      "id": "rl-stream-dresden",
+      "role": "job",
+      "kind": "stream",
+      "kindLabel": "FLINK",
+      "name": "stock_dresden-ingest",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "ckpt 8 s"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "checkpoint 8 s ago"
+        }
+      ],
+      "detail": {
+        "status": "Running",
+        "inputs": [
+          "supply.stock_dresden"
+        ],
+        "outputs": [
+          "supply.stock_dresden_raw"
+        ]
+      }
+    },
+    {
+      "id": "rl-raw-dresden",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "supply.stock_dresden_raw",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T02:39:52Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot on time"
+        }
+      ],
+      "detail": {
+        "status": "Written on time",
+        "inputs": [
+          "stock_dresden-ingest"
+        ]
+      }
+    },
+    {
+      "id": "rl-build-dresden",
+      "role": "job",
+      "kind": "batch",
+      "kindLabel": "SPARK · AIRFLOW",
+      "name": "stock_dresden-daily",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "ended 01:32"
+      },
+      "evidence": [
+        {
+          "source": "runs",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "the last run succeeded"
+        }
+      ],
+      "detail": {
+        "status": "Succeeded at 01:32",
+        "runs": [
+          {
+            "state": "ok",
+            "durationSeconds": 360
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 397
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 434
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 381
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 418
+          },
+          {
+            "state": "late",
+            "durationSeconds": 528
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 402
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 439
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 386
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 423
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 370
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 407
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 444
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 372
+          }
+        ],
+        "inputs": [
+          "supply.stock_dresden_raw"
+        ],
+        "outputs": [
+          "supply.stock_dresden_daily"
+        ]
+      }
+    },
+    {
+      "id": "rl-daily-dresden",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "supply.stock_dresden_daily",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T01:20:00Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot on time"
+        }
+      ],
+      "detail": {
+        "status": "Written on time",
+        "inputs": [
+          "stock_dresden-daily"
+        ]
+      }
+    },
+    {
+      "id": "rl-topic-returns",
+      "role": "dataset",
+      "kind": "topic",
+      "kindLabel": "KAFKA TOPIC",
+      "name": "supply.returns",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "lag 60"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "lag within range"
+        }
+      ],
+      "detail": {
+        "status": "Lag within its usual range",
+        "outputs": [
+          "returns-ingest"
+        ]
+      }
+    },
+    {
+      "id": "rl-stream-returns",
+      "role": "job",
+      "kind": "stream",
+      "kindLabel": "FLINK",
+      "name": "returns-ingest",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "ckpt 8 s"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "checkpoint 8 s ago"
+        }
+      ],
+      "detail": {
+        "status": "Running",
+        "inputs": [
+          "supply.returns"
+        ],
+        "outputs": [
+          "supply.returns_raw"
+        ]
+      }
+    },
+    {
+      "id": "rl-raw-returns",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "supply.returns_raw",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T02:39:52Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot on time"
+        }
+      ],
+      "detail": {
+        "status": "Written on time",
+        "inputs": [
+          "returns-ingest"
+        ]
+      }
+    },
+    {
+      "id": "rl-topic-esbjerg",
+      "role": "dataset",
+      "kind": "topic",
+      "kindLabel": "KAFKA TOPIC",
+      "name": "supply.stock_esbjerg",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "lag 60"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "lag within range"
+        }
+      ],
+      "detail": {
+        "status": "Lag within its usual range",
+        "outputs": [
+          "stock_esbjerg-ingest"
+        ]
+      }
+    },
+    {
+      "id": "rl-stream-esbjerg",
+      "role": "job",
+      "kind": "stream",
+      "kindLabel": "FLINK",
+      "name": "stock_esbjerg-ingest",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "ckpt 8 s"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "checkpoint 8 s ago"
+        }
+      ],
+      "detail": {
+        "status": "Running",
+        "inputs": [
+          "supply.stock_esbjerg"
+        ],
+        "outputs": [
+          "supply.stock_esbjerg_raw"
+        ]
+      }
+    },
+    {
+      "id": "rl-raw-esbjerg",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "supply.stock_esbjerg_raw",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T02:39:52Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot on time"
+        }
+      ],
+      "detail": {
+        "status": "Written on time",
+        "inputs": [
+          "stock_esbjerg-ingest"
+        ]
+      }
+    },
+    {
+      "id": "rl-build-esbjerg",
+      "role": "job",
+      "kind": "batch",
+      "kindLabel": "SPARK · AIRFLOW",
+      "name": "stock_esbjerg-daily",
+      "team": "team-supply",
+      "state": "failed",
+      "figure": {
+        "text": "01:32"
+      },
+      "evidence": [
+        {
+          "source": "runs",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "the last run failed"
+        }
+      ],
+      "detail": {
+        "status": "Failed at 01:32",
+        "reason": "SparkException: job aborted, a stage failed 4 times",
+        "runs": [
+          {
+            "state": "ok",
+            "durationSeconds": 360
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 397
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 434
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 381
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 418
+          },
+          {
+            "state": "late",
+            "durationSeconds": 528
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 402
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 439
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 386
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 423
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 370
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 407
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 444
+          },
+          {
+            "state": "failed",
+            "durationSeconds": 372
+          }
+        ],
+        "inputs": [
+          "supply.stock_esbjerg_raw"
+        ],
+        "outputs": [
+          "supply.stock_esbjerg_daily"
+        ]
+      }
+    },
+    {
+      "id": "rl-daily-esbjerg",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "supply.stock_esbjerg_daily",
+      "team": "team-supply",
+      "state": "late",
+      "figure": {
+        "text": "due 01:45"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "no snapshot since yesterday"
+        }
+      ],
+      "atRisk": {
+        "cause": "rl-build-esbjerg"
+      },
+      "detail": {
+        "status": "Late: expected by 01:45",
+        "inputs": [
+          "stock_esbjerg-daily"
+        ]
+      }
+    },
+    {
+      "id": "rl-topic-faro",
+      "role": "dataset",
+      "kind": "topic",
+      "kindLabel": "KAFKA TOPIC",
+      "name": "supply.stock_faro",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "lag 60"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "lag within range"
+        }
+      ],
+      "detail": {
+        "status": "Lag within its usual range",
+        "outputs": [
+          "stock_faro-ingest"
+        ]
+      }
+    },
+    {
+      "id": "rl-stream-faro",
+      "role": "job",
+      "kind": "stream",
+      "kindLabel": "FLINK",
+      "name": "stock_faro-ingest",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "ckpt 8 s"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "checkpoint 8 s ago"
+        }
+      ],
+      "detail": {
+        "status": "Running",
+        "inputs": [
+          "supply.stock_faro"
+        ],
+        "outputs": [
+          "supply.stock_faro_raw"
+        ]
+      }
+    },
+    {
+      "id": "rl-raw-faro",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "supply.stock_faro_raw",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T02:39:52Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot on time"
+        }
+      ],
+      "detail": {
+        "status": "Written on time",
+        "inputs": [
+          "stock_faro-ingest"
+        ]
+      }
+    },
+    {
+      "id": "rl-build-faro",
+      "role": "job",
+      "kind": "batch",
+      "kindLabel": "SPARK · AIRFLOW",
+      "name": "stock_faro-daily",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "ended 01:32"
+      },
+      "evidence": [
+        {
+          "source": "runs",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "the last run succeeded"
+        }
+      ],
+      "detail": {
+        "status": "Succeeded at 01:32",
+        "runs": [
+          {
+            "state": "ok",
+            "durationSeconds": 360
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 397
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 434
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 381
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 418
+          },
+          {
+            "state": "late",
+            "durationSeconds": 528
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 402
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 439
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 386
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 423
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 370
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 407
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 444
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 372
+          }
+        ],
+        "inputs": [
+          "supply.stock_faro_raw"
+        ],
+        "outputs": [
+          "supply.stock_faro_daily"
+        ]
+      }
+    },
+    {
+      "id": "rl-daily-faro",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "supply.stock_faro_daily",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T01:20:00Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot on time"
+        }
+      ],
+      "detail": {
+        "status": "Written on time",
+        "inputs": [
+          "stock_faro-daily"
+        ]
+      }
+    },
+    {
+      "id": "rl-topic-gdansk",
+      "role": "dataset",
+      "kind": "topic",
+      "kindLabel": "KAFKA TOPIC",
+      "name": "supply.stock_gdansk",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "lag 60"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "lag within range"
+        }
+      ],
+      "detail": {
+        "status": "Lag within its usual range",
+        "outputs": [
+          "stock_gdansk-ingest"
+        ]
+      }
+    },
+    {
+      "id": "rl-stream-gdansk",
+      "role": "job",
+      "kind": "stream",
+      "kindLabel": "FLINK",
+      "name": "stock_gdansk-ingest",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "ckpt 8 s"
+      },
+      "evidence": [
+        {
+          "source": "metrics",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "checkpoint 8 s ago"
+        }
+      ],
+      "detail": {
+        "status": "Running",
+        "inputs": [
+          "supply.stock_gdansk"
+        ],
+        "outputs": [
+          "supply.stock_gdansk_raw"
+        ]
+      }
+    },
+    {
+      "id": "rl-raw-gdansk",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "supply.stock_gdansk_raw",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T02:39:52Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot on time"
+        }
+      ],
+      "detail": {
+        "status": "Written on time",
+        "inputs": [
+          "stock_gdansk-ingest"
+        ]
+      }
+    },
+    {
+      "id": "rl-build-gdansk",
+      "role": "job",
+      "kind": "batch",
+      "kindLabel": "SPARK · AIRFLOW",
+      "name": "stock_gdansk-daily",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "ended 01:32"
+      },
+      "evidence": [
+        {
+          "source": "runs",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "the last run succeeded"
+        }
+      ],
+      "detail": {
+        "status": "Succeeded at 01:32",
+        "runs": [
+          {
+            "state": "ok",
+            "durationSeconds": 360
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 397
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 434
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 381
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 418
+          },
+          {
+            "state": "late",
+            "durationSeconds": 528
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 402
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 439
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 386
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 423
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 370
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 407
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 444
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 372
+          }
+        ],
+        "inputs": [
+          "supply.stock_gdansk_raw"
+        ],
+        "outputs": [
+          "supply.stock_gdansk_daily"
+        ]
+      }
+    },
+    {
+      "id": "rl-daily-gdansk",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "supply.stock_gdansk_daily",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T01:20:00Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot on time"
+        }
+      ],
+      "detail": {
+        "status": "Written on time",
+        "inputs": [
+          "stock_gdansk-daily"
+        ]
+      }
+    },
+    {
+      "id": "rl-forecast",
+      "role": "job",
+      "kind": "batch",
+      "kindLabel": "SPARK · AIRFLOW",
+      "name": "demand-forecast",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "ended 01:41"
+      },
+      "evidence": [
+        {
+          "source": "runs",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "the last run succeeded"
+        }
+      ],
+      "atRisk": {
+        "cause": "rl-build-esbjerg"
+      },
+      "detail": {
+        "status": "Succeeded at 01:41",
+        "runs": [
+          {
+            "state": "ok",
+            "durationSeconds": 360
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 397
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 434
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 381
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 418
+          },
+          {
+            "state": "late",
+            "durationSeconds": 528
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 402
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 439
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 386
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 423
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 370
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 407
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 444
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 372
+          }
+        ],
+        "inputs": [
+          "the daily stock of every site"
+        ],
+        "outputs": [
+          "gold.demand_forecast"
+        ]
+      }
+    },
+    {
+      "id": "rl-gold-forecast",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "gold.demand_forecast",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T02:31:00Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot on time"
+        }
+      ],
+      "atRisk": {
+        "cause": "rl-build-esbjerg"
+      },
+      "detail": {
+        "status": "Written on time",
+        "inputs": [
+          "demand-forecast"
+        ]
+      }
+    },
+    {
+      "id": "rl-suppliers",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "supply.suppliers",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-15T21:40:00Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot on time"
+        }
+      ],
+      "detail": {
+        "status": "Written on time"
+      }
+    },
+    {
+      "id": "rl-lead-times",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "supply.lead_times",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-15T20:40:00Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot on time"
+        }
+      ],
+      "detail": {
+        "status": "Written on time"
+      }
+    },
+    {
+      "id": "rl-replenish",
+      "role": "job",
+      "kind": "batch",
+      "kindLabel": "SPARK · AIRFLOW",
+      "name": "replenishment-plan",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "ended 01:46"
+      },
+      "evidence": [
+        {
+          "source": "runs",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "the last run succeeded"
+        }
+      ],
+      "atRisk": {
+        "cause": "rl-build-esbjerg"
+      },
+      "detail": {
+        "status": "Succeeded at 01:46",
+        "runs": [
+          {
+            "state": "ok",
+            "durationSeconds": 360
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 397
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 434
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 381
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 418
+          },
+          {
+            "state": "late",
+            "durationSeconds": 528
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 402
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 439
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 386
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 423
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 370
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 407
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 444
+          },
+          {
+            "state": "ok",
+            "durationSeconds": 372
+          }
+        ],
+        "inputs": [
+          "gold.demand_forecast",
+          "supply.suppliers",
+          "supply.lead_times"
+        ],
+        "outputs": [
+          "gold.replenishment_plan"
+        ]
+      }
+    },
+    {
+      "id": "rl-gold-plan",
+      "role": "dataset",
+      "kind": "table",
+      "kindLabel": "ICEBERG TABLE",
+      "name": "gold.replenishment_plan",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "written",
+        "since": "2026-10-16T02:36:00Z"
+      },
+      "evidence": [
+        {
+          "source": "catalog",
+          "observedAt": "2026-10-16T02:40:00Z",
+          "summary": "last snapshot on time"
+        }
+      ],
+      "atRisk": {
+        "cause": "rl-build-esbjerg"
+      },
+      "detail": {
+        "status": "Written on time",
+        "inputs": [
+          "replenishment-plan"
+        ]
+      }
+    },
+    {
+      "id": "rl-dash",
+      "role": "dashboard",
+      "kind": "dashboard",
+      "kindLabel": "DASHBOARD",
+      "name": "Stock and replenishment",
+      "team": "team-supply",
+      "state": "ok",
+      "figure": {
+        "text": "viewed",
+        "since": "2026-10-16T02:38:00Z"
+      },
+      "evidence": [
+        {
+          "source": "superset",
+          "observedAt": "2026-10-16T02:38:00Z",
+          "summary": "viewed"
+        }
+      ],
+      "atRisk": {
+        "cause": "rl-build-esbjerg"
+      },
+      "detail": {
+        "status": "Viewed 2 min ago; every chart query succeeded",
+        "inputs": [
+          "gold.replenishment_plan"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "rl-topic-antwerp\u003erl-stream-antwerp",
+      "from": "rl-topic-antwerp",
+      "to": "rl-stream-antwerp",
+      "flow": "flowing"
+    },
+    {
+      "id": "rl-stream-antwerp\u003erl-raw-antwerp",
+      "from": "rl-stream-antwerp",
+      "to": "rl-raw-antwerp",
+      "flow": "flowing"
+    },
+    {
+      "id": "rl-raw-antwerp\u003erl-build-antwerp",
+      "from": "rl-raw-antwerp",
+      "to": "rl-build-antwerp",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-build-antwerp\u003erl-daily-antwerp",
+      "from": "rl-build-antwerp",
+      "to": "rl-daily-antwerp",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-daily-antwerp\u003erl-forecast",
+      "from": "rl-daily-antwerp",
+      "to": "rl-forecast",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-topic-bilbao\u003erl-stream-bilbao",
+      "from": "rl-topic-bilbao",
+      "to": "rl-stream-bilbao",
+      "flow": "flowing"
+    },
+    {
+      "id": "rl-stream-bilbao\u003erl-raw-bilbao",
+      "from": "rl-stream-bilbao",
+      "to": "rl-raw-bilbao",
+      "flow": "flowing"
+    },
+    {
+      "id": "rl-raw-bilbao\u003erl-build-bilbao",
+      "from": "rl-raw-bilbao",
+      "to": "rl-build-bilbao",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-build-bilbao\u003erl-daily-bilbao",
+      "from": "rl-build-bilbao",
+      "to": "rl-daily-bilbao",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-daily-bilbao\u003erl-forecast",
+      "from": "rl-daily-bilbao",
+      "to": "rl-forecast",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-raw-bilbao\u003erl-replenish",
+      "from": "rl-raw-bilbao",
+      "to": "rl-replenish",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-topic-calais\u003erl-stream-calais",
+      "from": "rl-topic-calais",
+      "to": "rl-stream-calais",
+      "flow": "flowing"
+    },
+    {
+      "id": "rl-stream-calais\u003erl-raw-calais",
+      "from": "rl-stream-calais",
+      "to": "rl-raw-calais",
+      "flow": "flowing"
+    },
+    {
+      "id": "rl-raw-calais\u003erl-build-calais",
+      "from": "rl-raw-calais",
+      "to": "rl-build-calais",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-build-calais\u003erl-daily-calais",
+      "from": "rl-build-calais",
+      "to": "rl-daily-calais",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-daily-calais\u003erl-forecast",
+      "from": "rl-daily-calais",
+      "to": "rl-forecast",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-topic-cork\u003erl-stream-cork",
+      "from": "rl-topic-cork",
+      "to": "rl-stream-cork",
+      "flow": "flowing"
+    },
+    {
+      "id": "rl-stream-cork\u003erl-raw-cork",
+      "from": "rl-stream-cork",
+      "to": "rl-raw-cork",
+      "flow": "flowing"
+    },
+    {
+      "id": "rl-raw-cork\u003erl-build-cork",
+      "from": "rl-raw-cork",
+      "to": "rl-build-cork",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-build-cork\u003erl-daily-cork",
+      "from": "rl-build-cork",
+      "to": "rl-daily-cork",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-daily-cork\u003erl-forecast",
+      "from": "rl-daily-cork",
+      "to": "rl-forecast",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-topic-dresden\u003erl-stream-dresden",
+      "from": "rl-topic-dresden",
+      "to": "rl-stream-dresden",
+      "flow": "flowing"
+    },
+    {
+      "id": "rl-stream-dresden\u003erl-raw-dresden",
+      "from": "rl-stream-dresden",
+      "to": "rl-raw-dresden",
+      "flow": "flowing"
+    },
+    {
+      "id": "rl-raw-dresden\u003erl-build-dresden",
+      "from": "rl-raw-dresden",
+      "to": "rl-build-dresden",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-build-dresden\u003erl-daily-dresden",
+      "from": "rl-build-dresden",
+      "to": "rl-daily-dresden",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-daily-dresden\u003erl-forecast",
+      "from": "rl-daily-dresden",
+      "to": "rl-forecast",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-raw-dresden\u003erl-replenish",
+      "from": "rl-raw-dresden",
+      "to": "rl-replenish",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-topic-returns\u003erl-stream-returns",
+      "from": "rl-topic-returns",
+      "to": "rl-stream-returns",
+      "flow": "flowing"
+    },
+    {
+      "id": "rl-stream-returns\u003erl-raw-returns",
+      "from": "rl-stream-returns",
+      "to": "rl-raw-returns",
+      "flow": "flowing"
+    },
+    {
+      "id": "rl-raw-returns\u003erl-forecast",
+      "from": "rl-raw-returns",
+      "to": "rl-forecast",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-topic-esbjerg\u003erl-stream-esbjerg",
+      "from": "rl-topic-esbjerg",
+      "to": "rl-stream-esbjerg",
+      "flow": "flowing"
+    },
+    {
+      "id": "rl-stream-esbjerg\u003erl-raw-esbjerg",
+      "from": "rl-stream-esbjerg",
+      "to": "rl-raw-esbjerg",
+      "flow": "flowing"
+    },
+    {
+      "id": "rl-raw-esbjerg\u003erl-build-esbjerg",
+      "from": "rl-raw-esbjerg",
+      "to": "rl-build-esbjerg",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-build-esbjerg\u003erl-daily-esbjerg",
+      "from": "rl-build-esbjerg",
+      "to": "rl-daily-esbjerg",
+      "flow": "missing"
+    },
+    {
+      "id": "rl-daily-esbjerg\u003erl-forecast",
+      "from": "rl-daily-esbjerg",
+      "to": "rl-forecast",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-topic-faro\u003erl-stream-faro",
+      "from": "rl-topic-faro",
+      "to": "rl-stream-faro",
+      "flow": "flowing"
+    },
+    {
+      "id": "rl-stream-faro\u003erl-raw-faro",
+      "from": "rl-stream-faro",
+      "to": "rl-raw-faro",
+      "flow": "flowing"
+    },
+    {
+      "id": "rl-raw-faro\u003erl-build-faro",
+      "from": "rl-raw-faro",
+      "to": "rl-build-faro",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-build-faro\u003erl-daily-faro",
+      "from": "rl-build-faro",
+      "to": "rl-daily-faro",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-daily-faro\u003erl-forecast",
+      "from": "rl-daily-faro",
+      "to": "rl-forecast",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-raw-faro\u003erl-replenish",
+      "from": "rl-raw-faro",
+      "to": "rl-replenish",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-topic-gdansk\u003erl-stream-gdansk",
+      "from": "rl-topic-gdansk",
+      "to": "rl-stream-gdansk",
+      "flow": "flowing"
+    },
+    {
+      "id": "rl-stream-gdansk\u003erl-raw-gdansk",
+      "from": "rl-stream-gdansk",
+      "to": "rl-raw-gdansk",
+      "flow": "flowing"
+    },
+    {
+      "id": "rl-raw-gdansk\u003erl-build-gdansk",
+      "from": "rl-raw-gdansk",
+      "to": "rl-build-gdansk",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-build-gdansk\u003erl-daily-gdansk",
+      "from": "rl-build-gdansk",
+      "to": "rl-daily-gdansk",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-daily-gdansk\u003erl-forecast",
+      "from": "rl-daily-gdansk",
+      "to": "rl-forecast",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-forecast\u003erl-gold-forecast",
+      "from": "rl-forecast",
+      "to": "rl-gold-forecast",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-gold-forecast\u003erl-replenish",
+      "from": "rl-gold-forecast",
+      "to": "rl-replenish",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-suppliers\u003erl-replenish",
+      "from": "rl-suppliers",
+      "to": "rl-replenish",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-lead-times\u003erl-replenish",
+      "from": "rl-lead-times",
+      "to": "rl-replenish",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-replenish\u003erl-gold-plan",
+      "from": "rl-replenish",
+      "to": "rl-gold-plan",
+      "flow": "idle"
+    },
+    {
+      "id": "rl-gold-plan\u003erl-dash",
+      "from": "rl-gold-plan",
+      "to": "rl-dash",
+      "flow": "idle"
+    }
+  ]
+}

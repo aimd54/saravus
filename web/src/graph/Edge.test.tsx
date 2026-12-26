@@ -41,3 +41,20 @@ it('edges into a job share one straight run to its notch', () => {
 it('an edge into any other card curves to its side', () => {
   expect(into(false, 128)).toMatch(/ 33,0$/);
 });
+
+const along = (toJob: boolean, flow: Flow = 'idle') => {
+  const ends = { sourceX: 0, sourceY: 0, targetX: 205, targetY: 100, sourcePosition: Position.Right, targetPosition: Position.Left };
+  const route = [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 100 }, { x: 200, y: 100 }];
+  return render(<svg><FlowEdge id="e" source="a" target="b" data={{ flow, toJob, route }} {...ends} /></svg>).container;
+};
+
+it("a routed edge ends where its card's side is, in a job's notch", () => {
+  expect(along(true).querySelector('.sv-edge-line')!.getAttribute('d')).toBe('M0,0 L24,0 Q40,0 40,16 L40,84 Q40,100 56,100 L205,100');
+});
+
+it('a routed edge carries its arrow, droplets and ✕ as a curve does', () => {
+  const flowing = along(false, 'flowing');
+  expect(flowing.querySelector('.sv-drops')!.getAttribute('d')).toBe(flowing.querySelector('.sv-edge-line')!.getAttribute('d'));
+  expect(flowing.querySelector('.sv-edge-line')).toHaveAttribute('marker-end', 'url(#sv-arrow-flowing)');
+  expect(along(false, 'missing').querySelector('.sv-xmark')).toHaveAttribute('transform', 'translate(122.5,100)');
+});
