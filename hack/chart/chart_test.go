@@ -277,6 +277,30 @@ func TestRoutes(t *testing.T) {
 	want(t, "web's hosts", at(t, find(t, objects, "HTTPRoute", "saravus-web"), "spec", "hostnames"), []any{"saravus.internal"})
 }
 
+// longName is a host name of n characters, in labels of at most 63.
+func longName(n int) string {
+	return strings.Repeat("abcdefg.", n/8+1)[:n-1] + "z"
+}
+
+// The longest host name the Gateway API takes, and a gateway without a
+// namespace, which is one in the route's own.
+func TestRouteLimits(t *testing.T) {
+	t.Parallel()
+	hosts := []any{longName(253), "*." + longName(251)}
+	for _, role := range []string{"intake", "web"} {
+		values, err := yaml.Marshal(object{role: object{"route": object{
+			"parentRefs": []any{object{"name": "public", "sectionName": "https"}},
+			"hostnames":  hosts,
+		}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec := at(t, find(t, mustRender(t, string(values), "full.yaml"), "HTTPRoute", "saravus-"+role), "spec")
+		want(t, role+"'s hosts", at(t, spec, "hostnames"), any(hosts))
+		want(t, role+"'s gateways", at(t, spec, "parentRefs"), parse(t, `[{name: public, sectionName: https}]`))
+	}
+}
+
 // rules are the alert rules of the file at path.
 func rules(t *testing.T, path string) []any {
 	t.Helper()
@@ -378,6 +402,10 @@ func TestRefused(t *testing.T) {
 		"a leaking host":                   {`web: {route: {hostnames: ["https://a:s3cret@b"]}}`, "web.route.hostnames[0]: not a host name"},
 		"a leaking gateway":                {`intake: {route: {parentRefs: [{name: "a:s3cret@b", port: 443}]}}`, "intake.route.parentRefs[0].name: not the name of"},
 		"a leaking gateway's namespace":    {`intake: {route: {parentRefs: [{name: a, namespace: "a:s3cret@b", port: 443}]}}`, "intake.route.parentRefs[0].namespace: not the name of"},
+		"a long host of intake":            {`intake: {route: {hostnames: [` + longName(254) + `]}}`, "intake.route.hostnames[0]: longer than 253 characters"},
+		"a long host of web":               {`web: {route: {hostnames: [a.internal, "*.` + longName(252) + `"]}}`, "web.route.hostnames[1]: longer than 253 characters"},
+		"intake's gateway in no namespace": {`intake: {route: {parentRefs: [{name: a, namespace: "", port: 443}]}}`, "intake.route.parentRefs[0].namespace: not the name of a namespace; leave it out"},
+		"web's gateway in no namespace":    {`web: {route: {parentRefs: [{name: a, namespace: "", port: 443}]}}`, "web.route.parentRefs[0].namespace: not the name of a namespace; leave it out"},
 		"a leaking namespace":              {`networkPolicy: {intake: {from: ["a:s3cret@b"]}}`, "networkPolicy.intake.from[0]: not the name of"},
 		"a leaking pull policy":            {`image: {pullPolicy: s3cret}`, "/image/pullPolicy"},
 		"a leaking alert":                  {`{metrics: {enabled: true}, prometheusRule: {enabled: true, without: [s3cret]}}`, "prometheusRule.without[0]: no alert has this name"},

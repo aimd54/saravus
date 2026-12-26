@@ -85,8 +85,10 @@ value path key). A check for common mistakes: it cannot know every secret.
 {{- range $i, $ref := $route.parentRefs -}}
 {{- $at := printf "%s.route.parentRefs[%d]" $role $i -}}
 {{- include "saravus.matches" (list $ref.name (printf "%s.name" $at) $name "the name of a gateway") -}}
-{{- with $ref.namespace -}}
-{{- include "saravus.matches" (list . (printf "%s.namespace" $at) $label "the name of a namespace") -}}
+{{- /* A gateway without one is in the release's namespace; an empty one is
+refused by the API. */ -}}
+{{- if not (kindIs "invalid" $ref.namespace) -}}
+{{- include "saravus.matches" (list $ref.namespace (printf "%s.namespace" $at) $label "the name of a namespace; leave it out for the release's own") -}}
 {{- end -}}
 {{- with $ref.sectionName -}}
 {{- include "saravus.matches" (list . (printf "%s.sectionName" $at) $name "the name of a listener") -}}
@@ -99,6 +101,9 @@ value path key). A check for common mistakes: it cannot know every secret.
 {{- end -}}
 {{- range $i, $host := $route.hostnames -}}
 {{- include "saravus.matches" (list $host (printf "%s.route.hostnames[%d]" $role $i) `^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$` "a host name") -}}
+{{- if gt (len $host) 253 -}}
+{{- fail (printf "%s.route.hostnames[%d]: longer than 253 characters" $role $i) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- range $who := list "intake" "web" "metrics" -}}
