@@ -49,8 +49,13 @@ With a `login` section in that file, `web` logs people in through an
 OpenID Connect provider and shows each person what their teams may see.
 Without one it shows everything, so it listens on loopback by default.
 
+[docs/compatibility.md](docs/compatibility.md) says which tools were tested,
+at which versions, and which should work or cannot.
+
 [docs/senders.md](docs/senders.md) sets up Spark, Flink and Airflow to send
-their events with a token that is renewed.
+their events with a token that is renewed, and
+[docs/sending-events.md](docs/sending-events.md) shows how to send events
+from any other tool.
 
 `saravus relay` runs beside Trino and sends what its queries read and
 write, with the Superset dashboards behind them;

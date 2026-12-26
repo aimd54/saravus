@@ -160,7 +160,8 @@ from the schema, and decodes facets with the OpenLineage Go client's
 is decoded on its own: one of an unexpected shape is dropped and logged,
 and the event is kept. A test pins the envelope to the schema, and
 another fails if the binary links the client's event or transport
-packages.
+packages. [sending-events.md](sending-events.md) shows an event that a tool
+without an integration can send, and a test sends the page's events to intake.
 
 An event is recorded once. Its deduplication key is the job, the run, the
 transition and the event time, or for a job or dataset event the job or
@@ -511,7 +512,8 @@ label is up to 24 letters, digits, spaces and `. _ / ' -`, with a letter or
 digit at both ends. The interface writes it in capitals on a card, which
 cuts a long one short, and in small letters elsewhere.
 [docs/saravus.example.yaml](saravus.example.yaml) documents every key,
-and a test loads it.
+and a test loads it. [compatibility.md](compatibility.md#message-brokers) says
+what is known of a broker's topics and queues, and what is not read.
 
 An `actsFor` entry needs a ServiceAccount's `namespace` and `name`, given
 whole and not as patterns, and at least one of `jobNamespaces`. The

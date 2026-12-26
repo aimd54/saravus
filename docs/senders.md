@@ -12,7 +12,9 @@ file, but load one by class name, so this repository has two:
 | Airflow | `saravus_openlineage.py` | `saravus_openlineage.FileTokenProvider` |
 
 Trino and Superset send through `saravus relay`, which
-[docs/trino.md](trino.md) sets up.
+[docs/trino.md](trino.md) sets up. [sending-events.md](sending-events.md) is
+for a tool that has no integration, and [compatibility.md](compatibility.md)
+says what is known of each tool.
 
 Both read the file that `auth.tokenFile` names for every event, so a
 renewed token is used at once and no engine has to restart. There is no
