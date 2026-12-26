@@ -3,8 +3,10 @@
 
 import { Handle, Position, useViewportStore, type Node, type NodeProps } from '@xyflow/react';
 import type { Hop } from '../api/types';
+import { useFresh } from './arrivals';
 import { Card, type Own, type Past, type Ripple } from './Card';
-import { entryInset, flatness } from './geometry';
+import { entryInset, entryOf, flatness, type Sizes } from './geometry';
+import { GroupCard, type GroupCardProps } from './GroupCard';
 
 export interface HopData extends Record<string, unknown> {
   hop: Hop;
@@ -28,12 +30,28 @@ export type HopNodeType = Node<HopData, 'hop'>;
  *  badge rule is a level of detail inside the node, not a second view. */
 export function HopNode({ data }: NodeProps<HopNodeType>) {
   const zoom = useViewportStore((s) => s.transform[2]);
+  const ripple = useFresh(data.ripple);
   return (
     <>
       <Handle type="target" position={Position.Left} className="sv-handle" isConnectable={false}
         style={{ left: entryInset(data.hop.role, flatness(data.height)) }} />
       <Card hop={data.hop} now={data.now} zoom={zoom} unfolded={data.unfolded} width={data.width} height={data.height}
-        ripple={data.ripple} onSelectCause={data.onSelectCause} onExpand={data.onExpand} onHistory={data.onHistory} past={data.past} own={data.own} />
+        ripple={ripple} onSelectCause={data.onSelectCause} onExpand={data.onExpand} onHistory={data.onHistory} past={data.past} own={data.own} />
+      <Handle type="source" position={Position.Right} className="sv-handle" isConnectable={false} />
+    </>
+  );
+}
+
+export type GroupNodeType = Node<Omit<GroupCardProps, 'zoom'> & { sizes: Sizes } & Record<string, unknown>, 'many'>;
+
+/** A group's card on the canvas. */
+export function GroupNode({ data }: NodeProps<GroupNodeType>) {
+  const zoom = useViewportStore((s) => s.transform[2]);
+  return (
+    <>
+      <Handle type="target" position={Position.Left} className="sv-handle" isConnectable={false}
+        style={{ left: entryOf({ role: data.group.role, sizes: data.sizes }, data.height) }} />
+      <GroupCard {...data} zoom={zoom} />
       <Handle type="source" position={Position.Right} className="sv-handle" isConnectable={false} />
     </>
   );

@@ -48,7 +48,7 @@ export function Home({ fetcher = fetch, focusSearch = false, me }: { fetcher?: t
       ) : (
         <ul>
           {shown.map((s) => {
-            const href = journeyHref(s.id, { direction: 'upstream', depth: 3, through: [], open: [] });
+            const href = journeyHref(s.id, { direction: 'upstream', depth: 3, through: [], open: [], group: [] });
             return (
               <li key={s.id} className={`sv-st-${s.state}`}>
                 <a href={href} onClick={(e) => { e.preventDefault(); navigate(href); }}>

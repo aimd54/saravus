@@ -52,7 +52,8 @@ export interface CardProps {
   own?: Own;
 }
 
-const BADGE_BELOW = 0.6;
+/** The zoom under which a card carries its state as a badge. */
+export const BADGE_BELOW = 0.6;
 
 /** Names shown on each side of the reads and writes line; the rest are
  *  counted, and the full lists belong to the detail page. */

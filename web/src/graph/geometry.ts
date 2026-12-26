@@ -9,6 +9,25 @@ import type { Role } from '../api/types';
 export const CARD = { width: 148, height: 64 } as const;
 export const UNFOLDED = { width: 420, height: 448 } as const;
 
+export interface Size { width: number; height: number }
+/** The sizes of a card that does not open as a hop's does. */
+export interface Sizes { closed: Size; open: Size }
+
+/** A closed group. */
+export const GROUP = { width: 212, height: 104 } as const;
+/** An open one shows its members a page at a time, in rows. */
+export const PAGE = 20;
+export const COLUMNS = 4;
+export const FRAME = { gap: 14, side: 16, head: 66, foot: 16 } as const;
+
+/** The size of an open group. It depends on the number of its members alone, so
+ *  turning a page moves nothing. */
+export function frameSize(members: number): Size {
+  const along = (n: number, card: number) => n * card + (n - 1) * FRAME.gap;
+  const rows = Math.ceil(Math.min(PAGE, members) / COLUMNS);
+  return { width: along(COLUMNS, CARD.width) + 2 * FRAME.side, height: FRAME.head + along(rows, CARD.height) + FRAME.foot };
+}
+
 export const rrect = (x: number, y: number, w: number, h: number, r: number) =>
   `M${x + r},${y} H${x + w - r} A${r},${r} 0 0 1 ${x + w},${y + r} V${y + h - r} ` +
   `A${r},${r} 0 0 1 ${x + w - r},${y + h} H${x + r} A${r},${r} 0 0 1 ${x},${y + h - r} ` +
@@ -48,6 +67,13 @@ const BOX_GAP = 3;
 export function entryInset(role: Role, flat: number) {
   if (role === 'job') return (NOTCH - NOTCH_GAP) * (1 - flat);
   return role === 'collapsed' ? -BOX_GAP : 0;
+}
+
+/** How far inside the left side of a card of this height an edge ends. An open
+ *  group has straight sides; a closed one has its role's, at their full depth. */
+export function entryOf({ role, sizes }: { role: Role; sizes?: Sizes }, height: number) {
+  if (!sizes) return entryInset(role, flatness(height));
+  return height > sizes.closed.height ? 0 : entryInset(role, 0);
 }
 
 /** The straight run that ends every edge into a job: the edges meet outside

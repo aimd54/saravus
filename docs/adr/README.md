@@ -41,4 +41,5 @@ changes only through a new record superseding it.
 | [0033](0033-dataset-kinds-from-the-configuration.md) | What a dataset is comes from the configuration, when it is read | accepted |
 | [0034](0034-what-a-journey-needs-stays.md) | What a journey needs stays, however old | accepted |
 | [0035](0035-raw-events-by-day.md) | Raw events are kept by day, and go a day at a time | accepted |
+| [0036](0036-the-browser-groups-hops.md) | The browser groups hops that are alike | accepted |
 | [0037](0037-journeys-are-not-compressed.md) | Journeys are not compressed | accepted |

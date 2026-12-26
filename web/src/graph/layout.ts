@@ -16,7 +16,7 @@ export interface Layout { frame: Frame; routes: Record<string, Route> }
 
 export type LayoutEngine = (
   nodes: { id: string; width: number; height: number }[],
-  edges: { id: string; from: string; to: string }[],
+  edges: readonly { id: string; from: string; to: string }[],
 ) => Promise<Layout>;
 
 /** ELK's layered layout, left to right. Model order keeps hops in the

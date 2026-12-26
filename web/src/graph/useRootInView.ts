@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useRef, type RefObject } from 'react';
-import { UNFOLDED } from './geometry';
 import type { Frame } from './layout';
 import { inView, panToShow, type View } from './pan';
 import type { Phase } from './useLayout';
@@ -25,12 +24,12 @@ const sizeOf = (el: HTMLElement | null) => ({ width: el?.clientWidth ?? 0, heigh
  *  Returns what to call as a card is toggled: the card's id when it opens,
  *  undefined when it folds. */
 export function useRootInView(frame: Frame, phase: Phase, root: string, flow: Viewport, paused: boolean, canvas: RefObject<HTMLElement | null>) {
-  const opened = useRef<{ id: string; rootInView: boolean } | undefined>(undefined);
+  const opened = useRef<{ id: string; was?: number; rootInView: boolean } | undefined>(undefined);
   useEffect(() => {
     const o = opened.current;
     const card = o && frame[o.id];
-    // Wait for the frame that has the card unfolded, after any tween.
-    if (!o || phase !== 'idle' || !card || card.width !== UNFOLDED.width) return;
+    // Wait for the frame that has the card at its new size, after any tween.
+    if (!o || phase !== 'idle' || !card || card.width === o.was) return;
     opened.current = undefined;
     const box = frame[root];
     if (!o.rootInView || !box) return;
@@ -42,6 +41,6 @@ export function useRootInView(frame: Frame, phase: Phase, root: string, flow: Vi
 
   return (id: string | undefined) => {
     const box = frame[root];
-    opened.current = id === undefined ? undefined : { id, rootInView: !!box && inView(box, flow.getViewport(), sizeOf(canvas.current)) };
+    opened.current = id === undefined ? undefined : { id, was: frame[id]?.width, rootInView: !!box && inView(box, flow.getViewport(), sizeOf(canvas.current)) };
   };
 }

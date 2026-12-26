@@ -32,6 +32,8 @@ export interface JourneyParams {
   /** The boxes to look past, each as "<side>:<team>". */
   through: string[];
   open: string[];
+  /** The groups of hops opened, by the names of web/src/graph/groups.ts. */
+  group: string[];
 }
 
 export const MAX_DEPTH = 10;
@@ -44,13 +46,15 @@ export function parseJourneyParams(q: URLSearchParams): JourneyParams {
   const n = Number.parseInt(q.get('depth') ?? '3', 10);
   const depth = Number.isNaN(n) ? 3 : Math.min(MAX_DEPTH, Math.max(1, n));
   const open = (q.get('open') ?? '').split(',').filter(Boolean);
-  return { direction, depth, through: [...new Set(q.getAll('through').filter(Boolean))].slice(0, MAX_THROUGH), open };
+  return { direction, depth, through: [...new Set(q.getAll('through').filter(Boolean))].slice(0, MAX_THROUGH), open,
+    group: [...new Set(q.getAll('group').filter(Boolean))] };
 }
 
 export function journeyHref(id: string, p: JourneyParams): string {
   const q = new URLSearchParams({ direction: p.direction, depth: String(p.depth) });
   for (const t of p.through) q.append('through', t);
   if (p.open.length) q.set('open', p.open.join(','));
+  for (const g of p.group) q.append('group', g);
   return `/journey/${encodeURIComponent(id)}?${q}`;
 }
 

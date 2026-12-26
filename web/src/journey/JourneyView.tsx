@@ -7,6 +7,7 @@ import { loginHref } from '../api/session';
 import type { Journey } from '../api/types';
 import { useJourney, type Live, type Transport } from '../api/useJourney';
 import { Canvas } from '../graph/Canvas';
+import { groupId } from '../graph/groups';
 import { leadsOn, nothingPast, throughOf } from '../graph/label';
 import type { LayoutEngine } from '../graph/layout';
 import { historyHref, journeyHref, MAX_DEPTH, navigate, parseJourneyParams, type JourneyParams } from '../router';
@@ -50,13 +51,13 @@ const RESUMED_MS = 5000;
 
 export function JourneyView({ id, search, engine, transport }: { id: string; search: URLSearchParams; engine: LayoutEngine; transport?: Transport }) {
   const params = parseJourneyParams(search);
-  const { direction, depth, through, open } = params;
+  const { direction, depth, through, open, group } = params;
   const latest = useJourney(id, direction, depth, transport, through);
   // The stream goes on behind a frozen view, so resuming has the latest
   // state and any warning about the stream shows at once. Each journey it
   // brings is compared with the one held before anything is drawn: a frozen
   // view keeps nothing that the latest journey no longer has.
-  const walk = journeyHref(id, { ...params, open: [] });
+  const walk = journeyHref(id, { ...params, open: [], group: [] });
   const [held, setHeld] = useState<Held>();
   const [ended, setEnded] = useState<{ walk: string; why: keyof typeof ENDED }>();
   if (ended && ended.walk !== walk) setEnded(undefined);
@@ -97,11 +98,11 @@ export function JourneyView({ id, search, engine, transport }: { id: string; sea
   });
 
   useEffect(() => {
-    if (open.length === 0) return;
+    if (open.length === 0 && group.length === 0) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      setToggled(open.filter((o) => live.journey?.hops.find((h) => h.id === o)?.role !== 'collapsed').at(-1));
-      navigate(journeyHref(id, { ...params, open: [] }), { replace: true });
+      setToggled(open.filter((o) => live.journey?.hops.find((h) => h.id === o)?.role !== 'collapsed').at(-1) ?? group.map(groupId).at(-1));
+      navigate(journeyHref(id, { ...params, open: [], group: [] }), { replace: true });
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -117,6 +118,11 @@ export function JourneyView({ id, search, engine, transport }: { id: string; sea
   const toggle = (hop: string) => {
     setToggled(hop);
     go({ open: open.includes(hop) ? open.filter((o) => o !== hop) : [...open, hop] });
+  };
+
+  const toggleGroup = (name: string) => {
+    setToggled(groupId(name));
+    go({ group: group.includes(name) ? group.filter((g) => g !== name) : [...group, name] });
   };
 
   const goThrough = (box: string) => {
@@ -136,9 +142,9 @@ export function JourneyView({ id, search, engine, transport }: { id: string; sea
       {live.status === 'unavailable' && !j && <p className="sv-status sv-status-failed" role="status">{sentence(live.message)}; trying again.</p>}
       {j && (
         <ReactFlowProvider>
-          <Canvas journey={j} open={open} toggled={toggled} engine={engine} onToggle={toggle} viewKey={href({})}
+          <Canvas journey={j} open={open} toggled={toggled} engine={engine} onToggle={toggle} groups={group} onGroup={toggleGroup} viewKey={href({})}
             through={through} pressed={pressed} onThrough={goThrough}
-            journeyOf={(hop) => journeyHref(hop, { direction, depth, through: [], open: [] })}
+            journeyOf={(hop) => journeyHref(hop, { direction, depth, through: [], open: [], group: [] })}
             banners={<>
               {/* Always there, so that a change of its words is announced. */}
               <div role="status">
@@ -172,7 +178,7 @@ export function JourneyView({ id, search, engine, transport }: { id: string; sea
               // of the greatest depth gets there by going further, and not
               // from a hop past a box, which no depth goes on from.
               if (direction === 'upstream' && depth < MAX_DEPTH && walkedTo(j, hop)) go({ depth: depth + 1 });
-              else navigate(journeyHref(hop, { direction: 'upstream', depth: MAX_DEPTH, through: [], open: [] }));
+              else navigate(journeyHref(hop, { direction: 'upstream', depth: MAX_DEPTH, through: [], open: [], group: [] }));
             }}
             onHistory={(hop) => navigate(historyHref(hop, href({})))} />
         </ReactFlowProvider>

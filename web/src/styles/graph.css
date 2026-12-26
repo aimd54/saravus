@@ -115,6 +115,49 @@
 .sv-links { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; flex: none; }
 .sv-links a, .sv-links button { color: var(--sv-accent); background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
 
+/* A group: the card of its role with two more outlines behind it. Its counts
+   carry each state's colour whatever the card's own state. */
+.sv-many { position: relative; box-sizing: border-box; }
+.sv-group { cursor: pointer; }
+.sv-stack { fill: var(--sv-surface); stroke: var(--sv-border); stroke-width: 1; stroke-linejoin: round; }
+.sv-face { position: absolute; inset: 0; box-sizing: border-box; padding: 7px 11px; display: flex; flex-direction: column; gap: 2px; }
+.sv-face-job { padding-left: 17px; padding-right: 17px; }
+.sv-face-name { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; line-height: 18px; }
+.sv-face-teams { font-size: 11px; font-weight: 400; color: var(--sv-muted); }
+.sv-face-beyond { margin-left: auto; font-size: 10px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--sv-muted); }
+.sv-face-worst { font-size: 11.5px; line-height: 14px; color: var(--sv-text); white-space: nowrap; overflow: hidden; }
+.sv-counts { display: flex; flex-wrap: wrap; column-gap: 9px; font-size: 11.5px; line-height: 14px; color: var(--sv-muted); }
+.sv-count { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-weight: 600; }
+.sv-count-ok { color: var(--sv-ok); }
+.sv-count-late, .sv-count-risk { color: var(--sv-late); }
+.sv-count-failed { color: var(--sv-failed); }
+.sv-count-unknown { color: var(--sv-unknown); }
+.sv-group-open { top: auto; bottom: -8px; left: 50%; translate: -50% 0; padding: 0 8px; }
+
+/* An open one: a frame round a page of its members. */
+.sv-frame { cursor: default; }
+.sv-frame > .sv-sil .sv-body { fill: var(--sv-canvas); }
+.sv-frame-late > .sv-sil .sv-body { stroke: var(--sv-late); stroke-width: 1.5; }
+.sv-frame-failed > .sv-sil .sv-body { stroke: var(--sv-failed); stroke-width: 2.5; }
+/* Clipped only while it grows or shrinks: what stands out of a member's card,
+   such as a badge, shows once it is open. */
+.sv-members { position: absolute; inset: 0; }
+.sv-members[style*='opacity: 0'] { overflow: hidden; }
+.sv-members-head { box-sizing: border-box; padding: 9px 16px 6px; display: grid; grid-template-columns: 1fr auto; align-content: start;
+  gap: 3px 12px; font-size: 11.5px; line-height: 20px; color: var(--sv-muted); white-space: nowrap; }
+.sv-members-head .sv-counts { align-items: center; }
+.sv-members-head .sv-face-beyond { margin-left: 10px; font-size: 11px; }
+.sv-members-count { font-size: 14px; font-weight: 600; color: var(--sv-text); margin-right: 4px; }
+.sv-members-tools { display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
+.sv-members-tools button { font: inherit; line-height: 16px; color: var(--sv-accent); background: var(--sv-surface);
+  border: 1px solid var(--sv-border); border-radius: 5px; padding: 1px 7px; cursor: pointer; }
+.sv-members-tools button[aria-disabled='true'] { color: var(--sv-muted); border-style: dashed; cursor: default; }
+.sv-members-page { display: grid; }
+.sv-member { outline: none; }
+.sv-member:focus-visible .sv-body { stroke: var(--sv-accent); stroke-width: 2; }
+/* Unfolded in a card of its own. */
+.sv-member-out { outline: 2px solid var(--sv-accent); outline-offset: 3px; border-radius: 4px; }
+
 /* A state arriving: one ripple, 12 pixels out over 600 milliseconds. */
 .sv-ripple { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; transform-box: fill-box; transform-origin: center;
   opacity: 0; animation: sv-ripple var(--sv-dur-ripple) var(--sv-ease-out); }
@@ -141,8 +184,9 @@
 @keyframes sv-drip { to { stroke-dashoffset: -26; } }
 :root[data-motion='paused'] .sv-drops { animation-play-state: paused; }
 .sv-xmark { animation: sv-fade-in var(--sv-dur-fast) var(--sv-ease-out); }
-.sv-xmark circle { fill: var(--sv-canvas); stroke: var(--sv-failed); stroke-width: 1.3; }
+.sv-xmark circle, .sv-xmark rect { fill: var(--sv-canvas); stroke: var(--sv-failed); stroke-width: 1.3; }
 .sv-xmark path { fill: none; stroke: var(--sv-failed); stroke-width: 1.5; stroke-linecap: round; }
+.sv-xmark text { fill: var(--sv-failed); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
 :root[data-motion='paused'] .sv-xmark { animation: none; }
 .sv-arrow-idle { fill: var(--sv-edge); }
 .sv-arrow-flowing { fill: var(--sv-accent); }

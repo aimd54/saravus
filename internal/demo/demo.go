@@ -3,9 +3,9 @@
 
 // Package demo is a scripted source of journeys, for documentation
 // screenshots and for working on the interface without a cluster. It holds
-// six scenarios: an incident on a timeline, a large journey, a larger one
-// whose hops change on the timeline, a degraded one, one that crosses other
-// teams' parts and a table with no lineage.
+// seven scenarios: an incident on a timeline, a large journey, a larger one
+// whose hops change on the timeline, a table with 300 readers, a degraded
+// journey, one that crosses other teams' parts and a table with no lineage.
 package demo
 
 import (
@@ -149,6 +149,7 @@ func (d *Demo) graph() (journey.Graph, time.Time) {
 	add(crossing(now))
 	add(lone())
 	add(release(step, now))
+	add(readers(step, now))
 	return g, now
 }
 
@@ -169,7 +170,8 @@ func (d *Demo) Journey(_ context.Context, _ view.Viewer, root string, dir journe
 }
 
 // Summaries lists dashboards and end tables, then by name within each rank:
-// failed, late, at risk, unknown, ok.
+// failed, late, at risk, unknown, ok. The readers of gold.orders are left out:
+// they would outnumber the rest of the list by far.
 func (d *Demo) Summaries(_ context.Context, _ view.Viewer) (journey.Summaries, error) {
 	g, now := d.graph()
 	feeds := map[string]bool{}
@@ -178,6 +180,9 @@ func (d *Demo) Summaries(_ context.Context, _ view.Viewer) (journey.Summaries, e
 	}
 	s := journey.Summaries{ObservedAt: now, Journeys: []journey.Summary{}}
 	for _, h := range g.Hops {
+		if isReader(h.ID) {
+			continue
+		}
 		if h.Role == journey.RoleDashboard || (h.Role == journey.RoleDataset && !feeds[h.ID]) {
 			s.Journeys = append(s.Journeys, journey.Summary{ID: h.ID, Role: h.Role, Kind: h.Kind, KindLabel: h.KindLabel,
 				Name: h.Name, Team: h.Team, State: h.State, Figure: h.Figure, AtRisk: h.AtRisk})

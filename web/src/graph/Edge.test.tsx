@@ -58,3 +58,14 @@ it('a routed edge carries its arrow, droplets and ✕ as a curve does', () => {
   expect(flowing.querySelector('.sv-edge-line')).toHaveAttribute('marker-end', 'url(#sv-arrow-flowing)');
   expect(along(false, 'missing').querySelector('.sv-xmark')).toHaveAttribute('transform', 'translate(122.5,100)');
 });
+
+it('the line of several edges counts the missing writes, and is dashed only when all are', () => {
+  const some = render(<svg><EdgeShape path="M0,0 H9" mid={{ x: 5, y: 0 }} flow="flowing" count={260} missing={12} /></svg>).container;
+  expect(some.querySelector('.sv-xmark')).toHaveTextContent('12');
+  expect(some.querySelector('.sv-edge-flowing .sv-drops')).not.toBeNull();
+  const all = render(<svg><EdgeShape path="M0,0 H9" mid={{ x: 5, y: 0 }} flow="missing" count={13} missing={13} /></svg>).container;
+  expect(all.querySelector('.sv-edge-missing .sv-xmark')).toHaveTextContent('13');
+  expect(all.querySelectorAll('.sv-xmark')).toHaveLength(1);
+  const none = render(<svg><EdgeShape path="M0,0 H9" mid={{ x: 5, y: 0 }} flow="idle" count={13} missing={0} /></svg>).container;
+  expect(none.querySelector('.sv-xmark')).toBeNull();
+});

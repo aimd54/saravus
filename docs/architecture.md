@@ -116,13 +116,15 @@ runs ended, not what they read and wrote.
 | `--refresh` | `15s` | how often open views are refreshed |
 | `--alive-every` | `10s` | how often a live stream says it is still there |
 
-The demo holds six scenarios: an incident that fails and recovers on the
+The demo holds seven scenarios: an incident that fails and recovers on the
 timeline, a large journey with long names, a journey of 46 to 50 hops
-whose hops change on the timeline, a degraded journey with missing
-evidence and a dated known failure, a journey that crosses a part of
-another team's and one no team owns, and a table with no lineage. In the
-one that changes, step 1 is a release that removes four hops and adds
-eight, and step 2 rolls it back.
+whose hops change on the timeline, a table with 300 readers, a degraded
+journey with missing evidence and a dated known failure, a journey that
+crosses a part of another team's and one no team owns, and a table with no
+lineage. In the one that changes, step 1 is a release that removes four hops
+and adds eight, and step 2 rolls it back. The table with 300 readers is at
+`/journey/wr-orders?direction=both&depth=4`, and one of its readers fails at
+step 1. The home page leaves those readers out.
 
 The licences of the packages bundled into the interface's scripts, and of
 the embedded fonts, are served at `/licenses.md`, a file written during the
@@ -1246,6 +1248,40 @@ the cadence, the key numbers, each piece of evidence with its source and
 age, what the hop reads and writes, links out, and a way to its full
 history.
 
+### Groups of hops
+
+Hops that are alike share one card when they are 13 or more
+([ADR-0036](adr/0036-the-browser-groups-hops.md)): those with the same role
+and the same neighbours toward the root, where a neighbour in a group counts
+as that group, and then the others of one role at the same distance from the
+root. `web/src/graph/groups.ts` finds them in the journey the browser was
+sent. The root, a box, a hop that an opened box shows and a hop on both sides
+of the root are never in one. While the page is open, cards become a group
+only past 20 and a group becomes cards only below 9, so an update does not
+switch the drawing back and forth.
+
+A closed group is a card of 212 by 104 pixels in the shape of its role, with
+two outlines behind it. It says how many hops it holds, of which kind and team
+or of how many, how many are in each state, and the name of the worst. It has
+the outline, the tint and the badge of the worst state, and it ripples each
+time a hop in it turns failed or late. The numbers count what the journey
+holds. A box is never counted, and of the hops beyond, the card says only that
+there are more. The dashed ring and the "at risk" tab show when every hop in
+the group is at risk; when some are, the card says how many.
+
+A press on the card, Enter, or its `+` button opens it in place, as a frame
+with the hops as cards, 20 at a time. The frame's size depends on the number of
+its hops alone. The worst come first, then those at risk, then the journey's
+order. That order is made when the group opens and when a page is turned; an
+update changes a card where it is, and puts a new hop last. A press on a hop
+unfolds it in a card of its own beside the group, with its own edges, and the
+view pans to it. Its place in the group stays, outlined. An at-risk tab whose
+cause is in a group unfolds the cause the same way.
+
+Opening a group moves the focus to its first hop, and closing it moves the
+focus back to the `+` button. For a screen reader, a closed group is named by
+its counts, as in "group of 260 jobs: 1 failed, 3 late, 256 ok".
+
 ### Edges and motion
 
 An idle edge is a grey line. A flowing edge is the accent colour with
@@ -1258,6 +1294,10 @@ and upright runs with rounded corners, from the middle of a side to the middle
 of a side. `web/src/graph/routes.ts` chooses, from the places of the cards
 alone, so a state that changes redraws no line in the other form. A card that
 unfolds can. While cards move, the ends of a route move with them.
+
+One line stands for all the edges between a group and another card. It flows
+when any of them does. Its ✕ has the number of missing writes beside it, and
+it is dashed only when all of them are missing.
 
 A card unfolds in 220 milliseconds and folds in 180. A hop whose state
 changes ripples for 600 milliseconds, and the live dot beats once per
@@ -1272,7 +1312,7 @@ stream goes on behind it. Resuming draws the latest state at once, and says
 that the view is current when the stream is live. A lost connection, a store
 out of reach and an ended session are still said meanwhile, and none of them
 ends the freeze. Cards fold and unfold as usual, and droplets follow the
-motion button.
+motion button. Groups open, close and turn their pages.
 
 The banner says whether a change has arrived since the freeze. A change is
 any difference in the hops or the edges: a state, a value, a flow or a new
@@ -1281,7 +1321,8 @@ goes on saying that newer data is available, so a screen reader hears it once.
 
 A frozen view keeps nothing that the latest journey no longer has. Each
 journey from the stream is compared with the one on screen before anything is
-drawn, and the freeze ends when it lacks:
+grouped or drawn, so a hop that leaves a closed group counts too, and the
+freeze ends when it lacks:
 
 - a hop, a box or an edge
 - a hop's name or team, or a name among its inputs and outputs
@@ -1305,12 +1346,14 @@ then returns to a live view.
 ELK's layered algorithm lays the journey out left to right, with model
 order keeping hops in the journey's order within a layer, so a layout run
 again on the same journey puts every hop back where it was. It runs only
-when the journey's hops or edges change or a card unfolds or folds, never
-for a state change, so a live update leaves every card in place.
+when the cards or edges change or a card changes size, never for a state
+change or a hop that joins a closed group, so a live update leaves every card
+in place.
 
 When the layout does change, one card stays where it is: the card just
 toggled, else the cause an at-risk tab last led to, until a card is
-toggled, else the first open card on screen, else the root. Its left
+toggled, else the first open card on screen, else the first open group, else
+the root. For a hop of a group, the group holds still instead. Its left
 middle point holds still and everything else moves around it, so an update
 that adds a hop leaves the first open card where it is. A card that an
 update removes holds nothing, and the next in that order does. Cards tween
@@ -1324,19 +1367,22 @@ that brings the root back, never pushing the opened card out.
 
 A journey's whole view is in its URL:
 
-    /journey/<id>?direction=upstream&depth=3&through=upstream:<team>&open=<hop>,<hop>
+    /journey/<id>?direction=upstream&depth=3&through=upstream:<team>&open=<hop>,<hop>&group=<name>
 
-`direction`, `depth` and each `through` choose the journey, and `open` lists
-the unfolded cards. Changes to these replace the current history entry. An
-at-risk tab that opens the hop's own journey adds one, and so does the link of
-a hop that an opened box shows, so Back returns to the box as it was opened.
-That link keeps the journey's direction and depth, with no `through` and no
-`open`, and can be opened in a new tab. A full-history page
-keeps the journey's URL in `from` and returns to it, open cards included.
-The zoom and pan are not in the URL; the page keeps them while it stays open
-and restores them once on that return, by the link or the browser's Back.
-Esc folds every open card. The rail's "current journey" button returns to
-the last journey viewed in the tab.
+`direction`, `depth` and each `through` choose the journey, `open` lists the
+unfolded cards, and each `group` names an open group. A group's name is a
+short hash of its side, its role and what its hops have in common, so it holds
+as hops come and go. One that names no group is ignored. The page shown is not
+in the URL. Changes to these replace the current history entry. An at-risk tab
+that opens the hop's own journey adds one, and so does the link of a hop that
+an opened box shows, so Back returns to the box as it was opened. That link
+keeps the journey's direction and depth, with no `through`, `open` or `group`,
+and can be opened in a new tab. A full-history page keeps the journey's URL in
+`from` and returns to it, open cards included. The zoom and pan are not in the
+URL; the page keeps them while it stays open and restores them once on that
+return, by the link or the browser's Back. Esc folds every open card and
+closes every group. The rail's "current journey" button returns to the last
+journey viewed in the tab.
 
 ### Degraded states
 
@@ -1471,9 +1517,9 @@ the last journey viewed in the tab.
   tests with `promtool` in a pinned container, and `make check` includes it.
 - **Interface.** Vitest and Testing Library, in jsdom, test the decoder
   against the Go side's golden files, the tokens' values, the silhouettes'
-  geometry, the cards and their cues, the layout and anchoring, the way of each
-  edge of three journeys with each card unfolded in turn, the live hook's
-  fallbacks and backoff, and the shell.
+  geometry, the cards and their cues, the layout and anchoring, the way of
+  each edge of three journeys with each card unfolded in turn, which hops
+  form a group, the live hook's fallbacks and backoff, and the shell.
 - **End to end.** Playwright runs the built binary as a real demo: one held
   at the failed step, one at the step before it and one moving on the
   timeline. It covers unfolding and folding by mouse and keyboard, the chips
@@ -1483,12 +1529,14 @@ the last journey viewed in the tab.
   and a refused server, a layout worker that does not load, the large
   journey, an update that adds and removes hops around unfolded, selected
   and focused cards, edges that go round the cards between their two in the
-  journey of 50 hops, ripples and the live dot, the motion button with data
-  still updating, a stream that falls silent and recovers, a store that
-  cannot be reached, an ended session with the way back to its journey, and
-  a logout that clears the other tabs. Screenshots of the incident, folded
-  and unfolded in both themes with reduced motion, must match the approved
-  images exactly, with only the live indicator masked.
+  journey of 50 hops, a table with 300 readers whose groups open, close,
+  turn pages, gain and lose hops, and stay open over a reload and Back,
+  ripples and the live dot, the motion button with data still updating, a
+  stream that falls silent and recovers, a store that cannot be reached, an
+  ended session with the way back to its journey, and a logout that clears
+  the other tabs. Screenshots of the incident, folded and unfolded, and of
+  those groups, closed and open, in both themes with reduced motion, must
+  match the approved images exactly, with only the live indicator masked.
 
 Screenshots depend on the browser and its fonts, so they run in a pinned
 image, `mcr.microsoft.com/playwright:v1.64.1-noble`, with Chromium set to

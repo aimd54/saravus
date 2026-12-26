@@ -7,6 +7,8 @@ import type { Edge, Hop } from '../api/types';
 export const UNOWNED = 'unowned';
 
 export const CARD_HELP = 'Press Enter to unfold or fold this card.';
+export const GROUP_HELP = 'Press Enter to show them.';
+export const MEMBER_HELP = 'Press Enter to unfold or fold its card, beside the group.';
 export const BOX_HELP = 'The hops of this part are not shown, and it does not unfold.';
 export const BOX_GOES_ON = `The path goes on through this part. ${BOX_HELP} Its button shows or hides the next hops one may see.`;
 
@@ -44,4 +46,6 @@ export const nothingPast = (box: Hop) => (box.box?.continues
   ? `The search through ${end(box)} stopped before it found a hop you may see.`
   : `No other hop you may see was found through ${end(box)}.`);
 
-export const edgeLabel = (from: Hop, to: Hop) => `${end(from)} feeds ${end(to)}`;
+/** An edge by its two ends: each a hop, or what a group is called. */
+export const edgeLabel = (from: Hop | string, to: Hop | string) =>
+  [from, to].map((h) => (typeof h === 'string' ? h : end(h))).join(' feeds ');

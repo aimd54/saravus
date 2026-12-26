@@ -1,8 +1,8 @@
 // Copyright The saravus Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import type { Edge, Hop } from '../api/types';
-import { entryInset, flatness, NOTCH_RUN } from './geometry';
+import type { Edge, Role } from '../api/types';
+import { entryOf, NOTCH_RUN, type Sizes } from './geometry';
 import type { Box, Layout, Point, Route } from './layout';
 
 /** How near a curve may pass to a card that is not its own. */
@@ -20,15 +20,16 @@ const CORNER = 16;
 /** The layout with a route only for each edge whose curve would pass behind
  *  a card that is not its own. It depends on where the cards are, never on a
  *  state, so an update that moves no card changes no line. */
-export function aroundCards({ frame, routes }: Layout, hops: readonly Pick<Hop, 'id' | 'role'>[], edges: readonly Pick<Edge, 'id' | 'from' | 'to'>[]): Layout {
-  const role = new Map(hops.map((h) => [h.id, h.role]));
+export function aroundCards({ frame, routes }: Layout, hops: readonly { id: string; role: Role; sizes?: Sizes }[], edges: readonly Pick<Edge, 'id' | 'from' | 'to'>[]): Layout {
+  const byId = new Map(hops.map((h) => [h.id, h]));
   const cards = Object.entries(frame);
   const needed = edges.flatMap((e) => {
     const a = frame[e.from];
     const b = frame[e.to];
     const route = routes[e.id];
-    if (!a || !b || !route) return [];
-    const inset = entryInset(role.get(e.to)!, flatness(b.height)) - (role.get(e.to) === 'job' ? NOTCH_RUN : 0);
+    const into = byId.get(e.to);
+    if (!a || !b || !route || !into) return [];
+    const inset = entryOf(into, b.height) - (into.role === 'job' ? NOTCH_RUN : 0);
     const others = cards.filter(([id]) => id !== e.from && id !== e.to).map(([, c]) => c);
     if (!curvePasses({ x: a.x + a.width, y: a.y + a.height / 2 }, { x: b.x + inset, y: b.y + b.height / 2 }, others)) return [];
     return [[e.id, centred(route, a, b)] as const];

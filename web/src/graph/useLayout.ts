@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useRef, useState } from 'react';
-import type { Journey } from '../api/types';
+import type { Role } from '../api/types';
 import { easeIn, easeOut } from '../motion/easing';
-import { CARD, UNFOLDED } from './geometry';
+import { CARD, UNFOLDED, type Sizes } from './geometry';
 import { anchor, chooseAnchor, interpolate, type Layout, type LayoutEngine } from './layout';
 import { aroundCards } from './routes';
 
@@ -12,14 +12,22 @@ import { aroundCards } from './routes';
 export const UNFOLD_MS = 220;
 export const FOLD_MS = 180;
 
+/** What the layout places: the cards of a journey, those with sizes of their
+ *  own among them, and the lines between them. */
+export interface Placeable {
+  root: string;
+  hops: readonly { id: string; role: Role; sizes?: Sizes }[];
+  edges: readonly { id: string; from: string; to: string }[];
+}
+
 const EMPTY: Layout = { frame: {}, routes: {} };
 
 export type Phase = 'pending' | 'tweening' | 'idle';
 
 /** Lays out the journey and tweens between layouts. The layout runs again
- *  only when the journey's hops or edges change or a card unfolds or folds,
+ *  only when the journey's cards or edges change or a card changes size,
  *  never for a state change, so live updates leave every card in place. */
-export function useLayout(journey: Journey | undefined, open: readonly string[], toggled: string | undefined, paused: boolean, engine: LayoutEngine, selected?: string) {
+export function useLayout(journey: Placeable | undefined, open: readonly string[], toggled: string | undefined, paused: boolean, engine: LayoutEngine, selected?: string) {
   const [layout, setLayout] = useState(EMPTY);
   const [phase, setPhase] = useState<Phase>('pending');
   const [failure, setFailure] = useState<string>();
@@ -29,24 +37,27 @@ export function useLayout(journey: Journey | undefined, open: readonly string[],
   // only on the run that change causes; any other run, such as a live
   // update adding a hop, keeps the first open card still instead.
   const shownOpen = useRef<string | undefined>(undefined);
-  const structure = journey ? journey.hops.map((h) => h.id).join('|') + '#' + journey.edges.map((e) => e.id).join('|') : '';
+  const isOpen = new Set(open);
+  const nodes = (journey?.hops ?? []).map(({ id, sizes: { closed, open: unfolded } = { closed: CARD, open: UNFOLDED } }) =>
+    ({ id, ...(isOpen.has(id) ? unfolded : closed) }));
+  const structure = journey ? nodes.map((n) => `${n.id} ${n.height}`).join('|') + '#' + journey.edges.map((e) => e.id).join('|') : '';
   const openKey = open.join(',');
 
   useEffect(() => {
     if (!journey) return;
     let cancelled = false;
     let raf = 0;
-    const isOpen = new Set(open);
     const toggledNow = shownOpen.current !== undefined && shownOpen.current !== openKey ? toggled : undefined;
-    void engine(journey.hops.map((h) => ({ id: h.id, ...(isOpen.has(h.id) ? UNFOLDED : CARD) })), journey.edges).then((laid) => {
+    void engine(nodes, journey.edges).then((laid) => {
       if (cancelled) return;
       setFailure(undefined);
       const placed = aroundCards(laid, journey.hops, journey.edges);
       const prev = shown.current;
+      const shownCount = shownOpen.current?.split(',').filter(Boolean).length ?? 0;
       shownOpen.current = openKey;
       const a = chooseAnchor(toggledNow, selected, open, journey.root, prev.frame, placed.frame);
       const target = a ? anchor(prev.frame, placed, a) : placed;
-      const opening = toggledNow !== undefined && isOpen.has(toggledNow);
+      const opening = toggledNow !== undefined && open.length > shownCount;
       const ms = paused || Object.keys(prev.frame).length === 0 ? 0 : opening ? UNFOLD_MS : FOLD_MS;
       if (ms === 0) {
         shown.current = target;

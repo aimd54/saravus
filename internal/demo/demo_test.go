@@ -58,17 +58,23 @@ func find(j journey.Journey, id string) journey.Hop {
 	return journey.Hop{}
 }
 
+// roots are the hops whose journeys a test walks: all of them, but only a few
+// of the 560 that differ in little more than their names.
+func roots(g journey.Graph) []journey.Hop {
+	return slices.DeleteFunc(slices.Clone(g.Hops), func(h journey.Hop) bool {
+		return h.Role == journey.RoleCollapsed ||
+			isReader(h.ID) && !slices.Contains([]string{readerJob(0), readerJob(failingReader), readerTable(3), readerTable(4), "wr-dash-00"}, h.ID)
+	})
+}
+
 func TestEveryJourneyIsValid(t *testing.T) {
 	for step := range steps {
 		d := newDemo(t, Options{Step: step})
-		g, _ := d.graph()
-		for _, h := range g.Hops {
-			if h.Role == journey.RoleCollapsed {
-				continue
-			}
+		g, now := d.graph()
+		for _, h := range roots(g) {
 			for _, dir := range []journey.Direction{journey.Upstream, journey.Downstream, journey.Both} {
 				for depth := 1; depth <= 5; depth++ {
-					j, err := d.Journey(ctx, view.Everything(), h.ID, dir, depth)
+					j, err := g.Walk(h.ID, dir, depth, now)
 					if err != nil {
 						t.Fatalf("step %d, %s %s %d: %v", step, h.ID, dir, depth, err)
 					}
@@ -147,6 +153,51 @@ func TestLargeJourneySize(t *testing.T) {
 	}
 	if len(j.Hops) < 15 {
 		t.Fatalf("lg-dash-0's journey has only %d hops", len(j.Hops))
+	}
+}
+
+// A table with 300 readers, of which one fails at step 1 and is on its own in
+// doing so.
+func TestReadersOfOneTable(t *testing.T) {
+	for step := range steps {
+		j, err := newDemo(t, Options{Step: step}).Journey(ctx, view.Everything(), "wr-orders", journey.Both, 4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := journey.Validate(j); err != nil {
+			t.Fatal(err)
+		}
+		readers, failed := 0, []string{}
+		for _, e := range j.Edges {
+			if e.From == "wr-orders" {
+				readers++
+			}
+		}
+		for _, h := range j.Hops {
+			if h.State == journey.StateFailed {
+				failed = append(failed, h.Name)
+			}
+		}
+		want := []string{}
+		if step == 1 {
+			want = append(want, "pricing_app-daily")
+		}
+		if readers != 300 || len(j.Hops) != 565 || !slices.Equal(failed, want) {
+			t.Fatalf("step %d: %d readers, %d hops, failed %v; want 300, 565, %v", step, readers, len(j.Hops), failed, want)
+		}
+	}
+}
+
+func TestSummariesLeaveTheReadersOut(t *testing.T) {
+	board := false
+	for _, j := range summaries(t, newDemo(t, Options{Step: 1})).Journeys {
+		if isReader(j.ID) {
+			t.Fatalf("%s is in the list", j.ID)
+		}
+		board = board || j.ID == "wr-board"
+	}
+	if !board {
+		t.Fatal("gold.board_pack, which the readers' tables feed, is not in the list")
 	}
 }
 
@@ -378,19 +429,16 @@ func TestHistory(t *testing.T) {
 // hop that offered it has nothing left on that side.
 func TestEveryCountIsReachedByTheNextDepth(t *testing.T) {
 	d := newDemo(t, Options{Step: 1})
-	g, _ := d.graph()
+	g, now := d.graph()
 	counts := 0
-	for _, root := range g.Hops {
-		if root.Role == journey.RoleCollapsed {
-			continue
-		}
+	for _, root := range roots(g) {
 		for _, dir := range []journey.Direction{journey.Upstream, journey.Downstream, journey.Both} {
 			for depth := 1; depth < 10; depth++ {
-				j, err := d.Journey(ctx, view.Everything(), root.ID, dir, depth)
+				j, err := g.Walk(root.ID, dir, depth, now)
 				if err != nil {
 					t.Fatal(err)
 				}
-				next, err := d.Journey(ctx, view.Everything(), root.ID, dir, depth+1)
+				next, err := g.Walk(root.ID, dir, depth+1, now)
 				if err != nil {
 					t.Fatal(err)
 				}

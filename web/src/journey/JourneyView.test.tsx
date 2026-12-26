@@ -5,12 +5,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Transport } from '../api/useJourney';
 import type { LayoutEngine } from '../graph/layout';
 import { MotionProvider } from '../motion/Motion';
-import { navigate, useLocation } from '../router';
+import { navigate, safeReturn, useLocation } from '../router';
 import { clock } from '../time';
+import { readersOf } from '../test/readers';
 import { JourneyView } from './JourneyView';
 
 const body = readFileSync(join(__dirname, '../../../internal/demo/testdata/journey.json'), 'utf8');
@@ -551,4 +552,80 @@ it('says that its data is old, frozen or not, until a level journey comes', asyn
   expect(screen.getByText(/^Frozen\./)).toBeInTheDocument();
   journey(302);
   expect(screen.queryByText(words)).toBeNull();
+});
+
+describe('a group of hops', () => {
+  // With reduced motion, a layout is on screen at once.
+  beforeAll(() => { vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener() {}, removeEventListener() {} })); });
+  afterAll(() => { vi.unstubAllGlobals(); });
+  const wire = (n: number) => JSON.stringify(readersOf(n));
+  const members = () => document.querySelectorAll('[data-member]');
+  const group = () => new URLSearchParams(location.search).getAll('group');
+  const show = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'show the 13 jobs' }));
+    await waitFor(() => expect(members()).toHaveLength(13));
+  };
+
+  it('is opened by the address, which a press and Esc write in place of the entry', async () => {
+    const entries = history.length;
+    const { unmount } = view(transportOf(wire(13)));
+    await show();
+    expect(group()).toEqual([expect.stringMatching(/^[0-9a-f]{8}$/)]);
+    unmount();
+    // Loaded again from the same address.
+    view(transportOf(wire(13)));
+    await waitFor(() => expect(members()).toHaveLength(13));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(group()).toEqual([]);
+    await waitFor(() => expect(members()).toHaveLength(0));
+    expect(history.length).toBe(entries);
+  });
+
+  it('is open again on the return from full history', async () => {
+    view(transportOf(wire(13)));
+    await show();
+    const from = location.search;
+    fireEvent.click(members()[0]!.querySelector('.sv-name')!);
+    fireEvent.click(await screen.findByRole('button', { name: 'Full history' }));
+    const back = safeReturn(new URLSearchParams(location.search).get('from'), 'x');
+    expect(back).toContain(from.slice(from.indexOf('group=')));
+    expect(back).toContain('open=job-00');
+  });
+
+  it('that the address names wrongly is ignored', async () => {
+    at('direction=both&group=ffffffff&group=%20');
+    view(transportOf(wire(13)));
+    expect(await screen.findByRole('button', { name: 'show the 13 jobs' })).toBeInTheDocument();
+    expect(members()).toHaveLength(0);
+  });
+
+  it('has a card of its own for a member that open names', async () => {
+    at('direction=both&open=job-07');
+    view(transportOf(wire(13)));
+    await waitFor(() => expect(document.querySelector('.react-flow__node[data-id="job-07"] [data-unfolded="true"]')).not.toBeNull());
+    expect(screen.getByRole('button', { name: 'show the 13 jobs' })).toBeInTheDocument();
+  });
+
+  it('opens, turns and closes on a frozen journey, which stays frozen', async () => {
+    view(transportOf(wire(13)));
+    await screen.findByRole('button', { name: 'show the 13 jobs' });
+    freeze();
+    await show();
+    fireEvent.click(screen.getByRole('button', { name: 'next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'close' }));
+    await screen.findByRole('button', { name: 'show the 13 jobs' });
+    expect(screen.getByRole('button', { name: 'resume' })).toBeInTheDocument();
+  });
+
+  it('that loses a member ends the freeze, closed as it is, and one that gains one does not', async () => {
+    view(transportOf(wire(14)));
+    await screen.findByRole('button', { name: 'show the 14 jobs' });
+    freeze();
+    act(() => FakeSource.last.emit('journey', wire(15)));
+    expect(screen.getByText(/Newer data is available/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'show the 14 jobs' })).toBeInTheDocument();
+    act(() => FakeSource.last.emit('journey', wire(13)));
+    expect(screen.getByText('The freeze has ended: a hop it showed is no longer in the journey.')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'show the 13 jobs' })).toBeInTheDocument();
+  });
 });

@@ -8,16 +8,19 @@ import { useMotion } from '../motion/Motion';
 import { useArrivals } from './arrivals';
 import { SharedDefs } from './Defs';
 import { FlowEdge, type FlowEdgeType } from './Edge';
-import { UNFOLDED } from './geometry';
-import { HopNode, type HopNodeType } from './HopNode';
-import { BOX_GOES_ON, BOX_HELP, CARD_HELP, edgeLabel, hopLabel, leadsOn, shownBy, throughOf } from './label';
-import type { LayoutEngine } from './layout';
+import { GROUP, UNFOLDED } from './geometry';
+import { countOf, drawing, groupId, groupLabel, useGroups } from './groups';
+import { GroupNode, HopNode, type GroupNodeType, type HopNodeType } from './HopNode';
+import { BOX_GOES_ON, BOX_HELP, CARD_HELP, edgeLabel, GROUP_HELP, hopLabel, MEMBER_HELP, leadsOn, shownBy, throughOf } from './label';
+import type { Box, LayoutEngine } from './layout';
+import { panToShow } from './pan';
 import { pathOrder } from './pathOrder';
+import { useAfterLayout } from './useAfterLayout';
 import { useLayout } from './useLayout';
 import { useRootInView } from './useRootInView';
 import { forgetView, recallView, rememberView, restoredView } from './viewMemory';
 
-const nodeTypes = { hop: HopNode };
+const nodeTypes = { hop: HopNode, many: GroupNode };
 const edgeTypes = { flow: FlowEdge };
 // The part of the pane left clear on each side of a fitted journey.
 const FIT = { padding: '5.357%', maxZoom: 1 } as const;
@@ -31,6 +34,10 @@ export interface CanvasProps {
   toggled?: string;
   engine: LayoutEngine;
   onToggle(id: string): void;
+  /** The groups opened, by name; one that names none is ignored. */
+  groups?: readonly string[];
+  /** A group was opened or closed. */
+  onGroup?: (name: string) => void;
   /** Absent when the journey can go no deeper. */
   onExpand?: (side: 'upstream' | 'downstream') => void;
   /** A hop's at-risk tab was pressed with its cause outside the walk. */
@@ -52,6 +59,8 @@ export interface CanvasProps {
   viewKey?: string;
 }
 
+const nodeOf = (id: string) => document.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(id)}"]`);
+
 export function Canvas(p: CanvasProps) {
   const { journey } = p;
   const { paused } = useMotion();
@@ -61,8 +70,14 @@ export function Canvas(p: CanvasProps) {
   // The selected card while it is the last one acted on: a live update keeps
   // it still until another card is toggled.
   const [held, setHeld] = useState<string>();
-  const { frame, routes, phase, failure } = useLayout(journey, opened, p.toggled, paused, p.engine, held);
-  const ripples = useArrivals(journey);
+  const groups = useGroups(journey);
+  const open = useMemo(() => new Set(opened), [opened]);
+  const drawn = useMemo(() => drawing(journey, groups, open), [journey, groups, open]);
+  const openGroups = groups.filter((g) => p.groups?.includes(g.name)).map((g) => groupId(g.name));
+  // A member's own card comes and goes: the group it is in holds still instead.
+  const toggled = p.toggled === undefined ? undefined : drawn.groupOf.get(p.toggled) ?? p.toggled;
+  const { frame, routes, phase, failure } = useLayout(drawn, [...opened, ...openGroups], toggled, paused, p.engine, held);
+  const ripples = useArrivals(journey, drawn.groupOf);
   const flow = useReactFlow();
   // Read in the initializer, which strict mode runs twice, and dropped in an
   // effect: a view comes back once, on the return it was kept for.
@@ -82,32 +97,63 @@ export function Canvas(p: CanvasProps) {
       p.onCauseBeyond?.(from);
       return;
     }
-    const b = frame[id];
     setSelected(id);
     setHeld(id);
+    const b = frame[id];
+    // A cause inside a group has no card until it is opened.
+    if (!b && drawn.groupOf.has(id)) {
+      afterLayout({ ready: (f) => f[id], then: (box) => goTo(id, box) });
+      p.onToggle(id);
+    } else goTo(id, b);
+  };
+  const goTo = (id: string, b: Box | undefined) => {
     if (b) void flow.setCenter(b.x + b.width / 2, b.y + b.height / 2, { zoom: flow.getZoom(), duration: paused ? 0 : 300 });
     // setCenter moves the view; the browser's own scroll to the focus would
     // only fight it for a moment.
-    document.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+    nodeOf(id)?.focus({ preventScroll: true });
   };
 
   const wrap = useRef<HTMLDivElement>(null);
+  const afterLayout = useAfterLayout(frame, phase);
+  // The focus goes to a member's place in its group, else to the first one on
+  // the page, else to the button that opens the group.
+  const focusIn = (group: string, member?: string) => {
+    const node = nodeOf(group);
+    const el = (member !== undefined && node?.querySelector<HTMLElement>(`[data-member="${CSS.escape(member)}"]`))
+      || node?.querySelector<HTMLElement>('[data-member], .sv-group-open');
+    el?.focus({ preventScroll: true });
+  };
   const opening = useRootInView(frame, phase, journey.root, flow, paused, wrap);
 
-  const open = useMemo(() => new Set(opened), [opened]);
   // The cards unfolded in the frame on screen, for a test to wait on: the
   // layout runs after a toggle with the old frame still drawn.
   const shownOpen = journey.hops.filter((h) => frame[h.id]?.width === UNFOLDED.width).map((h) => h.id).join(',');
-  const hopById = useMemo(() => new Map(journey.hops.map((h) => [h.id, h])), [journey.hops]);
+  const shownGroups = groups.filter((g) => (frame[groupId(g.name)]?.width ?? 0) > GROUP.width).map((g) => g.name).join(',');
+  const itemById = useMemo(() => new Map(drawn.hops.map((h) => [h.id, h])), [drawn.hops]);
   // The order of the nodes is the order of Tab; the layout has its own.
-  const along = useMemo(() => pathOrder(journey.hops, journey.edges), [journey.hops, journey.edges]);
+  const along = useMemo(() => pathOrder(drawn.hops, drawn.edges), [drawn.hops, drawn.edges]);
   // The hops that opened boxes show, with the side they are shown on.
   const behind = useMemo(() => new Map(journey.hops.flatMap((h) => (h.box ? shownBy(h, journey.edges).map((id) => [id, h.box!.side] as const) : []))),
     [journey.hops, journey.edges]);
   const boxHelp = useId();
   const boxGoesOn = useId();
-  const nodes: HopNodeType[] = along.map((id) => hopById.get(id)!).filter((h) => frame[h.id]).map((h) => {
-    const b = frame[h.id]!;
+  const groupHelp = useId();
+  const memberHelp = useId();
+  const nodes: (HopNodeType | GroupNodeType)[] = along.map((id) => itemById.get(id)!).filter((h) => frame[h.id]).map((item) => {
+    const b = frame[item.id]!;
+    if (item.group) {
+      const { group } = item;
+      const shows = b.width > GROUP.width;
+      return {
+        id: item.id, type: 'many', position: { x: b.x, y: b.y }, width: b.width, height: b.height,
+        // An open group's members and buttons are the stops of Tab.
+        draggable: false, connectable: false, focusable: !shows, ariaRole: 'group', ariaLabel: groupLabel(group),
+        ...(!shows && { domAttributes: { 'aria-describedby': groupHelp } }),
+        data: { group, sizes: item.sizes, now: journey.observedAt, width: b.width, height: b.height, ripple: ripples[item.id], ripples, unfolded: open,
+          memberHelp, onToggle: () => toggleGroup(group.name), onSelectCause: selectCause },
+      } satisfies GroupNodeType;
+    }
+    const h = item.hop;
     const box = throughOf(h);
     const past = box === '' ? undefined : {
       opened: !!p.through?.includes(box), shows: leadsOn(h, journey.edges), focus: p.pressed === box, onToggle: () => p.onThrough?.(box),
@@ -123,22 +169,55 @@ export function Canvas(p: CanvasProps) {
         onSelectCause: (cause) => selectCause(cause, h.id), onExpand: p.onExpand, onHistory: toHistory, past, own },
     } satisfies HopNodeType;
   });
-  const edges: FlowEdgeType[] = journey.edges.filter((e) => frame[e.from] && frame[e.to]).map((e) => ({
-    id: e.id, source: e.from, target: e.to, type: 'flow', data: { flow: e.flow, toJob: hopById.get(e.to)!.role === 'job', route: routes[e.id]?.points }, focusable: false,
-    ariaLabel: edgeLabel(hopById.get(e.from)!, hopById.get(e.to)!),
-  } satisfies FlowEdgeType));
+  const edges: FlowEdgeType[] = drawn.edges.filter((e) => frame[e.from] && frame[e.to]).map((e) => {
+    const [from, to] = [itemById.get(e.from)!, itemById.get(e.to)!];
+    return {
+      id: e.id, source: e.from, target: e.to, type: 'flow', focusable: false,
+      data: { flow: e.flow, toJob: to.role === 'job', route: routes[e.id]?.points, count: e.count, missing: e.missing },
+      ariaLabel: edgeLabel(from.group ? countOf(from.group) : from.hop, to.group ? countOf(to.group) : to.hop),
+    } satisfies FlowEdgeType;
+  });
 
+  const toggleGroup = (name: string) => {
+    const id = groupId(name);
+    const closing = openGroups.includes(id);
+    opening(closing ? undefined : id);
+    afterLayout({ ready: (f) => f[id] && (f[id].width > GROUP.width) !== closing && f[id], then: () => focusIn(id) });
+    setHeld(undefined);
+    p.onGroup?.(name);
+  };
   const toggleHop = (id: string | null | undefined) => {
     const hop = journey.hops.find((h) => h.id === id);
     if (!hop || hop.role === 'collapsed') return;
-    opening(open.has(hop.id) ? undefined : hop.id);
+    const folding = open.has(hop.id);
+    const group = drawn.groupOf.get(hop.id);
+    opening(folding || group ? undefined : hop.id);
+    if (group && folding) afterLayout({ ready: (f) => !f[hop.id] && f[group], then: () => focusIn(group, hop.id) });
+    else if (group) afterLayout({ ready: (f) => f[hop.id], then: show });
+    else afterLayout(undefined);
     setHeld(undefined);
     p.onToggle(hop.id);
+  };
+  const show = (b: Box) => {
+    const { clientWidth: width, clientHeight: height } = wrap.current!;
+    void flow.setViewport(panToShow(b, b, flow.getViewport(), { width, height }), { duration: paused ? 0 : 300 });
   };
   const toggleFrom = (target: EventTarget) => {
     const el = target as HTMLElement;
     if (el.closest('a, button')) return;
-    toggleHop(el.closest('.react-flow__node')?.getAttribute('data-id'));
+    const id = el.closest('[data-member]')?.getAttribute('data-member') ?? el.closest('.react-flow__node')?.getAttribute('data-id');
+    const group = groups.find((g) => groupId(g.name) === id);
+    // A press between the members of an open group is for none of them.
+    if (!group) toggleHop(id);
+    else if (!openGroups.includes(id!)) toggleGroup(group.name);
+  };
+  // Esc closes everything, and a member's card or place goes with it.
+  const beforeEscape = (target: EventTarget) => {
+    const id = (target as HTMLElement).closest('.react-flow__node')?.getAttribute('data-id') ?? '';
+    const own = drawn.groupOf.get(id);
+    const group = own ?? id;
+    if (!own && !openGroups.includes(id)) return;
+    afterLayout({ ready: (f) => (!own || !f[id]) && f[group]?.width === GROUP.width && f[group], then: () => focusIn(group) });
   };
 
   // Text in an unfolded card can be selected. A press that began in the text and
@@ -209,8 +288,9 @@ export function Canvas(p: CanvasProps) {
 
   return (
     <div ref={wrap} className="sv-canvas" onFocus={followFocus} onMouseDownCapture={(e) => { pressed.current = e.target as Element; selectedAtPress.current = !!getSelection()?.toString(); }} data-testid="canvas" data-layout={phase === 'pending' ? 'pending' : 'done'}
-      data-tween={phase === 'tweening' ? 'running' : 'idle'} data-open={shownOpen}
+      data-tween={phase === 'tweening' ? 'running' : 'idle'} data-open={shownOpen} data-groups={shownGroups}
       onKeyDown={(e: KeyboardEvent) => {
+        if (e.key === 'Escape') beforeEscape(e.target);
         // A button or link inside a card keeps its own Enter and Space.
         if ((e.key === 'Enter' || e.key === ' ') && !(e.target as HTMLElement).closest('a, button')) {
           e.preventDefault();
@@ -220,6 +300,8 @@ export function Canvas(p: CanvasProps) {
       <SharedDefs />
       <p id={boxHelp} hidden>{BOX_HELP}</p>
       <p id={boxGoesOn} hidden>{BOX_GOES_ON}</p>
+      <p id={groupHelp} hidden>{GROUP_HELP}</p>
+      <p id={memberHelp} hidden>{MEMBER_HELP}</p>
       {/* Over the canvas, so that a banner coming or going moves no card. */}
       <div className="sv-banners">
         {p.banners}

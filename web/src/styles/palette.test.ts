@@ -69,3 +69,31 @@ describe('palette', () => {
     expect(offenders).toEqual([]);
   });
 });
+
+// WCAG's contrast ratio of two colours.
+function contrast(a: string, b: string) {
+  const luminance = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i]!, 0);
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light! + 0.05) / (dark! + 0.05);
+}
+
+// A group's card says the count of each state on the tint of the worst one, and
+// an open one says them on the canvas. Hops at risk are counted in late's colour.
+describe('the small text of a group', () => {
+  const TEXT = ['text', 'muted', 'ok', 'unknown', 'late', 'failed'];
+  const ON: Record<string, string[]> = { surface: TEXT.slice(0, 5), 'late-tint': TEXT.slice(0, 5), 'failed-tint': TEXT, canvas: TEXT };
+  it.each([['dark', 0], ['light', 1]] as const)('stands out by 4.5 to 1 in the %s theme', (_, i) => {
+    for (const [behind, texts] of Object.entries(ON)) for (const text of texts) {
+      expect(contrast(VALUES[text]![i], VALUES[behind]![i]), `${text} on ${behind}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+  it('uses no other colour', () => {
+    const css = readFileSync(join(SRC, 'styles', 'graph.css'), 'utf8');
+    const rules = [...css.matchAll(/^\.sv-(?:face|count|members)[^{]*\{([^}]*)\}/gm)].map((m) => m[1]!);
+    expect(rules.length).toBeGreaterThan(10);
+    const used = new Set(rules.flatMap((r) => [...r.matchAll(/(?<![a-z-])color: var\(--sv-([a-z-]+)\)/g)].map((m) => m[1]!)));
+    expect([...used].filter((c) => !TEXT.includes(c) && c !== 'accent')).toEqual([]);
+  });
+});
