@@ -47,13 +47,21 @@ func (s *Store) Prune(ctx context.Context, now time.Time, keep store.Retention) 
 	}()
 	w := pruning{limits: s.limits, c: c}
 	hops := now.Add(-keep.Hops)
+	from, none := keep.EventsFrom(now)
 	var errs []error
 	for _, k := range []struct {
 		what string
 		n    *int64
 		do   func(context.Context, *int64) error
 	}{
-		{"raw events", &p.Events, w.all(eventsGone, now.Add(-keep.Events), w.pruneRows)},
+		{"raw events", &p.EventDays, w.dropParts(from, none)},
+		{"parts for the days ahead", new(int64), func(ctx context.Context, _ *int64) error {
+			if none {
+				return nil
+			}
+			return addPartsAhead(ctx, c, now)
+		}},
+		{"raw events of the table before", &p.OldEvents, w.eventsBefore(from, none)},
 		{"runs", &p.Runs, w.runs(now.Add(-keep.Runs))},
 		{"edges", &p.Edges, w.all(edgesGone, hops, w.pruneRows)},
 		{"jobs", &p.Jobs, w.all(jobsGone, hops, w.pruneJobs)},

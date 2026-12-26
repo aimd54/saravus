@@ -197,7 +197,7 @@ pods intake '{range .items[*]}{.spec.containers[0].image}{"\n"}{end}' | sort -u 
 client team-sales sh -c 'cat /tmp/flow.1 /tmp/flow.2' >"$RUN/flow"
 lost="$(grep -cvE '^[0-9]+ \{"status":"stored"\} 200$' "$RUN/flow" || true)"
 [[ "$lost" == 0 ]] || { grep -vE '\} 200$' "$RUN/flow" | head >&2; die "$lost of $(wc -l <"$RUN/flow") events were not stored at the first try"; }
-recorded="$(sql "SELECT count(*) FROM events WHERE convert_from(raw, 'UTF8') ~ '\"runId\":\"0000000[12]-'")"
+recorded="$(sql "SELECT count(*) FROM raw_events WHERE convert_from(raw, 'UTF8') ~ '\"runId\":\"0000000[12]-'")"
 [[ "$recorded" == "$(wc -l <"$RUN/flow")" ]] || die "$recorded events are recorded of $(wc -l <"$RUN/flow") sent"
 log "$((end - start)) events sent during the upgrade, all $recorded recorded"
 

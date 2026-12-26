@@ -186,18 +186,17 @@ func TestAnEventPostgresRefusesFailsAlone(t *testing.T) {
 // one of its new jobs for another team. The group is decided again.
 func TestAGroupIsDecidedAgainWhenWhatItReadHasChanged(t *testing.T) {
 	s := roomy(t, "")
-	at := storetest.At(1, 0, 0, 0)
+	at := storetest.At(1, 12, 0, 0)
+	if err := s.AddParts(context.Background(), at); err != nil {
+		t.Fatal(err)
+	}
 	for name, sql := range map[string]string{
-		"key": "INSERT INTO events (key, received_at, event_time, sender, team, raw) VALUES ('key 2', now(), now(), 's', 'team-sales', '')",
+		"key": "INSERT INTO raw_events (key, day, received_at, event_time, sender, team, raw) VALUES ('key 2', $1::timestamptz::date, $1, $1, 's', 'team-sales', '')",
 		"job": "INSERT INTO jobs (namespace, name, team, kind, integration, first_seen, last_seen) VALUES ('ns', 'job 2', 'team-ingest', 'batch', '', $1, $1)",
 	} {
 		tx := begin(t, s)
-		if name == "key" {
-			exec(t, tx, sql)
-		} else {
-			// The dates are such that the event would change nothing.
-			exec(t, tx, sql, at)
-		}
+		// The dates are such that the event would change nothing.
+		exec(t, tx, sql, at)
 		var group []store.Record
 		for i := range 4 {
 			group = append(group, reading(fmt.Sprint(name, " ", i), fmt.Sprint(name, " ", i), at, started(i), hop("a")))

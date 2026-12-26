@@ -96,7 +96,7 @@ func TestEveryAcknowledgedEventSurvivesACrash(t *testing.T) {
 	if lost.Load() == 0 {
 		t.Fatal("no event was turned away, so nothing crashed")
 	}
-	rows, err := s.pool.Query(ctx, "SELECT e.key, r.id::text FROM events e JOIN runs r ON r.id::text = '01970000-0000-7000-8000-' || lpad(e.key, 12, '0')")
+	rows, err := s.pool.Query(ctx, "SELECT e.key, r.id::text FROM raw_events e JOIN runs r ON r.id::text = '01970000-0000-7000-8000-' || lpad(e.key, 12, '0')")
 	if err != nil {
 		t.Fatal(err)
 	}

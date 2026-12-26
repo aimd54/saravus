@@ -15,6 +15,7 @@ import (
 	"net"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -29,8 +30,11 @@ const timeout = 5 * time.Second
 
 // Store is safe for concurrent use.
 type Store struct {
-	pool   *pgxpool.Pool
-	limits limits
+	pool     *pgxpool.Pool
+	limits   limits
+	noEvents bool
+	// noBefore is set once the table events is known to be gone.
+	noBefore atomic.Bool
 }
 
 // Open prepares a pool for url. It does not wait for the database: Ping
@@ -518,38 +522,6 @@ func allJobRuns(ctx context.Context, tx pgx.Tx, jobs source, limit int) (map[lin
 		}
 	}
 	return out, nil
-}
-
-func (s *Store) Events(ctx context.Context, limit int) ([]store.Event, error) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	rows, err := s.pool.Query(ctx, `SELECT key, received_at, event_time, sender, team, raw FROM events
-ORDER BY received_at DESC, key COLLATE "C" DESC LIMIT $1`, limit)
-	if err != nil {
-		return nil, classify(err)
-	}
-	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (store.Event, error) {
-		var e store.Event
-		err := r.Scan(&e.Key, &e.ReceivedAt, &e.Time, &e.Sender, &e.Team, &e.Raw)
-		e.ReceivedAt, e.Time = utc(e.ReceivedAt), utc(e.Time)
-		return e, err
-	})
-	if out == nil {
-		out = []store.Event{}
-	}
-	return out, classify(err)
-}
-
-// OldestEvent is when the oldest raw event was received, and zero when there
-// is none.
-func (s *Store) OldestEvent(ctx context.Context) (time.Time, error) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	var at *time.Time
-	if err := s.pool.QueryRow(ctx, "SELECT min(received_at) FROM events").Scan(&at); err != nil || at == nil {
-		return time.Time{}, classify(err)
-	}
-	return utc(*at), nil
 }
 
 var _ store.Store = (*Store)(nil)

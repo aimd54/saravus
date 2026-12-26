@@ -382,7 +382,7 @@ func TestIntakeCountsWhatItRemoves(t *testing.T) {
 		"saravus_store_oldest_event_timestamp_seconds": 0,
 	})
 	p, err := st.Prune(ctx, now.Add(10000*day), keep)
-	if err != nil || p.Events != 1 || p.Jobs == 0 || p.Datasets == 0 || p.Edges == 0 {
+	if err != nil || p.EventDays != 1 || p.Jobs == 0 || p.Datasets == 0 || p.Edges == 0 {
 		t.Fatalf("pruned %+v, %v", p, err)
 	}
 	counted := map[string]float64{

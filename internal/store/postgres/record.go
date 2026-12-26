@@ -6,6 +6,8 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -77,11 +79,13 @@ const tries = 5
 var errMoved = errors.New("another transaction recorded one of the events or jobs meanwhile")
 
 // passing reports an error that a new transaction does not meet: errMoved, a
-// deadlock Postgres ended, or a job or dataset pruned between the read that
-// found it and the row that names it.
+// deadlock Postgres ended, a job or dataset pruned between the read that
+// found it and the row that names it, or a table or a part of one that group
+// sees to.
 func passing(err error) bool {
 	var pg *pgconn.PgError
-	return errors.Is(err, errMoved) || errors.As(err, &pg) && (pg.Code == "40P01" || pg.Code == "23503")
+	return errors.Is(err, errMoved) || errors.As(err, &pg) && (pg.Code == "40P01" || pg.Code == "23503") ||
+		partMissing(err) || tableMissing(err)
 }
 
 // group saves the events in one transaction, and says what became of them
@@ -100,6 +104,20 @@ func (s *Store) group(ctx context.Context, es []entry) error {
 		if try == tries || !passing(err) {
 			return classify(err)
 		}
+		if tableMissing(err) {
+			s.noBefore.Store(true)
+		}
+		if partMissing(err) {
+			var days []time.Time
+			for _, e := range es {
+				if day := store.Day(e.ReceivedAt); !slices.Contains(days, day) {
+					days = append(days, day)
+				}
+			}
+			if err := addParts(ctx, s.pool, days); err != nil {
+				return fmt.Errorf("%w: no part for a raw event: %w", store.ErrUnavailable, err)
+			}
+		}
 	}
 }
 
@@ -113,7 +131,7 @@ func (s *Store) once(ctx context.Context, es []entry) ([]store.Recorded, error) 
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	rows := merge.New()
-	known, err := before(ctx, tx, es, rows.Owners)
+	known, err := s.before(ctx, tx, es, rows.Owners)
 	if err != nil {
 		return nil, err
 	}
@@ -130,15 +148,16 @@ func (s *Store) once(ctx context.Context, es []entry) ([]store.Recorded, error) 
 	if len(accepted) == 0 {
 		return out, nil
 	}
-	if err := write(ctx, tx, accepted, rows); err != nil {
+	if err := s.write(ctx, tx, accepted, rows); err != nil {
 		return nil, err
 	}
 	return out, tx.Commit(ctx)
 }
 
 // before reads which of the events are recorded already, and puts the owners
-// of their jobs in owners.
-func before(ctx context.Context, tx pgx.Tx, es []entry, owners map[lineage.Ref]merge.Owner) (known map[string]bool, err error) {
+// of their jobs in owners. The part of a day that has just begun has no
+// statistics, and would be read whole.
+func (s *Store) before(ctx context.Context, tx pgx.Tx, es []entry, owners map[lineage.Ref]merge.Owner) (known map[string]bool, err error) {
 	known = map[string]bool{}
 	var keys, namespaces, names []string
 	for _, e := range es {
@@ -148,11 +167,21 @@ func before(ctx context.Context, tx pgx.Tx, es []entry, owners map[lineage.Ref]m
 		}
 	}
 	b := &pgx.Batch{}
-	b.Queue("SELECT key FROM events WHERE key = ANY($1::text[])", keys).Query(func(rows pgx.Rows) error {
-		var key string
-		_, err := pgx.ForEachRow(rows, []any{&key}, func() error { known[key] = true; return nil })
-		return err
-	})
+	look := func(table string) {
+		b.Queue("SELECT key FROM "+table+" WHERE key = ANY($1::text[])", keys).Query(func(rows pgx.Rows) error {
+			var key string
+			_, err := pgx.ForEachRow(rows, []any{&key}, func() error { known[key] = true; return nil })
+			return err
+		})
+	}
+	if !s.noEvents {
+		b.Queue("SET LOCAL enable_seqscan = off")
+		look("raw_events")
+		if !s.noBefore.Load() {
+			look("events")
+		}
+		b.Queue("SET LOCAL enable_seqscan = DEFAULT")
+	}
 	b.Queue("SELECT namespace, name, team, sender FROM jobs WHERE (namespace, name) IN (SELECT * FROM unnest($1::text[], $2::text[]))",
 		namespaces, names).Query(func(rows pgx.Rows) error {
 		var job lineage.Ref
@@ -171,9 +200,11 @@ func before(ctx context.Context, tx pgx.Tx, es []entry, owners map[lineage.Ref]m
 //
 // A dataset or a job the events do not change is read and not locked: it
 // could only have changed further since.
-func write(ctx context.Context, tx pgx.Tx, events []store.Record, rows *merge.Rows) error {
+func (s *Store) write(ctx context.Context, tx pgx.Tx, events []store.Record, rows *merge.Rows) error {
 	b := &pgx.Batch{}
-	insertEvents(b, events)
+	if !s.noEvents {
+		insertEvents(b, events)
+	}
 	writeDatasets(b, rows)
 	writeJobs(b, rows)
 	writeEdges(b, rows)
@@ -184,16 +215,17 @@ func write(ctx context.Context, tx pgx.Tx, events []store.Record, rows *merge.Ro
 
 func insertEvents(b *pgx.Batch, events []store.Record) {
 	var keys, senders, teams []string
-	var received, times []time.Time
+	var received, times, days []time.Time
 	var raws [][]byte
 	for _, r := range events {
 		keys, senders, teams, raws = append(keys, r.Key), append(senders, r.Sender), append(teams, r.Team), append(raws, r.Raw)
-		received, times = append(received, r.ReceivedAt), append(times, r.Time)
+		received, times, days = append(received, r.ReceivedAt), append(times, r.Time), append(days, store.Day(r.ReceivedAt))
 	}
-	b.Queue(`INSERT INTO events (key, received_at, event_time, sender, team, raw)
-SELECT * FROM unnest($1::text[], $2::timestamptz[], $3::timestamptz[], $4::text[], $5::text[], $6::bytea[]) AS n(key, received_at, event_time, sender, team, raw)
+	b.Queue(`INSERT INTO raw_events (key, day, received_at, event_time, sender, team, raw)
+SELECT * FROM unnest($1::text[], $2::date[], $3::timestamptz[], $4::timestamptz[], $5::text[], $6::text[], $7::bytea[])
+  AS n(key, day, received_at, event_time, sender, team, raw)
 ORDER BY n.key COLLATE "C"
-ON CONFLICT (key) DO NOTHING`, keys, received, times, senders, teams, raws).Exec(func(tag pgconn.CommandTag) error {
+ON CONFLICT (key, day) DO NOTHING`, keys, days, received, times, senders, teams, raws).Exec(func(tag pgconn.CommandTag) error {
 		if tag.RowsAffected() != int64(len(events)) {
 			return errMoved
 		}

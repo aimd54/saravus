@@ -221,7 +221,7 @@ func TestPruneIsTriedAgainAfterADeadlock(t *testing.T) {
 	exec(t, tx, "SELECT FROM datasets WHERE name = 'a' FOR KEY SHARE")
 	commit(t, tx)
 	within(t, "pruning", pruned)
-	if want := (store.Pruned{Events: 2, Datasets: 2}); p != want {
+	if want := (store.Pruned{EventDays: 1, Datasets: 2}); p != want {
 		t.Errorf("pruned %+v, want %+v", p, want)
 	}
 	s.Close()
@@ -254,7 +254,7 @@ func TestPruneNotesWhatItDeletesInOrder(t *testing.T) {
 	if err := <-pruned; err != nil {
 		t.Fatal(err)
 	}
-	if want := (store.Pruned{Events: 4, Edges: 4, Jobs: 1, Datasets: 3}); p != want {
+	if want := (store.Pruned{EventDays: 2, Edges: 4, Jobs: 1, Datasets: 3}); p != want {
 		t.Errorf("pruned %+v, want %+v", p, want)
 	}
 	wantRead(t, s, "what is gone", since, "dataset:a", "dataset:alone", "dataset:b", "dataset:z", "job:one", "job:two")

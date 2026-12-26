@@ -302,7 +302,7 @@ together make the sender: the same name under another issuer is not listed.
   events from other senders are not concerned: a dataset's namespace is not
   a job's.
 
-`events` and the log lines hold the team each event was sent for, so
+`raw_events` and the log lines hold the team each event was sent for, so
 `unowned` for an event that named none, even when its job has a team.
 `saravus replay` sends no team: a job recorded only by replaying a listed
 sender's events is `unowned`.
@@ -637,8 +637,8 @@ pool) and memory (`internal/store/memory`, for tests). One contract suite,
 ([ADR-0005](adr/0005-the-store.md)).
 
 Postgres holds five tables of lineage: `datasets`, `jobs`, `edges` (a job
-reads or writes a dataset), `runs` and `events` (the raw events, with
-sender and team, keyed by the deduplication key). The key of `runs` is the
+reads or writes a dataset), `runs` and `raw_events` (the events as they came,
+with sender and team, keyed by the deduplication key and the day). The key of `runs` is the
 run's ID, then its job's namespace and name; the parent's ID and job are
 columns that need not name a recorded run.
 
@@ -652,6 +652,14 @@ concurrently, changes nothing: its key is there already, or its insert finds
 it, and then the group is decided again. So it is when another transaction
 took one of the jobs. A group that Postgres refuses for a value is saved in
 halves, until the event that holds it fails alone.
+
+Raw events are in `raw_events`, in a part for each day, in UTC, on which
+`intake` received them
+([ADR-0035](adr/0035-raw-events-by-day.md)). A save looks for keys in all
+parts, and in the table `events`, which holds those from before `raw_events`
+and gets no more. `intake` makes parts 7 days ahead, and an event whose day has
+none makes it. With `retention.rawEventsDays: 0` none of this is written or
+read, and a repeat is recorded like the first.
 
 Rows are locked in one order, whatever order the events name them in: events
 by key, datasets by name, jobs by name, edges by job and dataset, and runs by
@@ -684,13 +692,14 @@ before it removes anything. Whatever its age, what a journey is drawn from stays
 each job, a run that another one names as its parent, and a stream whose
 newest run has no end, with its edges and datasets.
 
-`Prune` deletes in transactions of at most 5,000 rows, or 200 jobs, and goes
-on until nothing is left to delete. A deleted run may have been the last one
-below another, so it then looks at the jobs of the parents again. Each
-transaction stays done whatever happens to the next. Postgres ends a statement
-after 30 seconds, and the kind of data it was for is then left until the next
-pass, while the others go on. An advisory lock lets one process prune at a
-time; `Prune` returns `ErrPruning` to another.
+`Prune` drops the parts of raw events whose whole day is past the limit, and
+waits a second at most for each. It deletes the rest in transactions of at
+most 5,000 rows, or 200 jobs, and goes on until nothing is left to delete. A
+deleted run may have been the last one below another, so it then looks at the
+jobs of the parents again. Each transaction stays done whatever happens to the
+next. Postgres ends a statement after 30 seconds, and the kind of data it was
+for is then left until the next pass, while the others go on. An advisory lock
+lets one process prune at a time; `Prune` returns `ErrPruning` to another.
 
 ### The recorder
 

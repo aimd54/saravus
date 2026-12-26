@@ -120,7 +120,7 @@ func pruneNotesWhatItDeletes(t *testing.T, s store.Store) {
 	at := now(t, s)
 	last := At(4, 8, 30, 0)
 	// Raw events are no part of a hop.
-	if p := prune(t, s, last.Add(Keep.Events+2*time.Second), Keep); p.Events == 0 {
+	if p := prune(t, s, last.Add(Keep.Events+day), Keep); p.EventDays == 0 {
 		t.Fatalf("pruned %+v; want events", p)
 	}
 	at = wantChanged(t, s, "raw events", at)
@@ -150,7 +150,7 @@ func pruneNotesTheJobsBelowADeletedRun(t *testing.T, s store.Store) {
 		})
 	}
 	at := now(t, s)
-	equal(t, "pruned", prune(t, s, At(5, 0, 0, 0).Add(Keep.Hops), Keep), store.Pruned{Events: 4, Jobs: 2})
+	equal(t, "pruned", prune(t, s, At(5, 0, 0, 0).Add(Keep.Hops), Keep), store.Pruned{EventDays: 2, Jobs: 2})
 	wantChanged(t, s, "two deleted runs", at, jobHop(chain(0).Ref), jobHop(chain(1).Ref), jobHop(chain(2).Ref), jobHop(chain(3).Ref))
 }
 

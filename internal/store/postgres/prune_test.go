@@ -17,17 +17,17 @@ import (
 	"github.com/aimd54/saravus/internal/store/storetest"
 )
 
-// counted is how many rows each table that Prune deletes from has.
+// counted is how many rows there are of each kind that Prune deletes.
 func counted(t *testing.T, s *Store) (p store.Pruned) {
 	t.Helper()
-	if err := s.pool.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM events), (SELECT count(*) FROM runs), (SELECT count(*) FROM edges),
-  (SELECT count(*) FROM jobs), (SELECT count(*) FROM datasets)`).Scan(&p.Events, &p.Runs, &p.Edges, &p.Jobs, &p.Datasets); err != nil {
+	if err := s.pool.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM events) + (SELECT count(*) FROM raw_events), (SELECT count(*) FROM runs), (SELECT count(*) FROM edges),
+  (SELECT count(*) FROM jobs), (SELECT count(*) FROM datasets)`).Scan(&p.OldEvents, &p.Runs, &p.Edges, &p.Jobs, &p.Datasets); err != nil {
 		t.Fatal(err)
 	}
 	return p
 }
 
-// backlog records, for each of some jobs, runs a second apart from
+// backlog records, with raw events in the table before, for each of some jobs, runs a second apart from
 // at on, with a table each. The names sort as the numbers do.
 func backlog(t *testing.T, s *Store, jobs, runs int, at time.Time) {
 	t.Helper()
@@ -56,7 +56,7 @@ func TestABacklogLargerThanATransactionIsPruned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (store.Pruned{Events: 10*(store.KeptRuns+20) + 1, Runs: 200, Edges: 10, Jobs: 10, Datasets: 10}); p != want {
+	if want := (store.Pruned{EventDays: 1, OldEvents: 10 * (store.KeptRuns + 20), Runs: 200, Edges: 10, Jobs: 10, Datasets: 10}); p != want {
 		t.Errorf("pruned %+v, want %+v", p, want)
 	}
 	if left, want := counted(t, s), (store.Pruned{Runs: 1, Edges: 1, Jobs: 1, Datasets: 1}); left != want {
@@ -79,7 +79,7 @@ func TestATransactionThatFailsUndoesNoOther(t *testing.T) {
 		t.Error("nothing says that some runs could not be deleted")
 	}
 	// The sixth job cannot go either, for the same rows.
-	if want := (store.Pruned{Events: 10 * runs, Runs: 20, Edges: 10, Jobs: 4, Datasets: 10}); p != want {
+	if want := (store.Pruned{OldEvents: 10 * runs, Runs: 20, Edges: 10, Jobs: 4, Datasets: 10}); p != want {
 		t.Errorf("pruned %+v, want %+v", p, want)
 	}
 	if left := counted(t, s); left.Runs != 6*runs {
@@ -116,7 +116,7 @@ func TestOneProcessPrunesAtATime(t *testing.T) {
 	if err := <-pruned; err != nil {
 		t.Fatal(err)
 	}
-	if left, want := counted(t, s), (store.Pruned{Events: 1, Runs: 1, Edges: 1, Jobs: 1, Datasets: 1}); left != want {
+	if left, want := counted(t, s), (store.Pruned{OldEvents: 1, Runs: 1, Edges: 1, Jobs: 1, Datasets: 1}); left != want {
 		t.Errorf("left %+v, want %+v", left, want)
 	}
 	if p, err := other.Prune(ctx, later, storetest.Keep); err != nil || p != (store.Pruned{}) {
@@ -171,7 +171,7 @@ func TestPruningBesideEventsLosesNone(t *testing.T) {
 		if _, err := stores[0].Prune(ctx, later, storetest.Keep); err != nil {
 			t.Fatal(err)
 		}
-		if left := counted(t, stores[0]); left.Edges != jobs || left.Jobs != jobs || left.Datasets != jobs || left.Events != int64(2*jobs*(round+1)) {
+		if left := counted(t, stores[0]); left.Edges != jobs || left.Jobs != jobs || left.Datasets != jobs || left.OldEvents != int64(2*jobs*(round+1)) {
 			t.Fatalf("round %d: left %+v", round, left)
 		}
 		exec(t, stores[0].pool, "DELETE FROM jobs")

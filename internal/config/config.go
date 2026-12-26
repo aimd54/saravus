@@ -255,7 +255,7 @@ type Intake struct {
 
 // Retention is how long intake keeps what it records, in whole days. No field
 // is nil once the file is read: a day count left out has its default, and a 0
-// is not taken for one left out.
+// is not taken for one left out. No raw event is kept for 0 days.
 type Retention struct {
 	RawEventsDays *int `yaml:"rawEventsDays"`
 	RunsDays      *int `yaml:"runsDays"`
@@ -285,8 +285,8 @@ func (r *Retention) defaults() {
 func (r Retention) validate(fadeAfter time.Duration) (errs []error) {
 	add := func(format string, a ...any) { errs = append(errs, fmt.Errorf("retention."+format, a...)) }
 	raw, runs, hops := *r.RawEventsDays, *r.RunsDays, *r.HopsDays
-	if raw < 1 || raw > maxRawEventsDays {
-		add("rawEventsDays %d: from 1 to %d", raw, maxRawEventsDays)
+	if raw < 0 || raw > maxRawEventsDays {
+		add("rawEventsDays %d: from 0, which keeps none, to %d", raw, maxRawEventsDays)
 	}
 	if runs < minRunsDays || runs > maxDays {
 		add("runsDays %d: at least %d, and at most %d", runs, minRunsDays, maxDays)

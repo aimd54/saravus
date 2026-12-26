@@ -70,6 +70,10 @@ func newIntakeCmd() *cobra.Command {
 				return err
 			}
 			defer st.Close()
+			keep := retention(cfg.Retention)
+			if keep.Events == 0 {
+				st.KeepNoEvents()
+			}
 			ctx, cancel := context.WithCancel(ctx)
 			defer cancel()
 			log := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), nil))
@@ -88,10 +92,14 @@ func newIntakeCmd() *cobra.Command {
 				if err := bringUp(ctx, st, log); err != nil || ctx.Err() != nil {
 					return err
 				}
+				// An event makes the part it lacks, so this can fail.
+				if err := st.AddParts(ctx, time.Now()); err != nil && ctx.Err() == nil {
+					log.Warn("making the parts for raw events failed; trying again with the first one", "err", err)
+				}
 				started.Store(true)
 				m.Started()
 				var tasks sync.WaitGroup
-				tasks.Go(func() { prune(ctx, kept, retention(cfg.Retention), log) })
+				tasks.Go(func() { prune(ctx, kept, keep, log) })
 				tasks.Go(func() { rotate(ctx, kept, log) })
 				tasks.Wait()
 				return nil
@@ -122,7 +130,11 @@ func retention(r config.Retention) store.Retention {
 // announce says what goes before any of it does.
 func announce(keep store.Retention, now time.Time, log *slog.Logger) {
 	before := func(d time.Duration) string { return now.Add(-d).UTC().Format(time.RFC3339) }
-	log.Info("about to remove what is older than its limit, now and every hour", "events_before", before(keep.Events),
+	events := "all, none is kept"
+	if from, none := keep.EventsFrom(now); !none {
+		events = from.Format(time.RFC3339)
+	}
+	log.Info("about to remove what is older than its limit, now and every hour", "events_before", events,
 		"runs_before", before(keep.Runs), "runs_kept_of_each_job", store.KeptRuns, "hops_unseen_since", before(keep.Hops))
 	if keep.Hops < 367*day {
 		log.Warn("retention.hopsDays is under 367: a job that runs once a year leaves its journey between two runs, and another team can take its name",
@@ -142,7 +154,7 @@ func prune(ctx context.Context, st store.Store, keep store.Retention, log *slog.
 			log.Warn("pruning failed; trying again in an hour", "err", err)
 		}
 		if p != (store.Pruned{}) {
-			log.Info("pruned", "events", p.Events, "runs", p.Runs, "edges", p.Edges, "jobs", p.Jobs, "datasets", p.Datasets)
+			log.Info("pruned", "event_days", p.EventDays, "old_events", p.OldEvents, "runs", p.Runs, "edges", p.Edges, "jobs", p.Jobs, "datasets", p.Datasets)
 		}
 		select {
 		case <-ctx.Done():

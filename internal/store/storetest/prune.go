@@ -26,6 +26,7 @@ var pruneTests = []struct {
 	f    func(t *testing.T, s store.Store)
 }{
 	{"PruneRemovesWhatIsPastRetention", pruneRemovesWhatIsPastRetention},
+	{"PruneRemovesRawEventsByDay", pruneRemovesRawEventsByDay},
 	{"PruneNotesWhatItDeletes", pruneNotesWhatItDeletes},
 	{"PruneNotesTheJobsBelowADeletedRun", pruneNotesTheJobsBelowADeletedRun},
 	{"PruneKeepsTheNewestRunsOfEachJob", pruneKeepsTheNewestRunsOfEachJob},
@@ -66,7 +67,7 @@ func Crowd(job store.JobClaim, team string, at time.Time, first int) (rs []store
 func pruneRemovesWhatIsPastRetention(t *testing.T, s store.Store) {
 	recordAll(t, s, Sales())
 	last := At(4, 8, 30, 1)
-	equal(t, "pruned at 15 days", prune(t, s, last.Add(15*day), Keep), store.Pruned{Events: 10})
+	equal(t, "pruned at 15 days", prune(t, s, last.Add(15*day), Keep), store.Pruned{EventDays: 4})
 	sn := snap(t, s)
 	if len(sn.Events) != 0 || len(sn.Graph.Jobs) != 3 || len(sn.Runs[Spark.String()]) != 3 {
 		t.Fatalf("after 15 days: %d events, %d jobs, %d daily runs", len(sn.Events), len(sn.Graph.Jobs), len(sn.Runs[Spark.String()]))
@@ -81,10 +82,32 @@ func pruneRemovesWhatIsPastRetention(t *testing.T, s store.Store) {
 	equal(t, "what the stream keeps", sn.Graph, store.Graph{Datasets: []store.Dataset{
 		{Ref: Ingest, Team: "team-ingest", FirstSeen: At(1, 0, 0, 0), LastSeen: At(4, 2, 11, 0)}, wantDatasets[1]}, Jobs: wantJobs[:1], Edges: wantEdges[:2]})
 	recordAll(t, s, []store.Record{rec("ended", At(5, 0, 0, 0), "team-ingest", flink, run(1, lineage.Complete), nil, nil)})
-	equal(t, "pruned once the stream has ended", prune(t, s, At(5, 0, 0, 1).Add(Keep.Hops), Keep), store.Pruned{Events: 1, Edges: 2, Jobs: 1, Datasets: 2})
+	equal(t, "pruned once the stream has ended", prune(t, s, At(5, 0, 0, 1).Add(Keep.Hops), Keep), store.Pruned{EventDays: 1, Edges: 2, Jobs: 1, Datasets: 2})
 	if sn = snap(t, s); len(sn.Graph.Datasets)+len(sn.Graph.Jobs)+len(sn.Graph.Edges) != 0 {
 		t.Fatalf("left after pruning everything: %+v", sn.Graph)
 	}
+}
+
+// A day of raw events goes once all of it is past the limit, and with a limit
+// of 0 every day goes, today and later included.
+func pruneRemovesRawEventsByDay(t *testing.T, s store.Store) {
+	at := func(key string, at time.Time) store.Record {
+		r := rec(key, at, "team-sales", spark, nil, nil, nil)
+		r.ReceivedAt = at
+		return r
+	}
+	recordAll(t, s, []store.Record{at("1", At(1, 0, 0, 0)), at("2", At(1, 23, 59, 59)), at("3", At(2, 0, 0, 0)), at("4", At(3, 12, 0, 0)), at("5", At(4, 0, 0, 0))})
+	keep := Keep
+	keep.Events = day
+	equal(t, "pruned a second early", prune(t, s, At(2, 23, 59, 59), keep), store.Pruned{})
+	equal(t, "pruned at midnight", prune(t, s, At(3, 0, 0, 0), keep), store.Pruned{EventDays: 1})
+	equal(t, "left", snap(t, s).Events, []string{"3", "4", "5"})
+	graph := snap(t, s).Graph
+	keep.Events = 0
+	equal(t, "pruned with none kept", prune(t, s, At(3, 0, 0, 0), keep), store.Pruned{EventDays: 3})
+	sn := snap(t, s)
+	equal(t, "raw events left", len(sn.Events), 0)
+	equal(t, "the graph", sn.Graph, graph)
 }
 
 // A job keeps its KeptRuns newest runs, however old. Of the others, those that
@@ -194,7 +217,7 @@ func pruneKeepsAStreamThatHasNotEnded(t *testing.T, s store.Store) {
 	at := now(t, s)
 	keep := store.Retention{Events: day, Runs: 35 * day, Hops: 35 * day}
 	later := At(3, 0, 0, 0).Add(2 * 400 * day)
-	equal(t, "pruned", prune(t, s, later, keep), store.Pruned{Events: 9, Edges: 2, Jobs: 3, Datasets: 1})
+	equal(t, "pruned", prune(t, s, later, keep), store.Pruned{EventDays: 2, Edges: 2, Jobs: 3, Datasets: 1})
 	wantChanged(t, s, "pruned", at, jobHop(ended.Ref), jobHop(batch.Ref), jobHop(never.Ref), datasetHop(Topic), datasetHop(Gold))
 	left := snap(t, s)
 	var names []string
@@ -237,7 +260,10 @@ func longHistory(r *rand.Rand) (rs []store.Record) {
 		if r.IntN(6) == 0 {
 			reads = sets[r.IntN(3):]
 		}
-		rs = append(rs, rec(fmt.Sprint("long ", len(rs)), at, "team-sales", jobs[of[i]], &u, reads, nil))
+		e := rec(fmt.Sprint("long ", len(rs)), at, "team-sales", jobs[of[i]], &u, reads, nil)
+		// On some forty days, since a store may hold each day apart.
+		e.ReceivedAt = at.Truncate(20 * day)
+		rs = append(rs, e)
 	}
 	for i := range runs {
 		at := At(1, 0, 0, 0).Add(time.Duration(i) * day).Add(time.Duration(r.IntN(48)) * time.Hour)

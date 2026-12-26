@@ -65,12 +65,21 @@ var (
 // Retention is how long what is recorded is kept. The package comment says
 // what stays for longer.
 type Retention struct {
-	// Events is for raw events, since they were received.
+	// Events is for raw events, which go a day at a time, once all of it was
+	// received longer ago. 0 keeps none.
 	Events time.Duration
 	// Runs is for runs, since they started and ended.
 	Runs time.Duration
 	// Hops is for jobs, datasets and edges, since an event last named them.
 	Hops time.Duration
+}
+
+// Day is the day of t in UTC.
+func Day(t time.Time) time.Time { return t.UTC().Truncate(24 * time.Hour) }
+
+// EventsFrom is the first day whose raw events stay, or none.
+func (r Retention) EventsFrom(now time.Time) (day time.Time, none bool) {
+	return Day(now.Add(-r.Events)), r.Events == 0
 }
 
 const (
@@ -388,7 +397,9 @@ type Event struct {
 
 // Pruned counts what Prune removed.
 type Pruned struct {
-	Events, Runs, Edges, Jobs, Datasets int64
+	// EventDays counts days of raw events, which go whole. OldEvents counts
+	// single ones, of a store that has some from before it kept them by day.
+	EventDays, OldEvents, Runs, Edges, Jobs, Datasets int64
 }
 
 // Reader reads parts of what is recorded.

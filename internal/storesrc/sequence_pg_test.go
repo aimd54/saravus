@@ -311,3 +311,98 @@ func TestAShortLimitChangesNoStateInPostgres(t *testing.T) {
 	st, _ := openPostgres(t)
 	checkShortLimits(t, st)
 }
+
+// Two processes prune again and again while events come and journeys are
+// drawn. What is drawn in the end is what a graph loaded anew gives.
+func TestPruningBesideDrawing(t *testing.T) {
+	st, url := openPostgres(t)
+	other, err := postgres.Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	c := &clock{}
+	var log lines
+	kept := storesrc.NewLevel(st, health.Defaults(), time.Hour, c.now).LogTo(log.logger())
+	var wg sync.WaitGroup
+	var stop atomic.Bool
+	var recorded, drawn atomic.Int64
+	for w := range 3 {
+		wg.Go(func() {
+			s := &story{r: rand.New(rand.NewPCG(uint64(w), 34)), c: c}
+			for !stop.Load() {
+				e := s.event()
+				e.Key = fmt.Sprintf("%d %s", w, e.Key)
+				if _, err := st.Record(ctx, e); err != nil && !errors.Is(err, store.ErrClaimed) {
+					t.Errorf("recording: %v", err)
+				}
+				recorded.Add(1)
+			}
+		})
+	}
+	var gone store.Pruned
+	var mu sync.Mutex
+	for i, s := range []*postgres.Store{st, other} {
+		wg.Go(func() {
+			r := rand.New(rand.NewPCG(uint64(i), 35))
+			for !stop.Load() {
+				// Some of what was just seen is past the limit, now more, now less.
+				at := c.now().Add(shortest.Hops + time.Duration(r.IntN(7200)-3600)*time.Second)
+				p, err := s.Prune(ctx, at, shortest)
+				if err != nil && !errors.Is(err, store.ErrPruning) {
+					t.Errorf("pruning: %v", err)
+				}
+				mu.Lock()
+				gone.Edges, gone.Jobs, gone.Datasets = gone.Edges+p.Edges, gone.Jobs+p.Jobs, gone.Datasets+p.Datasets
+				mu.Unlock()
+			}
+		})
+	}
+	root := func(i int) string {
+		if i%2 == 0 {
+			return storesrc.DatasetID(tableRef(fmt.Sprintf("t%d", i/2%storyTables)))
+		}
+		job, _ := storyJob(i / 2 % storyJobs)
+		return storesrc.JobID(job)
+	}
+	for i := 0; i < 300 || recorded.Load() < 300 && i < 20_000; i++ {
+		if !kept.Turn(ctx) {
+			t.Error("a turn failed")
+		}
+		switch _, err := kept.Source.Journey(ctx, view.Everything(), root(i), journey.Both, 3); {
+		case err == nil:
+			drawn.Add(1)
+		case !errors.Is(err, journey.ErrNotFound):
+			t.Errorf("drawing: %v", err)
+		}
+	}
+	stop.Store(true)
+	wg.Wait()
+	t.Logf("%d events, %d journeys drawn, pruned %+v", recorded.Load(), drawn.Load(), gone)
+	if gone.Edges == 0 || gone.Jobs == 0 || gone.Datasets == 0 || drawn.Load() < 20 {
+		t.Error("too little to say anything")
+	}
+	// The last pass has no event after it to have a hop read again.
+	kept.Level(ctx)
+	if p, err := st.Prune(ctx, c.now().Add(shortest.Hops), shortest); err != nil || p.Datasets == 0 {
+		t.Errorf("the last pass: %+v, %v; want some datasets gone", p, err)
+	}
+	kept.Level(ctx)
+	if differ, err := kept.Differing(ctx); err != nil || len(differ) > 0 {
+		t.Errorf("%v are not held as recorded: %v", differ, err)
+	}
+	if n := log.count("ERROR"); n != 0 {
+		t.Errorf("%d hops reported:\n%.2000s", n, log.String())
+	}
+	anew := storesrc.NewLevel(st, health.Defaults(), time.Hour, c.now)
+	for i := range 2 * max(storyTables, storyJobs) {
+		a, err := kept.Journey(ctx, view.Everything(), root(i), journey.Both, 3)
+		b, wantErr := anew.Journey(ctx, view.Everything(), root(i), journey.Both, 3)
+		if errors.Is(err, journey.ErrNotFound) && errors.Is(wantErr, journey.ErrNotFound) {
+			continue
+		}
+		if got, want := text(t, a, err), text(t, b, wantErr); got != want {
+			t.Errorf("%s is drawn\n     %s\nwant %s", root(i), got, want)
+		}
+	}
+}

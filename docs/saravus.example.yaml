@@ -160,7 +160,9 @@ intake:
 # only a backup has what it removed. To keep a year of runs, set runsDays to
 # 365. Two intakes with different files go by the shorter limit.
 retention:
-  # The events as they came, to look into a sender's by hand; 1 to 90.
+  # The events as they came, to look into a sender's by hand; at most 90. They
+  # go by whole days, in UTC. With 0 none is kept, and an event sent twice is
+  # answered "stored" both times; journeys are the same.
   rawEventsDays: 14
   # Runs; at least 7. The last 84 of each job stay whatever their age, and so
   # does a run above another one, so this changes no state, only how far back

@@ -322,13 +322,16 @@ func (s *Store) Prune(_ context.Context, now time.Time, keep store.Retention) (s
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var p store.Pruned
-	raw, old := now.Add(-keep.Events), now.Add(-keep.Hops)
+	from, none := keep.EventsFrom(now)
+	days := map[time.Time]bool{}
 	for k, e := range s.events {
-		if e.ReceivedAt.Before(raw) {
+		if day := store.Day(e.ReceivedAt); none || day.Before(from) {
 			delete(s.events, k)
-			p.Events++
+			days[day] = true
 		}
 	}
+	p.EventDays = int64(len(days))
+	old := now.Add(-keep.Hops)
 	p.Runs = s.pruneRuns(now.Add(-keep.Runs))
 	named := map[store.HopRef]bool{}
 	open := s.openStreams()

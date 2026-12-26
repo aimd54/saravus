@@ -138,7 +138,7 @@ func countEvents(t *testing.T, db string) (n int) {
 		t.Fatal(err)
 	}
 	defer func() { _ = c.Close(context.Background()) }()
-	if err := c.QueryRow(context.Background(), "SELECT count(*) FROM events").Scan(&n); err != nil {
+	if err := c.QueryRow(context.Background(), "SELECT count(*) FROM raw_events").Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -198,6 +198,45 @@ func TestIntakeAnswersThroughOutages(t *testing.T) {
 	}
 	if n := countEvents(t, db); n != 1 {
 		t.Errorf("%d events recorded, want 1", n)
+	}
+}
+
+// Told to keep no raw event, intake records what an event says and not the
+// event, so a repeat is stored like the first.
+func TestIntakeKeepsNoRawEvent(t *testing.T) {
+	db := pgtest.NewDB(t)
+	t.Setenv("SARAVUS_DATABASE_URL", db)
+	iss := sendertest.NewIssuer(t)
+	for _, tc := range []struct {
+		days   int
+		second string
+		events int
+	}{{0, `"stored"`, 0}, {1, `"duplicate"`, 1}} {
+		cfg := salesConfig(t, iss)
+		b, err := os.ReadFile(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		url := start(t, "intake", "--config", writeConfig(t, fmt.Sprintf("%sretention: {rawEventsDays: %d}\n", b, tc.days)), "--addr", "127.0.0.1:0")
+		ready(t, url)
+		send := sparkEvent(t, iss, url)
+		for i, want := range []string{`"stored"`, tc.second} {
+			if code, _, body := send(); code != http.StatusOK || !strings.Contains(body, want) {
+				t.Errorf("kept for %d days, event %d: %d %s, want %s", tc.days, i+1, code, body, want)
+			}
+		}
+		if n := countEvents(t, db); n != tc.events {
+			t.Errorf("kept for %d days: %d raw events, want %d", tc.days, n, tc.events)
+		}
+		st, err := openStore(context.Background(), db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, err := st.Graph(context.Background())
+		st.Close()
+		if err != nil || len(g.Jobs) != 1 {
+			t.Errorf("kept for %d days: %d jobs, %v", tc.days, len(g.Jobs), err)
+		}
 	}
 }
 

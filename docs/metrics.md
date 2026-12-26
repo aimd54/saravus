@@ -48,9 +48,9 @@ serves nothing but the page, so it can be one that Prometheus reaches.
 | intake | `saravus_store_record_duration_seconds` | none | how long saving one event takes, with its wait for the events before it, failures included |
 | intake | `saravus_store_task_runs_total` | `task`, `result` | whether pruning and rotating succeed |
 | intake | `saravus_store_task_last_success_timestamp_seconds` | `task` | when each last did; 0 if never since the start |
-| intake | `saravus_store_pruned_total` | `data` | how much was removed for being past its limit |
+| intake | `saravus_store_pruned_total` | `data` | how much was removed for being past its limit: rows, and for `events` whole days |
 | intake | `saravus_store_retention_seconds` | `data` | how long each kind of data is kept, from the `retention` section; 0 before the first pruning |
-| intake | `saravus_store_oldest_event_timestamp_seconds` | none | when the oldest raw event was received, read after each pruning; 0 without one |
+| intake | `saravus_store_oldest_event_timestamp_seconds` | none | the day the oldest raw event was received, read after each pruning; 0 without one |
 | web | `saravus_web_draw_duration_seconds` | `view` | how long drawing takes |
 | web | `saravus_web_draw_failures_total` | `view`, `reason` | what could not be drawn |
 | web | `saravus_web_streams` | none | how many live streams are open |
@@ -272,7 +272,7 @@ can fire after the limit was made much shorter, until what is past it has gone.
 
 First: see whether `saravus_store_pruned_total{data="events"}` grows. If it
 does not, read the lines about pruning in intake's log, and look in
-`pg_stat_activity` for a session that holds a lock on the events.
+`pg_stat_activity` for a session that holds a lock on `raw_events`.
 
 ### SaravusChangesNotRotated
 

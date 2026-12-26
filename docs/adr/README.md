@@ -10,7 +10,7 @@ changes only through a new record superseding it.
 | [0002](0002-interface-stack.md) | The interface stack | accepted |
 | [0003](0003-journey-api.md) | The journey API, JSON with Server-Sent Events | accepted, extended by 0008 and 0020 |
 | [0004](0004-openlineage-intake.md) | OpenLineage intake | accepted, superseded in part by 0023 |
-| [0005](0005-the-store.md) | The store, in Postgres and in memory | accepted, superseded in part by 0010, 0021, 0023, 0026 and 0028, extended by 0018, 0027 and 0034 |
+| [0005](0005-the-store.md) | The store, in Postgres and in memory | accepted, superseded in part by 0010, 0021, 0023, 0026 and 0028, extended by 0018, 0027, 0034 and 0035 |
 | [0006](0006-senders-and-ownership.md) | Senders' tokens and ownership | accepted, extended by 0019 |
 | [0007](0007-configuration.md) | Configuration in one file, the database URL apart | accepted |
 | [0008](0008-a-quiet-stream-and-an-absent-store.md) | A quiet stream, and a store that cannot be reached | accepted, superseded in part by 0022 and 0026 |
@@ -40,3 +40,4 @@ changes only through a new record superseding it.
 | [0032](0032-a-helm-chart-that-opens-nothing.md) | A Helm chart that opens nothing by itself | accepted |
 | [0033](0033-dataset-kinds-from-the-configuration.md) | What a dataset is comes from the configuration, when it is read | accepted |
 | [0034](0034-what-a-journey-needs-stays.md) | What a journey needs stays, however old | accepted |
+| [0035](0035-raw-events-by-day.md) | Raw events are kept by day, and go a day at a time | accepted |

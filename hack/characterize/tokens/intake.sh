@@ -58,7 +58,7 @@ let_expire() {
 # job whose name is LIKE JOB, received after SINCE, in seconds.
 stored() { (($(count_stored "$@") > 0)); }
 count_stored() {
-  query "SELECT count(*) FROM events, LATERAL (SELECT convert_from(raw, 'UTF8')::jsonb AS e) AS decoded
+  query "SELECT count(*) FROM raw_events, LATERAL (SELECT convert_from(raw, 'UTF8')::jsonb AS e) AS decoded
     WHERE e->>'eventType' = '$1' AND e->'job'->>'name' LIKE '$2' AND received_at > to_timestamp(${3:-0})"
 }
 
@@ -76,6 +76,6 @@ more_refusals() { (($(refusals) > $1)); }
 # keep_store ENGINE: write what the store holds to .run/tokens.
 keep_store() {
   query "SELECT to_char(received_at, 'HH24:MI:SS'), sender, team, e->>'eventType', e->'job'->>'name'
-    FROM events, LATERAL (SELECT convert_from(raw, 'UTF8')::jsonb AS e) AS decoded ORDER BY received_at" > "$OUT/$1-stored.txt"
+    FROM raw_events, LATERAL (SELECT convert_from(raw, 'UTF8')::jsonb AS e) AS decoded ORDER BY received_at" > "$OUT/$1-stored.txt"
   log "$1: $(wc -l < "$OUT/$1-stored.txt") events stored, $(refusals) refused; see $OUT/$1-stored.txt"
 }

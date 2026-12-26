@@ -21,8 +21,8 @@ const pingEvery = 10 * time.Second
 type Postgres interface {
 	store.Store
 	Rotate(ctx context.Context) error
-	// OldestEvent is when the oldest raw event was received, and zero when
-	// there is none.
+	// OldestEvent is when the oldest raw event was received, to the
+	// day, and zero when there is none.
 	OldestEvent(ctx context.Context) (time.Time, error)
 	Pool() postgres.Pool
 }
@@ -46,7 +46,7 @@ func (m *Metrics) Recording(ctx context.Context, st Postgres) Postgres {
 			Name: "saravus_store_task_last_success_timestamp_seconds", Help: "When a regular task last succeeded in this process; 0 before that.",
 		}, []string{"task"}),
 		pruned: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "saravus_store_pruned_total", Help: "Rows removed for being past retention.",
+			Name: "saravus_store_pruned_total", Help: "What was removed for being past retention: rows, and whole days of raw events.",
 		}, []string{"data"}),
 		kept: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "saravus_store_retention_seconds", Help: "How long each kind of data is kept; 0 before the first pruning.",
@@ -95,7 +95,7 @@ type removal struct {
 // removed lists each kind of data, how much of it p counts, and how long it
 // is kept.
 func removed(p store.Pruned, keep store.Retention) []removal {
-	return []removal{{"events", p.Events, keep.Events}, {"runs", p.Runs, keep.Runs},
+	return []removal{{"events", p.EventDays + p.OldEvents, keep.Events}, {"runs", p.Runs, keep.Runs},
 		{"edges", p.Edges, keep.Hops}, {"jobs", p.Jobs, keep.Hops}, {"datasets", p.Datasets, keep.Hops}}
 }
 

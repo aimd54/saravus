@@ -391,7 +391,7 @@ ownership:
 		t.Fatalf("exited %d: %s", code, errb.String())
 	}
 	var events int
-	if err := c.QueryRow(ctx, "SELECT count(*) FROM events").Scan(&events); err != nil {
+	if err := c.QueryRow(ctx, "SELECT count(*) FROM raw_events").Scan(&events); err != nil {
 		t.Fatal(err)
 	}
 	if events != 1+behind {
@@ -469,22 +469,23 @@ func TestIntakePrunesByTheLimitsOfItsFile(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = c.Close(ctx) }()
-		if err := c.QueryRow(ctx, "SELECT (SELECT count(*) FROM events), (SELECT count(*) FROM runs)").Scan(&events, &runs); err != nil {
+		if err := c.QueryRow(ctx, "SELECT (SELECT count(*) FROM raw_events), (SELECT count(*) FROM runs)").Scan(&events, &runs); err != nil {
 			t.Fatal(err)
 		}
 		return events, runs
 	}
 	issuer := sendertest.NewIssuer(t).URL
 	for _, tc := range []struct {
-		file         string
-		events, runs int
-		days         [3]int
-		yearly       bool
+		file   string
+		runs   int
+		days   [3]int
+		yearly bool
 	}{
 		// The bound falls a few seconds after a run's minute, so a run exactly at
 		// the limit is gone.
-		{"retention: {runsDays: 60}\n", 14 * 6, 60 * 6, [3]int{14, 60, 400}, false},
-		{"retention: {rawEventsDays: 2, runsDays: 7, hopsDays: 60}\n", 2 * 6, store.KeptRuns, [3]int{2, 7, 60}, true},
+		{"retention: {runsDays: 60}\n", 60 * 6, [3]int{14, 60, 400}, false},
+		{"retention: {rawEventsDays: 2, runsDays: 7, hopsDays: 60}\n", store.KeptRuns, [3]int{2, 7, 60}, true},
+		{"retention: {rawEventsDays: 0}\n", store.KeptRuns, [3]int{0, 90, 400}, false},
 	} {
 		cfg := writeConfig(t, fmt.Sprintf("senders:\n  - {issuer: %q, audience: saravus, kind: workload}\n", issuer)+tc.file)
 		run, stop := context.WithCancel(ctx)
@@ -498,8 +499,15 @@ func TestIntakePrunesByTheLimitsOfItsFile(t *testing.T) {
 		}
 		stop()
 		<-done
-		if events, runs := count(); events != tc.events || runs != tc.runs {
-			t.Errorf("%s: %d events and %d runs are left, want %d and %d", tc.file, events, runs, tc.events, tc.runs)
+		// A day of events stays until all of it is past the limit.
+		from, left := store.Day(now.AddDate(0, 0, -tc.days[0])), 0
+		for _, r := range all {
+			if tc.days[0] > 0 && !r.ReceivedAt.Before(from) {
+				left++
+			}
+		}
+		if events, runs := count(); events != left || runs != tc.runs {
+			t.Errorf("%s: %d events and %d runs are left, want %d and %d", tc.file, events, runs, left, tc.runs)
 		}
 		said, then, _ := strings.Cut(errb.String(), `"msg":"pruned"`)
 		if then == "" {
@@ -507,11 +515,21 @@ func TestIntakePrunesByTheLimitsOfItsFile(t *testing.T) {
 		}
 		for i, key := range []string{"events_before", "runs_before", "hops_unseen_since"} {
 			m := regexp.MustCompile(`"` + key + `":"([^"]+)"`).FindStringSubmatch(said)
+			if i == 0 && tc.days[0] == 0 {
+				if m == nil || m[1] != "all, none is kept" {
+					t.Errorf("%s: of raw events it says %q", tc.file, m)
+				}
+				continue
+			}
 			if m == nil {
 				t.Fatalf("%s: %s is not said before:\n%s", tc.file, key, errb.String())
 			}
 			at, err := time.Parse(time.RFC3339, m[1])
-			if err != nil || at.Sub(now.AddDate(0, 0, -tc.days[i])).Abs() > 2*time.Minute {
+			want := now.AddDate(0, 0, -tc.days[i])
+			if i == 0 {
+				want = from
+			}
+			if err != nil || at.Sub(want).Abs() > 2*time.Minute {
 				t.Errorf("%s: %s is %s, %v", tc.file, key, m[1], err)
 			}
 		}

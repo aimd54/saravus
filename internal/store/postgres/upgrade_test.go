@@ -71,7 +71,8 @@ func TestADatabaseFromBeforeNeedsWereRecorded(t *testing.T) {
 		exec(t, s.pool, m.sql)
 		exec(t, s.pool, "INSERT INTO schema_migrations (version, name) VALUES ($1, $2)", m.version, m.name)
 	}
-	mustRecord(t, s, event("daily", 1, lineage.Start))
+	const job = "INSERT INTO jobs (namespace, name, team, kind, integration, first_seen, last_seen) VALUES ('ns', $1, 't', 'batch', '', now(), now())"
+	exec(t, s.pool, job, "daily")
 	stamps := func() []string {
 		t.Helper()
 		rows, err := s.pool.Query(ctx, "SELECT version || ' ' || name || ' ' || applied_at FROM schema_migrations WHERE version <= $1 ORDER BY version", before)
@@ -104,7 +105,7 @@ func TestADatabaseFromBeforeNeedsWereRecorded(t *testing.T) {
 	if err := migrate(ctx, s.pool, files, "m"); err != nil {
 		t.Errorf("the release before, on a schema that allows it: %v", err)
 	}
-	mustRecord(t, s, event("daily", 2, lineage.Start))
+	exec(t, s.pool, job, "weekly")
 	if err := migrate(ctx, s.pool, release(t, before-1), "m"); err == nil || !strings.Contains(err.Error(), "newer than this binary") {
 		t.Errorf("a binary that knows 9 migrations, on a newer schema: %v", err)
 	}
@@ -116,7 +117,13 @@ func TestADatabaseFromBeforeNeedsWereRecorded(t *testing.T) {
 	}
 }
 
-const byTeam = "-- migrate: needs 10\n-- migrate: no transaction\nCREATE INDEX CONCURRENTLY events_by_team ON events (team);"
+// last is the newest migration of this binary, and later names one that
+// release adds.
+var last = len(applied)
+
+func later(n int) string { return fmt.Sprintf("%d later%d", last+n, n) }
+
+const byTeam = "-- migrate: needs 10\n-- migrate: no transaction\nCREATE INDEX CONCURRENTLY jobs_by_team ON jobs (team);"
 
 // state says what became of an index: missing, invalid or valid.
 func state(t *testing.T, s *Store, index string) string {
@@ -150,10 +157,10 @@ func within(t *testing.T, what string, done <-chan error) {
 // waits to migrate. Each ends well.
 func TestAnIndexIsBuiltWhileAnotherProcessWaitsToMigrate(t *testing.T) {
 	ctx, s := context.Background(), unmigrated(t)
-	migrateTo(t, s, 10)
-	files := release(t, 10, byTeam)
+	migrateTo(t, s, last)
+	files := release(t, last, byTeam)
 	tx := begin(t, s)
-	exec(t, tx, "LOCK TABLE events IN ROW EXCLUSIVE MODE")
+	exec(t, tx, "LOCK TABLE jobs IN ROW EXCLUSIVE MODE")
 	run := func() <-chan error {
 		done := make(chan error, 1)
 		go func() { done <- migrate(ctx, s.pool, files, "m") }()
@@ -172,10 +179,10 @@ func TestAnIndexIsBuiltWhileAnotherProcessWaitsToMigrate(t *testing.T) {
 	commit(t, tx)
 	within(t, "the process that builds", builds)
 	within(t, "the process that waits", waits)
-	if got := state(t, s, "events_by_team"); got != "valid" {
+	if got := state(t, s, "jobs_by_team"); got != "valid" {
 		t.Errorf("the index is %s", got)
 	}
-	if got, want := versions(t, conn(t, s.pool.Config().ConnString())), append(slices.Clone(applied), "11 later1"); !slices.Equal(got, want) {
+	if got, want := versions(t, conn(t, s.pool.Config().ConnString())), append(slices.Clone(applied), later(1)); !slices.Equal(got, want) {
 		t.Errorf("versions %v, want %v", got, want)
 	}
 }
@@ -183,26 +190,26 @@ func TestAnIndexIsBuiltWhileAnotherProcessWaitsToMigrate(t *testing.T) {
 // A build that fails leaves an invalid index, which the next try replaces.
 func TestAFailedIndexBuildIsTriedAgain(t *testing.T) {
 	ctx, s := context.Background(), unmigrated(t)
-	migrateTo(t, s, 10)
-	files := release(t, 10, "-- migrate: needs 10\n-- migrate: no transaction\nCREATE UNIQUE INDEX CONCURRENTLY events_once ON events (team);")
+	migrateTo(t, s, last)
+	files := release(t, last, "-- migrate: needs 10\n-- migrate: no transaction\nCREATE UNIQUE INDEX CONCURRENTLY jobs_once ON jobs (team);")
 	mustRecord(t, s, event("a", 1, lineage.Start), event("b", 2, lineage.Start))
 	for range 2 {
 		var pg *pgconn.PgError
 		if err := migrate(ctx, s.pool, files, "m"); !errors.As(err, &pg) || pg.Code != "23505" {
 			t.Fatalf("a unique index over two equal rows: %v", err)
 		}
-		if got := state(t, s, "events_once"); got != "invalid" {
+		if got := state(t, s, "jobs_once"); got != "invalid" {
 			t.Fatalf("after a failed build the index is %s", got)
 		}
-		if n := len(versions(t, conn(t, s.pool.Config().ConnString()))); n != 10 {
-			t.Fatalf("%d migrations recorded, want 10", n)
+		if n := len(versions(t, conn(t, s.pool.Config().ConnString()))); n != last {
+			t.Fatalf("%d migrations recorded, want %d", n, last)
 		}
 	}
-	exec(t, s.pool, "DELETE FROM events")
+	exec(t, s.pool, "DELETE FROM jobs")
 	if err := migrate(ctx, s.pool, files, "m"); err != nil {
 		t.Fatal(err)
 	}
-	if got := state(t, s, "events_once"); got != "valid" {
+	if got := state(t, s, "jobs_once"); got != "valid" {
 		t.Errorf("the index is %s", got)
 	}
 }
@@ -211,24 +218,24 @@ func TestAFailedIndexBuildIsTriedAgain(t *testing.T) {
 // migration is recorded. The index is kept.
 func TestAnIndexFinishedWithoutItsProcessIsKept(t *testing.T) {
 	ctx, s := context.Background(), unmigrated(t)
-	migrateTo(t, s, 10)
-	exec(t, s.pool, "CREATE INDEX CONCURRENTLY events_by_team ON events (team)")
+	migrateTo(t, s, last)
+	exec(t, s.pool, "CREATE INDEX CONCURRENTLY jobs_by_team ON jobs (team)")
 	oid := func() (n uint32) {
 		t.Helper()
-		if err := s.pool.QueryRow(ctx, "SELECT 'events_by_team'::regclass::oid").Scan(&n); err != nil {
+		if err := s.pool.QueryRow(ctx, "SELECT 'jobs_by_team'::regclass::oid").Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n
 	}
 	before := oid()
-	if err := migrate(ctx, s.pool, release(t, 10, byTeam), "m"); err != nil {
+	if err := migrate(ctx, s.pool, release(t, last, byTeam), "m"); err != nil {
 		t.Fatal(err)
 	}
 	if after := oid(); after != before {
 		t.Errorf("the index was built again: %d, before %d", after, before)
 	}
-	if n := len(versions(t, conn(t, s.pool.Config().ConnString()))); n != 11 {
-		t.Errorf("%d migrations recorded, want 11", n)
+	if n := len(versions(t, conn(t, s.pool.Config().ConnString()))); n != last+1 {
+		t.Errorf("%d migrations recorded, want %d", n, last+1)
 	}
 }
 
@@ -236,7 +243,7 @@ func TestAnIndexFinishedWithoutItsProcessIsKept(t *testing.T) {
 // migration once.
 func TestManyProcessesMigrateTogether(t *testing.T) {
 	url := newDB(t)
-	files := release(t, 10, byTeam, "-- migrate: needs 10\nCREATE TABLE once (a integer);")
+	files := release(t, last, byTeam, "-- migrate: needs 10\nCREATE TABLE once (a integer);")
 	var all sync.WaitGroup
 	for range 8 {
 		all.Go(func() {
@@ -253,10 +260,10 @@ func TestManyProcessesMigrateTogether(t *testing.T) {
 	}
 	all.Wait()
 	s := opened(t, url)
-	if got, want := versions(t, conn(t, url)), append(slices.Clone(applied), "11 later1", "12 later2"); !slices.Equal(got, want) {
+	if got, want := versions(t, conn(t, url)), append(slices.Clone(applied), later(1), later(2)); !slices.Equal(got, want) {
 		t.Errorf("versions %v, want %v", got, want)
 	}
-	if got := state(t, s, "events_by_team"); got != "valid" {
+	if got := state(t, s, "jobs_by_team"); got != "valid" {
 		t.Errorf("the index is %s", got)
 	}
 }

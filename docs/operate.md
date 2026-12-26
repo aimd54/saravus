@@ -92,8 +92,13 @@ Back the database up with what you use for others. `pg_dump` is enough for a
 small one:
 
 ```sh
-pg_dump --format=custom --file=saravus.dump "$DATABASE_URL"
+pg_dump --format=custom --file=saravus.dump --exclude-table-data-and-children=raw_events "$DATABASE_URL"
 ```
+
+This needs `pg_dump` 16 or later, and leaves the raw events out, which are
+most of the size: nothing that `saravus` shows is read from them. Without the
+option they are in the dump. An event sent again after a restore is recorded
+again and changes nothing.
 
 To restore, nothing may write meanwhile:
 
@@ -110,8 +115,8 @@ kubectl --namespace saravus scale deployment/saravus-intake --replicas=2
 kubectl --namespace saravus scale deployment/saravus-web --replicas=1
 ```
 
-Check it rather than trust it: compare `SELECT count(*), max(received_at) FROM
-events` with the time of the backup, open a journey you know, and see that a
+Check it rather than trust it: compare `SELECT count(*), max(started_at) FROM
+runs` with the time of the backup, open a journey you know, and see that a
 new event is stored. Try a restore before you need one.
 
 **What was recorded after the backup is lost**, and senders do not send it
@@ -126,13 +131,24 @@ and [saravus.example.yaml](saravus.example.yaml) says what each is for:
 
 | Setting | Default | From | What goes |
 |---|---:|---:|---|
-| `rawEventsDays` | 14 | 1 | the events as they came |
+| `rawEventsDays` | 14 | 0 | the events as they came, by whole days in UTC; with 0 none is kept |
 | `runsDays` | 90 | 7 | runs, but not the last 84 of each job, nor one that another run names as its parent |
 | `hopsDays` | 400 | 35 | jobs, datasets and edges that no event has named since, but not a stream that has not ended |
 
 `intake` removes what is past them at start and once an hour. Before it does,
 it logs the three dates that this comes to: look for `about to remove` in its
 log.
+
+Journeys do not depend on raw events, and most of the disk goes to them: lower
+`rawEventsDays` first where the database is too large.
+
+Raw events are in the table `raw_events`, in a part for each day such as
+`raw_events_20261226`, which is dropped whole. `intake` makes the parts for the
+next 7 days. An archive can copy the part of a day with `COPY` before it goes.
+
+A long transaction on `raw_events`, such as a dump of it, keeps a part from
+being dropped. `intake` waits for a second, during which events wait too, logs
+`pruning failed`, and tries again an hour later.
 
 **A shorter limit cannot be undone.** What it removes is only in a backup, so
 make one first. A large backlog goes in small steps, which can take hours, and
