@@ -35,6 +35,31 @@ name the addresses at start and a fatal error. With a login, `web`'s lines
 with `"msg":"view"` say who looked at what, so they name people: keep them as
 long as your rules for such data allow, and no longer.
 
+## Behind a proxy or a gateway
+
+**Do not let it compress anything under `/api/`.** These answers can hold
+text that one team's senders chose beside text that team may not read.
+Compressed together, their size can tell whoever watches the network about
+the second ([ADR-0037](adr/0037-journeys-are-not-compressed.md)). `web` sends
+them uncompressed, and a proxy set to compress JSON would undo that.
+
+The interface's own files, under `/assets/`, are the same for everybody and
+hold nothing recorded, so they are safe to compress. They are nearly all of
+what a first visit loads beside the journeys. Where compression is set by
+path, turn it on for `/assets/` alone.
+
+To check, ask through the proxy as a browser would, with the cookie of a
+session of yours in `COOKIE` as `name=value`. The answer must be a 200 without
+a `content-encoding` header:
+
+```sh
+curl --silent --show-error --cookie "$COOKIE" --output /dev/null --dump-header - \
+  --header 'Accept-Encoding: gzip, br, zstd' https://saravus.internal/api/v1/journeys
+```
+
+A refusal says nothing about the others: a proxy may leave it alone because
+it is short.
+
 ## Changing the configuration
 
 Change the file and run the same `helm upgrade`. The pods restart, one new

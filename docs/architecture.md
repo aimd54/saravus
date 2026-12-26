@@ -1581,7 +1581,9 @@ x86_64, the binary built by:
 
 The server does not compress its answers, so a browser fetching directly
 from the binary receives the uncompressed sizes. The gzip figure shows what
-a compressing proxy in front of it would send.
+a proxy that compresses these static files would send. It must leave the
+answers under `/api/` as they are
+([ADR-0037](adr/0037-journeys-are-not-compressed.md)).
 
 Most of the binary's size beyond the demo's comes from the Postgres
 driver, pgx, and the `golang.org/x/text` it draws in; the JSON schema

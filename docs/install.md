@@ -136,6 +136,8 @@ metrics:
 - Requests cross the cluster's network in clear between the gateway and the
   pods, with the senders' tokens in them. Use a network that encrypts traffic
   between nodes if others can read it.
+- **The gateway must not compress `web`'s answers under `/api/`**
+  ([operate.md](operate.md#behind-a-proxy-or-a-gateway)).
 - `intake`'s route carries only `POST /api/v1/lineage`. Engines in the same
   cluster can use the Service, `http://saravus-intake.saravus.svc`.
 
@@ -163,5 +165,7 @@ login does not allow: the provider sends browsers back to `login.publicURL`.
 ## Without Kubernetes
 
 The binary is the same. Run `saravus intake` and `saravus web` behind a proxy
-that ends TLS, with `SARAVUS_DATABASE_URL` in their environment.
+that ends TLS, with `SARAVUS_DATABASE_URL` in their environment. The proxy
+must not compress `web`'s answers under `/api/`
+([operate.md](operate.md#behind-a-proxy-or-a-gateway)).
 [architecture.md](architecture.md) lists their flags.
