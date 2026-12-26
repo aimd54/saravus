@@ -87,6 +87,13 @@ expect() {
   [[ "$got" == "$2" ]] || die "$1: the answer is $got, want $2"
   log "$1: $got"
 }
+# allowed WHAT NAMESPACE URL: a node can apply a policy, or route to a new pod,
+# a moment after the pod is ready.
+allowed() {
+  answers() { [[ "$(status "$1" "$2")" == 200 ]]; }
+  until_true "$1" 30 answers "$2" "$3"
+  log "$1: 200"
+}
 sql() { kc -n postgres exec -i deployment/postgres -- psql -qtAX -v ON_ERROR_STOP=1 -U postgres -d saravus -c "$1"; }
 pods() { kc -n saravus get pods -l "app.kubernetes.io/component=$1" --field-selector=status.phase=Running -o jsonpath="$2"; }
 settings=(-f hack/chart/values/e2e.yaml --set image.tag=one)
@@ -151,7 +158,17 @@ nodes="$(pods intake '{range .items[*]}{.spec.nodeName}{"\n"}{end}' | sort -u | 
 
 log "one event, with the token of a ServiceAccount"
 client team-sales sh -c 'cat >/tmp/flow.sh' <"$E2E/flow.sh"
-answer="$(client team-sales curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' "$INTAKE/api/v1/lineage")"
+# unsigned URL: the answer to an event without a token.
+unsigned() { client team-sales curl -s -o /dev/null --connect-timeout 2 -m 5 -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' "$1/api/v1/lineage"; }
+# A pod is ready a moment before each node lets connections through to it.
+reached() {
+  local url
+  for url in $(pods intake '{range .items[*]}http://{.status.podIP}:8081{"\n"}{end}') "$INTAKE"; do
+    [[ "$(unsigned "$url")" =~ ^[1-5] ]] || return 1
+  done
+}
+until_true "intake's pods and Service" 60 reached
+answer="$(unsigned "$INTAKE")" || die "without a token: no answer"
 [[ "$answer" == 401 ]] || die "without a token: the answer is $answer, want 401"
 # flow WRITER: send events until /tmp/stop exists.
 flow() { client team-sales sh -c "rm -f /tmp/stop; sh /tmp/flow.sh $1 $INTAKE/api/v1/lineage"; }
@@ -173,7 +190,7 @@ done
 client gateway curl -sf "$WEB/" | grep -q '<script type="module"' || die "the interface is not served"
 
 log "an upgrade while events flow"
-pods intake '{range .items[*]}{.metadata.name}{"\n"}{end}' | sort >"$RUN/before"
+for role in intake web; do pods "$role" '{range .items[*]}{.metadata.name}{"\n"}{end}'; done >"$RUN/before"
 flow 1 & one=$!
 flow 2 & two=$!
 until_true "events" 30 client team-sales sh -c 'test -s /tmp/flow.1 && test -s /tmp/flow.2'
@@ -186,7 +203,7 @@ start="$(sent)"
 } >"$RUN/saravus.yaml"
 settings+=(--set image.tag=two --set-file "config=${RUN#"$ROOT/"}/saravus.yaml")
 upgrade
-old_gone() { kc -n saravus get pods -o name >"$RUN/after" && grep -q intake "$RUN/after" && ! grep -qFf "$RUN/before" "$RUN/after"; }
+old_gone() { kc -n saravus get pods -o name >"$RUN/after" && grep -q intake "$RUN/after" && grep -q web "$RUN/after" && ! grep -qFf "$RUN/before" "$RUN/after"; }
 until_true "the old pods gone" 60 old_gone
 end="$(sent)"
 client team-sales touch /tmp/stop
@@ -204,10 +221,10 @@ log "$((end - start)) events sent during the upgrade, all $recorded recorded"
 log "the network policies"
 intake_pod="$(pods intake '{.items[0].status.podIP}')"
 web_pod="$(pods web '{.items[0].status.podIP}')"
-expect "a sender's namespace to intake" 200 team-sales "$INTAKE/healthz"
-expect "the gateway's namespace to web" 200 gateway "$WEB/healthz"
-expect "Prometheus' namespace to intake's metrics" 200 monitoring "http://$intake_pod:9091/metrics"
-expect "Prometheus' namespace to web's metrics" 200 monitoring "http://$web_pod:9091/metrics"
+allowed "a sender's namespace to intake" team-sales "$INTAKE/healthz"
+allowed "the gateway's namespace to web" gateway "$WEB/healthz"
+allowed "Prometheus' namespace to intake's metrics" monitoring "http://$intake_pod:9091/metrics"
+allowed "Prometheus' namespace to web's metrics" monitoring "http://$web_pod:9091/metrics"
 # refused STATUS: what the namespaces that are not allowed get.
 refused() {
   expect "another namespace to intake" "$1" stranger "$INTAKE/healthz"
