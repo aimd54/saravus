@@ -78,7 +78,7 @@ body {
 .sv-app { display: flex; height: 100%; }
 .sv-rail { width: 52px; flex: none; background: var(--sv-rail); border-right: 1px solid var(--sv-border); display: flex;
   flex-direction: column; align-items: center; gap: 14px; padding: 12px 0; }
-.sv-rail-mark { color: var(--sv-accent); display: flex; margin-bottom: 6px; }
+.sv-rail-mark { color: var(--sv-text); display: flex; margin-bottom: 6px; }
 .sv-rail button { color: var(--sv-muted); display: flex; padding: 6px; border-radius: 7px; background: transparent; border: 0; cursor: pointer; }
 .sv-rail button[aria-current='page'] { color: var(--sv-accent); background: var(--sv-surface); }
 .sv-rail button:disabled { opacity: 0.35; cursor: default; }

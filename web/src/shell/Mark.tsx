@@ -1,14 +1,14 @@
 // Copyright The saravus Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The confluence: two headstreams joining into one stream that widens to a
-// round mouth. It takes the current text colour.
+// A river that winds as an S from its source to its destination. The river
+// takes the current text colour, the destination the accent.
 export function Mark({ size = 26 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" role="img" aria-label="saravus">
-      <path d="M4 8.5 C10.5 8.5 11.5 16 17.5 16" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" />
-      <path d="M4 23.5 C10.5 23.5 11.5 16 17.5 16" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" />
-      <path d="M15 13.8 L27 12.9 A3.1 3.1 0 0 1 27 19.1 L15 18.2 Z" fill="currentColor" />
+      <path d="M9 25H19.5A4.5 4.5 0 0 0 19.5 16H12.5A4.5 4.5 0 0 1 12.5 7H23" fill="none" stroke="currentColor" strokeWidth="3.2" />
+      <rect x="3" y="21.5" width="7" height="7" rx="2" fill="currentColor" />
+      <rect x="22" y="3.5" width="7" height="7" rx="2" fill="var(--sv-accent)" />
     </svg>
   );
 }

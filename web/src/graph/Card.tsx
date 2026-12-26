@@ -1,7 +1,7 @@
 // Copyright The saravus Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { ArrowLeft, Route } from 'lucide-react';
+import { ArrowLeft, Waypoints } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import type { Hop, Side, State } from '../api/types';
 import { opens } from '../links';
@@ -118,7 +118,7 @@ export function Card(p: CardProps) {
 
       {p.own && !p.unfolded && (
         <a className={`sv-chip sv-chip-${p.own.side === 'upstream' ? 'up' : 'down'} sv-own`} href={p.own.href} aria-label={journeyLabel(hop)}
-          onClick={(e) => follow(e, p.own!.href)}><Route size={9} aria-hidden="true" />journey</a>
+          onClick={(e) => follow(e, p.own!.href)}><Waypoints size={9} aria-hidden="true" />journey</a>
       )}
 
       <div className="sv-compact" style={{ paddingLeft: pad.left, paddingRight: pad.right }} aria-hidden={p.unfolded}>
