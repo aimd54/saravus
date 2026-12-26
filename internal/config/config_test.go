@@ -42,6 +42,9 @@ func TestTheExampleLoads(t *testing.T) {
 	if c.Health != (config.Health{TimeZone: "Europe/Paris", Deviations: 3, MinTolerance: 10 * time.Minute, FadeAfter: 7 * 24 * time.Hour}) {
 		t.Fatalf("health %+v", c.Health)
 	}
+	if r := c.Retention; *r.RawEventsDays != 14 || *r.RunsDays != 90 || *r.HopsDays != 400 {
+		t.Fatalf("retention %d, %d, %d", *r.RawEventsDays, *r.RunsDays, *r.HopsDays)
+	}
 	if r := c.Relay; r == nil || r.JobNamespace != "trino" || r.DatasetNamespace != "trino://trino.internal:8080" || r.Users["etl"] != "team-ingest" {
 		t.Fatalf("relay %+v", r)
 	} else if d := r.Dashboards; d == nil || d.JobNamespace != "dashboards" || !slices.Equal(d.Principals, []string{"superset"}) || len(d.List) != 1 || d.MaxOthers != 1000 {
@@ -108,6 +111,31 @@ func TestLoginRefuses(t *testing.T) {
 	}
 }
 
+// days are the day counts of a file, raw events, runs and hops.
+func days(t *testing.T, file string) [3]int {
+	t.Helper()
+	c, err := config.Parse([]byte(file))
+	if err != nil {
+		t.Fatalf("%q: %v", file, err)
+	}
+	return [3]int{*c.Retention.RawEventsDays, *c.Retention.RunsDays, *c.Retention.HopsDays}
+}
+
+func TestRetentionFillsWhatIsLeftOut(t *testing.T) {
+	for file, want := range map[string][3]int{
+		"":             {14, 90, 400},
+		"retention:\n": {14, 90, 400},
+		"retention: {rawEventsDays: 1, runsDays: 7, hopsDays: 35}\n":            {1, 7, 35},
+		"retention: {runsDays: 365}\n":                                          {14, 365, 400},
+		"retention: {hopsDays: 36500, runsDays: 36500, rawEventsDays: 90}\n":    {90, 36500, 36500},
+		"retention: {hopsDays: 60, runsDays: 60}\nhealth: {fadeAfter: 1440h}\n": {14, 60, 60},
+	} {
+		if got := days(t, file); got != want {
+			t.Errorf("%q: %v, want %v", file, got, want)
+		}
+	}
+}
+
 func TestDefaults(t *testing.T) {
 	c, err := config.Parse([]byte("senders:\n  - {issuer: https://sso.internal, audience: saravus, kind: person}\n"))
 	if err != nil {
@@ -142,6 +170,20 @@ func TestRefused(t *testing.T) {
 		{"health: {deviations: -1}\n", "health.deviations"},
 		{"health: {minTolerance: -1m}\n", "health.minTolerance"},
 		{"health: {fadeAfter: -1h}\n", "health.fadeAfter"},
+		{"retention: {rawEventsDays: -1}\n", "retention.rawEventsDays -1: from 1 to 90"},
+		{"retention: {rawEventsDays: 0}\n", "retention.rawEventsDays 0: from 1 to 90"},
+		{"retention: {rawEventsDays: 91}\n", "retention.rawEventsDays 91: from 1 to 90"},
+		{"retention: {runsDays: 6}\n", "retention.runsDays 6: at least 7"},
+		{"retention: {runsDays: 0}\n", "retention.runsDays 0: at least 7"},
+		{"retention: {hopsDays: 34, runsDays: 7}\n", "retention.hopsDays 34: at least 35, or monthly jobs leave their journeys between two runs"},
+		{"retention: {hopsDays: 0}\n", "retention.hopsDays 0: at least 35"},
+		{"retention: {hopsDays: 60}\n", "retention.hopsDays 60: at least runsDays, 90, since runs go with their job"},
+		{"retention: {runsDays: 401}\n", "retention.hopsDays 400: at least runsDays, 401"},
+		{"retention: {hopsDays: 40, runsDays: 7}\nhealth: {fadeAfter: 1440h}\n", "retention.hopsDays 40: at least health.fadeAfter, 1440h"},
+		{"retention: {hopsDays: 200000}\n", "retention.hopsDays 200000: at most 36500"},
+		{"retention: {runsDays: 200000, hopsDays: 200000}\n", "retention.runsDays 200000: at least 7, and at most 36500"},
+		{"retention: {runsDays: 90d}\n", "cannot unmarshal"},
+		{"retention: {eventsDays: 3}\n", "field eventsDays not found"},
 		{"metrics: {url: http://metrics.internal}\n", "metrics.url \"http://metrics.internal\" must use https"},
 		{"metrics:\n  streams: {alerts: 'ALERTS'}\n", "metrics.url is required"},
 		{"metrics:\n  url: https://m.internal\n  topics: {lag: 'x{a=\"{{job.id}}\"}'}\n", `metrics.topics.lag: no placeholder "job.id"`},

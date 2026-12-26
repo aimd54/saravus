@@ -19,7 +19,7 @@ import (
 const day = 24 * time.Hour
 
 // Keep is how long the tests keep things when they do not say otherwise.
-var Keep = store.DefaultRetention()
+var Keep = store.Retention{Events: 14 * day, Runs: 90 * day, Hops: 400 * day}
 
 var pruneTests = []struct {
 	name string

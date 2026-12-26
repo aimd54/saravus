@@ -91,7 +91,7 @@ func newIntakeCmd() *cobra.Command {
 				started.Store(true)
 				m.Started()
 				var tasks sync.WaitGroup
-				tasks.Go(func() { prune(ctx, kept, store.DefaultRetention(), log) })
+				tasks.Go(func() { prune(ctx, kept, retention(cfg.Retention), log) })
 				tasks.Go(func() { rotate(ctx, kept, log) })
 				tasks.Wait()
 				return nil
@@ -108,9 +108,32 @@ func newIntakeCmd() *cobra.Command {
 	return cmd
 }
 
+// day is as long whatever the time zone, as the store has times in UTC.
+const day = 24 * time.Hour
+
+func retention(r config.Retention) store.Retention {
+	return store.Retention{
+		Events: time.Duration(*r.RawEventsDays) * day,
+		Runs:   time.Duration(*r.RunsDays) * day,
+		Hops:   time.Duration(*r.HopsDays) * day,
+	}
+}
+
+// announce says what goes before any of it does.
+func announce(keep store.Retention, now time.Time, log *slog.Logger) {
+	before := func(d time.Duration) string { return now.Add(-d).UTC().Format(time.RFC3339) }
+	log.Info("about to remove what is older than its limit, now and every hour", "events_before", before(keep.Events),
+		"runs_before", before(keep.Runs), "runs_kept_of_each_job", store.KeptRuns, "hops_unseen_since", before(keep.Hops))
+	if keep.Hops < 367*day {
+		log.Warn("retention.hopsDays is under 367: a job that runs once a year leaves its journey between two runs, and another team can take its name",
+			"hopsDays", int(keep.Hops/day))
+	}
+}
+
 // prune removes what is past retention, now and every hour, unless another
 // process does.
 func prune(ctx context.Context, st store.Store, keep store.Retention, log *slog.Logger) {
+	announce(keep, time.Now(), log)
 	t := time.NewTicker(time.Hour)
 	defer t.Stop()
 	for {

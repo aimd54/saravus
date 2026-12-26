@@ -73,12 +73,6 @@ type Retention struct {
 	Hops time.Duration
 }
 
-// DefaultRetention is what the configuration does not change.
-func DefaultRetention() Retention {
-	const day = 24 * time.Hour
-	return Retention{Events: 14 * day, Runs: 365 * day, Hops: 400 * day}
-}
-
 const (
 	// JudgedRuns is how many of a job's outermost runs its state is read
 	// from: three times those a cadence is learned from.

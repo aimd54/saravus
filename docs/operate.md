@@ -67,7 +67,16 @@ an index takes to build on a large table. A Deployment reports that it is not
 progressing after 10 minutes, and `helm --wait` gives up at its `--timeout`;
 neither stops the migration.
 
+**From a version without `retention`:** it kept runs for a year. The first
+`intake` that starts with the new one removes runs older than 90 days, but for
+the last 84 of each job. Set `runsDays: 365` in the same upgrade to keep them.
+
 ## Going back
+
+A version refuses a configuration with a section it does not know, such as
+`retention` before the version that brought it. `helm rollback` brings back the
+configuration of the release it returns to. With `helm upgrade` to an older
+version, remove the section first.
 
 The version before runs on the schema of the next minor one, so `helm
 rollback saravus` is enough after an upgrade by one minor version. If a
@@ -110,6 +119,32 @@ again. If you keep the engines' logs with OpenLineage's console transport,
 `saravus replay` sends the events in them; an event that is already recorded
 changes nothing.
 
+## How long things are kept
+
+The `retention` section of the configuration sets three limits, in whole days,
+and [saravus.example.yaml](saravus.example.yaml) says what each is for:
+
+| Setting | Default | From | What goes |
+|---|---:|---:|---|
+| `rawEventsDays` | 14 | 1 | the events as they came |
+| `runsDays` | 90 | 7 | runs, but not the last 84 of each job, nor one that another run names as its parent |
+| `hopsDays` | 400 | 35 | jobs, datasets and edges that no event has named since, but not a stream that has not ended |
+
+`intake` removes what is past them at start and once an hour. Before it does,
+it logs the three dates that this comes to: look for `about to remove` in its
+log.
+
+**A shorter limit cannot be undone.** What it removes is only in a backup, so
+make one first. A large backlog goes in small steps, which can take hours, and
+events are recorded meanwhile.
+
+Postgres uses the space of deleted rows again, and does not give it back to the
+disk. After a much shorter limit, `VACUUM FULL runs` does, and `intake` stops
+recording events for as long as it works.
+
+**A longer limit** keeps what is there from now on. Nothing that has gone
+returns.
+
 ## When a node is lost or drained
 
 `intake` has two replicas on two nodes where it can, and a disruption budget
@@ -124,5 +159,4 @@ store. Events are recorded meanwhile.
 - `web`: raise `web.resources`. Its memory grows with the number of hops,
   which [ADR-0022](adr/0022-the-graph-in-memory.md) measures. A second replica
   is not possible, since sessions are in memory.
-- Raw events are kept for 14 days, and an hourly task in `intake` removes older
-  ones.
+- The database: [the limits](#how-long-things-are-kept) set how large it grows.

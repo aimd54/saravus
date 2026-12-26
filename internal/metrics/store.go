@@ -21,6 +21,9 @@ const pingEvery = 10 * time.Second
 type Postgres interface {
 	store.Store
 	Rotate(ctx context.Context) error
+	// OldestEvent is when the oldest raw event was received, and zero when
+	// there is none.
+	OldestEvent(ctx context.Context) (time.Time, error)
 	Pool() postgres.Pool
 }
 
@@ -42,6 +45,19 @@ func (m *Metrics) Recording(ctx context.Context, st Postgres) Postgres {
 		last: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "saravus_store_task_last_success_timestamp_seconds", Help: "When a regular task last succeeded in this process; 0 before that.",
 		}, []string{"task"}),
+		pruned: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "saravus_store_pruned_total", Help: "Rows removed for being past retention.",
+		}, []string{"data"}),
+		kept: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "saravus_store_retention_seconds", Help: "How long each kind of data is kept; 0 before the first pruning.",
+		}, []string{"data"}),
+		oldest: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "saravus_store_oldest_event_timestamp_seconds", Help: "When the oldest raw event was received, read after each pruning; 0 without one.",
+		}),
+	}
+	for _, d := range removed(store.Pruned{}, store.Retention{}) {
+		r.pruned.WithLabelValues(d.data)
+		r.kept.WithLabelValues(d.data)
 	}
 	for _, task := range []string{prune, rotate} {
 		r.last.WithLabelValues(task)
@@ -49,7 +65,7 @@ func (m *Metrics) Recording(ctx context.Context, st Postgres) Postgres {
 			r.runs.WithLabelValues(task, result)
 		}
 	}
-	m.reg.MustRegister(r.record, r.runs, r.last)
+	m.reg.MustRegister(r.record, r.runs, r.last, r.pruned, r.kept, r.oldest)
 	return r
 }
 
@@ -65,6 +81,22 @@ type recording struct {
 	record prometheus.Histogram
 	runs   *prometheus.CounterVec
 	last   *prometheus.GaugeVec
+	pruned *prometheus.CounterVec
+	kept   *prometheus.GaugeVec
+	oldest prometheus.Gauge
+}
+
+type removal struct {
+	data string
+	n    int64
+	kept time.Duration
+}
+
+// removed lists each kind of data, how much of it p counts, and how long it
+// is kept.
+func removed(p store.Pruned, keep store.Retention) []removal {
+	return []removal{{"events", p.Events, keep.Events}, {"runs", p.Runs, keep.Runs},
+		{"edges", p.Edges, keep.Hops}, {"jobs", p.Jobs, keep.Hops}, {"datasets", p.Datasets, keep.Hops}}
 }
 
 func (r *recording) Record(ctx context.Context, rec store.Record) (bool, error) {
@@ -75,9 +107,20 @@ func (r *recording) Record(ctx context.Context, rec store.Record) (bool, error) 
 }
 
 func (r *recording) Prune(ctx context.Context, now time.Time, keep store.Retention) (store.Pruned, error) {
+	for _, d := range removed(store.Pruned{}, keep) {
+		r.kept.WithLabelValues(d.data).Set(d.kept.Seconds())
+	}
 	p, err := r.Postgres.Prune(ctx, now, keep)
+	for _, d := range removed(p, keep) {
+		r.pruned.WithLabelValues(d.data).Add(float64(d.n))
+	}
 	if !errors.Is(err, store.ErrPruning) {
 		r.ran(ctx, prune, err)
+	}
+	if at, err := r.OldestEvent(ctx); err == nil && at.IsZero() {
+		r.oldest.Set(0)
+	} else if err == nil {
+		r.oldest.Set(float64(at.UnixMilli()) / 1000)
 	}
 	return p, err
 }

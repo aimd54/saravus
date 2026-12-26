@@ -57,6 +57,7 @@ ownership:
   people: [{match: '^/?team-(.+)$', team: 'team-$1'}]
   personJobs: [{match: '^team-(.+)$', team: 'team-$1'}]
 health: {fadeAfter: 876000h}
+retention: {hopsDays: 36500}
 login: {issuer: %q, clientID: saravus, publicURL: %q, assertionFile: %q}
 relay: {target: %q, tokenFile: %q, jobNamespace: canary-queries, datasetNamespace: 'trino://canary.internal:8080'}
 `, iss.URL, people.URL, login.Issuer, login.PublicURL, login.AssertionFile, target, token))

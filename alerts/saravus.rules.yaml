@@ -92,6 +92,17 @@ groups:
           summary: 'Old events and runs are not being removed'
           description: 'No intake has pruned the store for over 3 hours, so the database grows past its retention.'
           runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravusnotpruned
+      - alert: SaravusPastRetention
+        expr: |-
+          min without (instance, pod) (
+            time() - (saravus_store_oldest_event_timestamp_seconds > 0) - ignoring (data) saravus_store_retention_seconds{data="events"}
+          ) > 2 * 86400
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: 'Raw events are there past their limit'
+          description: 'The oldest raw event is more than 2 days older than retention.rawEventsDays allows, though intake prunes every hour.'
+          runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravuspastretention
       - alert: SaravusChangesNotRotated
         expr: time() - max without (instance, pod) (saravus_store_task_last_success_timestamp_seconds{task="rotate"}) > 15 * 60
         for: 5m

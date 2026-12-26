@@ -29,6 +29,7 @@ import (
 	"github.com/aimd54/saravus/internal/config"
 	"github.com/aimd54/saravus/internal/intake"
 	"github.com/aimd54/saravus/internal/journey"
+	"github.com/aimd54/saravus/internal/lineage"
 	"github.com/aimd54/saravus/internal/metrics"
 	"github.com/aimd54/saravus/internal/owner"
 	"github.com/aimd54/saravus/internal/relay"
@@ -81,9 +82,16 @@ type fakePG struct {
 	*memory.Store
 	err  error
 	away atomic.Bool
+	// oldest is when the oldest event was received; unread says why nothing
+	// tells.
+	oldest time.Time
+	unread error
+	// some is what a pass that fails has removed.
+	some store.Pruned
 }
 
-func (f *fakePG) Rotate(context.Context) error { return f.err }
+func (f *fakePG) OldestEvent(context.Context) (time.Time, error) { return f.oldest, f.unread }
+func (f *fakePG) Rotate(context.Context) error                   { return f.err }
 func (f *fakePG) Pool() postgres.Pool {
 	return postgres.Pool{InUse: 3, Idle: 1, Max: 8, Waited: 1500 * time.Millisecond}
 }
@@ -95,7 +103,7 @@ func (f *fakePG) Ping(context.Context) error {
 }
 func (f *fakePG) Prune(ctx context.Context, now time.Time, keep store.Retention) (store.Pruned, error) {
 	if f.err != nil {
-		return store.Pruned{}, f.err
+		return f.some, f.err
 	}
 	return f.Store.Prune(ctx, now, keep)
 }
@@ -206,14 +214,25 @@ func TestTheSeriesOfEachRole(t *testing.T) {
 			events + `{outcome="refused",reason="unread_body"}`,
 			events + `{outcome="refused",reason="unstorable"}`,
 			events + `{outcome="stored",reason=""}`,
+			`saravus_store_oldest_event_timestamp_seconds`,
 			`saravus_store_pool_connections{state="idle"}`,
 			`saravus_store_pool_connections{state="in_use"}`,
 			`saravus_store_pool_max_connections`,
 			`saravus_store_pool_wait_seconds_total`,
+			`saravus_store_pruned_total{data="datasets"}`,
+			`saravus_store_pruned_total{data="edges"}`,
+			`saravus_store_pruned_total{data="events"}`,
+			`saravus_store_pruned_total{data="jobs"}`,
+			`saravus_store_pruned_total{data="runs"}`,
 			`saravus_store_reachable`,
 			`saravus_store_record_duration_seconds_bucket`,
 			`saravus_store_record_duration_seconds_count`,
 			`saravus_store_record_duration_seconds_sum`,
+			`saravus_store_retention_seconds{data="datasets"}`,
+			`saravus_store_retention_seconds{data="edges"}`,
+			`saravus_store_retention_seconds{data="events"}`,
+			`saravus_store_retention_seconds{data="jobs"}`,
+			`saravus_store_retention_seconds{data="runs"}`,
 			`saravus_store_task_last_success_timestamp_seconds{task="prune"}`,
 			`saravus_store_task_last_success_timestamp_seconds{task="rotate"}`,
 			`saravus_store_task_runs_total{result="failed",task="prune"}`,
@@ -322,11 +341,11 @@ func TestIntakeCountsWhatItsStoreDoes(t *testing.T) {
 		t.Errorf("last rotated at %v, now %v", rotated, before)
 	}
 	pg.err = store.ErrUnavailable
-	if _, err := st.Prune(ctx, time.Now(), store.DefaultRetention()); !errors.Is(err, store.ErrUnavailable) {
+	if _, err := st.Prune(ctx, time.Now(), storetest.Keep); !errors.Is(err, store.ErrUnavailable) {
 		t.Fatalf("pruned: %v", err)
 	}
 	pg.err = store.ErrPruning
-	if _, err := st.Prune(ctx, time.Now(), store.DefaultRetention()); !errors.Is(err, store.ErrPruning) {
+	if _, err := st.Prune(ctx, time.Now(), storetest.Keep); !errors.Is(err, store.ErrPruning) {
 		t.Fatalf("pruned beside another process: %v", err)
 	}
 	pg.err = store.ErrUnavailable
@@ -340,6 +359,57 @@ func TestIntakeCountsWhatItsStoreDoes(t *testing.T) {
 		`saravus_store_task_last_success_timestamp_seconds{task="prune"}`:  0,
 		`saravus_store_task_last_success_timestamp_seconds{task="rotate"}`: rotated,
 	})
+}
+
+// What a pass removed is counted, whether or not it went to its end, and the
+// oldest event is read after it.
+func TestIntakeCountsWhatItRemoves(t *testing.T) {
+	ctx, now := context.Background(), time.Now()
+	const day = 24 * time.Hour
+	m, pg := metrics.New("intake"), &fakePG{Store: memory.New(), oldest: time.UnixMilli(1_800_000_000_250)}
+	st := m.Recording(ctx, pg)
+	table := lineage.Ref{Namespace: "lake", Name: "orders"}
+	if stored, err := st.Record(ctx, store.Record{Key: "k", ReceivedAt: now, Time: now, Sender: "s", Team: "team-sales",
+		Job:      &store.JobClaim{Ref: lineage.Ref{Namespace: "shared", Name: "daily"}, Kind: store.Batch},
+		Run:      &store.RunUpdate{ID: storetest.RunID(1), Type: lineage.Complete},
+		Datasets: []store.Dataset{{Ref: table, Team: "team-sales"}}, Edges: []store.EdgeClaim{{Dataset: table, Access: store.Writes}},
+	}); !stored || err != nil {
+		t.Fatalf("recorded %v, %v", stored, err)
+	}
+	keep := store.Retention{Events: day, Runs: 7 * day, Hops: 35 * day}
+	want(t, "before any pass", scrape(t, m), map[string]float64{
+		`saravus_store_pruned_total{data="events"}`: 0, `saravus_store_pruned_total{data="datasets"}`: 0,
+		"saravus_store_oldest_event_timestamp_seconds": 0,
+	})
+	p, err := st.Prune(ctx, now.Add(10000*day), keep)
+	if err != nil || p.Events != 1 || p.Jobs == 0 || p.Datasets == 0 || p.Edges == 0 {
+		t.Fatalf("pruned %+v, %v", p, err)
+	}
+	counted := map[string]float64{
+		`saravus_store_pruned_total{data="events"}`:        1,
+		`saravus_store_pruned_total{data="runs"}`:          float64(p.Runs),
+		`saravus_store_pruned_total{data="edges"}`:         float64(p.Edges),
+		`saravus_store_pruned_total{data="jobs"}`:          float64(p.Jobs),
+		`saravus_store_pruned_total{data="datasets"}`:      float64(p.Datasets),
+		`saravus_store_retention_seconds{data="events"}`:   86400,
+		`saravus_store_retention_seconds{data="runs"}`:     7 * 86400,
+		`saravus_store_retention_seconds{data="edges"}`:    35 * 86400,
+		`saravus_store_retention_seconds{data="jobs"}`:     35 * 86400,
+		`saravus_store_retention_seconds{data="datasets"}`: 35 * 86400,
+		"saravus_store_oldest_event_timestamp_seconds":     1_800_000_000.25,
+	}
+	want(t, "after a pass", scrape(t, m), counted)
+
+	// A pass that fails has removed something all the same.
+	pg.err, pg.some, pg.unread = store.ErrUnavailable, store.Pruned{Runs: 5}, store.ErrUnavailable
+	if _, err := st.Prune(ctx, now, keep); err == nil {
+		t.Fatal("no error")
+	}
+	counted[`saravus_store_pruned_total{data="runs"}`] += 5
+	want(t, "after a pass cut short, and no answer on the oldest event", scrape(t, m), counted)
+	pg.oldest, pg.unread = time.Time{}, nil
+	_, _ = st.Prune(ctx, now, keep)
+	want(t, "without an event", scrape(t, m), map[string]float64{"saravus_store_oldest_event_timestamp_seconds": 0})
 }
 
 // A ping every 10 seconds says whether the store answers, with nobody

@@ -540,4 +540,16 @@ ORDER BY received_at DESC, key COLLATE "C" DESC LIMIT $1`, limit)
 	return out, classify(err)
 }
 
+// OldestEvent is when the oldest raw event was received, and zero when there
+// is none.
+func (s *Store) OldestEvent(ctx context.Context) (time.Time, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	var at *time.Time
+	if err := s.pool.QueryRow(ctx, "SELECT min(received_at) FROM events").Scan(&at); err != nil || at == nil {
+		return time.Time{}, classify(err)
+	}
+	return utc(*at), nil
+}
+
 var _ store.Store = (*Store)(nil)

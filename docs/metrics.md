@@ -48,6 +48,9 @@ serves nothing but the page, so it can be one that Prometheus reaches.
 | intake | `saravus_store_record_duration_seconds` | none | how long saving one event takes, with its wait for the events before it, failures included |
 | intake | `saravus_store_task_runs_total` | `task`, `result` | whether pruning and rotating succeed |
 | intake | `saravus_store_task_last_success_timestamp_seconds` | `task` | when each last did; 0 if never since the start |
+| intake | `saravus_store_pruned_total` | `data` | how much was removed for being past its limit |
+| intake | `saravus_store_retention_seconds` | `data` | how long each kind of data is kept, from the `retention` section; 0 before the first pruning |
+| intake | `saravus_store_oldest_event_timestamp_seconds` | none | when the oldest raw event was received, read after each pruning; 0 without one |
 | web | `saravus_web_draw_duration_seconds` | `view` | how long drawing takes |
 | web | `saravus_web_draw_failures_total` | `view`, `reason` | what could not be drawn |
 | web | `saravus_web_streams` | none | how many live streams are open |
@@ -71,7 +74,8 @@ duration is only the time they waited. A journey that web built and
 found unfit to serve counts as a failure. A question for a hop that does not
 exist, or that the person may not see, is in no `saravus_web_draw_*` measure and opens no stream.
 A drawing fails for the `reason` `store_unreachable`, `not_loaded` before the
-first load is over, or `other`. `task` is `prune` or `rotate`. With several replicas of intake,
+first load is over, or `other`. `task` is `prune` or `rotate`, and `data` is
+`events`, `runs`, `edges`, `jobs` or `datasets`. With several replicas of intake,
 one prunes at a time, and the others count nothing for it. The relay's `verdict` values are the names of its counts on
 `GET /status`.
 
@@ -259,6 +263,16 @@ alert then fires while the database shrinks.
 
 First: read the lines `pruning failed` in intake's log, which say what could
 not be removed and why.
+
+### SaravusPastRetention
+
+The oldest raw event is over 2 days past `retention.rawEventsDays`. This looks
+at what the store holds, so it fires even if the pruning reports success. It
+can fire after the limit was made much shorter, until what is past it has gone.
+
+First: see whether `saravus_store_pruned_total{data="events"}` grows. If it
+does not, read the lines about pruning in intake's log, and look in
+`pg_stat_activity` for a session that holds a lock on the events.
 
 ### SaravusChangesNotRotated
 

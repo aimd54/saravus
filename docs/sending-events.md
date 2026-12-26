@@ -202,7 +202,7 @@ And this is one that failed:
   [links](links.md) only for Airflow, Flink, Spark and Trino. For another
   tool, use `{{run.id}}` or `{{job.name}}`.
 - Schemas, column lineage and `symlinks` are not shown or used. They stay in
-  the stored event, which is kept for 14 days.
+  the stored event, which is kept for 14 days unless `retention` says otherwise.
 
 ## Streams, queues and dashboards
 

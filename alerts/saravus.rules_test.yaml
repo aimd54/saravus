@@ -197,6 +197,39 @@ tests:
       - eval_time: 5h
         alertname: SaravusChangesNotRotated
         exp_alerts: []
+  # The clock starts at 0, so a limit of a day is passed after 3 days.
+  - name: 'the oldest event stays; then one intake sees it gone'
+    interval: 1m
+    input_series:
+      - {series: 'saravus_store_oldest_event_timestamp_seconds{instance="a", job="saravus"}', values: '3600x7200'}
+      - {series: 'saravus_store_oldest_event_timestamp_seconds{instance="b", job="saravus"}', values: '3600x4800 280000x2400'}
+      - {series: 'saravus_store_retention_seconds{data="events", instance="a", job="saravus"}', values: '86400x7200'}
+      - {series: 'saravus_store_retention_seconds{data="events", instance="b", job="saravus"}', values: '86400x7200'}
+      - {series: 'saravus_store_retention_seconds{data="runs", instance="a", job="saravus"}', values: '0x7200'}
+    alert_rule_test:
+      - eval_time: 73h
+        alertname: SaravusPastRetention
+        exp_alerts: []
+      - eval_time: 76h
+        alertname: SaravusPastRetention
+        exp_alerts:
+          - exp_labels: {severity: warning, job: saravus}
+            exp_annotations:
+              summary: 'Raw events are there past their limit'
+              description: 'The oldest raw event is more than 2 days older than retention.rawEventsDays allows, though intake prunes every hour.'
+              runbook_url: https://github.com/aimd54/saravus/blob/main/docs/metrics.md#saravuspastretention
+      - eval_time: 90h
+        alertname: SaravusPastRetention
+        exp_alerts: []
+  - name: 'there is no raw event'
+    interval: 1m
+    input_series:
+      - {series: 'saravus_store_oldest_event_timestamp_seconds{instance="a", job="saravus"}', values: '0x7200'}
+      - {series: 'saravus_store_retention_seconds{data="events", instance="a", job="saravus"}', values: '86400x7200'}
+    alert_rule_test:
+      - eval_time: 100h
+        alertname: SaravusPastRetention
+        exp_alerts: []
   - name: 'one intake prunes every hour; neither rotates'
     interval: 1m
     input_series:

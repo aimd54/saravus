@@ -155,6 +155,23 @@ intake:
     perSecond: 20
     burst: 100
 
+# How long intake keeps what it records, in whole days. It removes what is
+# older once an hour, and at start, for good: after a limit is made shorter,
+# only a backup has what it removed. To keep a year of runs, set runsDays to
+# 365. Two intakes with different files go by the shorter limit.
+retention:
+  # The events as they came, to look into a sender's by hand; 1 to 90.
+  rawEventsDays: 14
+  # Runs; at least 7. The last 84 of each job stay whatever their age, and so
+  # does a run above another one, so this changes no state, only how far back
+  # a history goes.
+  runsDays: 90
+  # Jobs, datasets and edges that no event names any more; at least 35, and
+  # runsDays and health.fadeAfter. A job that runs less often than this leaves
+  # its journey between two runs, and its name is then free for another team.
+  # A stream that has not ended stays.
+  hopsDays: 400
+
 # How hops are judged; web reads this section.
 health:
   # Where a schedule keeps its hour when the clocks change, and the zone

@@ -59,7 +59,7 @@ func TestWebServesRecordedJourneysAndSaysWhenTheStoreGoes(t *testing.T) {
 	// The history is of 2026-11, and is drawn whole only while its edges
 	// have not faded, which the file decides.
 	cfgPath := filepath.Join(t.TempDir(), "saravus.yaml")
-	if err := os.WriteFile(cfgPath, []byte("health: {fadeAfter: 876000h}\n"), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte("health: {fadeAfter: 876000h}\nretention: {hopsDays: 36500}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	url := start(t, "web", "--addr", "127.0.0.1:0", "--config", cfgPath)
@@ -163,7 +163,7 @@ func TestAnOpenJourneyFollowsWhatIsRecorded(t *testing.T) {
 	if _, err := st.Record(context.Background(), rs[0]); err != nil {
 		t.Fatal(err)
 	}
-	url := start(t, "web", "--addr", "127.0.0.1:0", "--refresh", "1h", "--config", writeConfig(t, "health: {fadeAfter: 876000h}\n"))
+	url := start(t, "web", "--addr", "127.0.0.1:0", "--refresh", "1h", "--config", writeConfig(t, "health: {fadeAfter: 876000h}\nretention: {hopsDays: 36500}\n"))
 	ready(t, url)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -212,7 +212,7 @@ func TestWebDrawsTheKindsItsFileNames(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const health = "health: {fadeAfter: 876000h}\n"
+	const health = "health: {fadeAfter: 876000h}\nretention: {hopsDays: 36500}\n"
 	for _, tc := range []struct{ file, table, topic string }{
 		{health, `"kind":"table","kindLabel":"ICEBERG TABLE"`, `"kind":"topic","kindLabel":"KAFKA TOPIC"`},
 		{health + "datasets:\n  kinds:\n    - {match: 'iceberg://.*', kind: topic, label: RABBITMQ QUEUE}\n",

@@ -35,6 +35,7 @@ type Config struct {
 	Ownership Ownership `yaml:"ownership"`
 	Datasets  Datasets  `yaml:"datasets"`
 	Intake    Intake    `yaml:"intake"`
+	Retention Retention `yaml:"retention"`
 	Health    Health    `yaml:"health"`
 	Metrics   Metrics   `yaml:"metrics"`
 	Catalog   Catalog   `yaml:"catalog"`
@@ -252,6 +253,57 @@ type Intake struct {
 	Rate          Rate  `yaml:"rate"`
 }
 
+// Retention is how long intake keeps what it records, in whole days. No field
+// is nil once the file is read: a day count left out has its default, and a 0
+// is not taken for one left out.
+type Retention struct {
+	RawEventsDays *int `yaml:"rawEventsDays"`
+	RunsDays      *int `yaml:"runsDays"`
+	HopsDays      *int `yaml:"hopsDays"`
+}
+
+const (
+	// maxRawEventsDays bounds what each event is looked up in.
+	maxRawEventsDays = 90
+	minRunsDays      = 7
+	// minHopsDays leaves room for a monthly job and a few days.
+	minHopsDays = 35
+	maxDays     = 36500
+)
+
+func (r *Retention) defaults() {
+	for _, d := range []struct {
+		days **int
+		or   int
+	}{{&r.RawEventsDays, 14}, {&r.RunsDays, 90}, {&r.HopsDays, 400}} {
+		if *d.days == nil {
+			*d.days = &d.or
+		}
+	}
+}
+
+func (r Retention) validate(fadeAfter time.Duration) (errs []error) {
+	add := func(format string, a ...any) { errs = append(errs, fmt.Errorf("retention."+format, a...)) }
+	raw, runs, hops := *r.RawEventsDays, *r.RunsDays, *r.HopsDays
+	if raw < 1 || raw > maxRawEventsDays {
+		add("rawEventsDays %d: from 1 to %d", raw, maxRawEventsDays)
+	}
+	if runs < minRunsDays || runs > maxDays {
+		add("runsDays %d: at least %d, and at most %d", runs, minRunsDays, maxDays)
+	}
+	switch {
+	case hops < minHopsDays:
+		add("hopsDays %d: at least %d, or monthly jobs leave their journeys between two runs", hops, minHopsDays)
+	case hops > maxDays:
+		add("hopsDays %d: at most %d", hops, maxDays)
+	case hops < runs:
+		add("hopsDays %d: at least runsDays, %d, since runs go with their job", hops, runs)
+	case time.Duration(hops)*24*time.Hour < fadeAfter:
+		add("hopsDays %d: at least health.fadeAfter, %v", hops, fadeAfter)
+	}
+	return errs
+}
+
 // Rate is the rate a sender may send at.
 type Rate struct {
 	PerSecond float64 `yaml:"perSecond"`
@@ -332,6 +384,7 @@ func Parse(b []byte) (Config, error) {
 	if c.Health.FadeAfter == 0 {
 		c.Health.FadeAfter = 7 * 24 * time.Hour
 	}
+	c.Retention.defaults()
 	if c.Metrics.Timeout == 0 {
 		c.Metrics.Timeout = 5 * time.Second
 	}
@@ -465,6 +518,7 @@ func (c Config) validate() error {
 	if c.Health.FadeAfter < 0 {
 		add("health.fadeAfter %v: must be positive", c.Health.FadeAfter)
 	}
+	errs = append(errs, c.Retention.validate(c.Health.FadeAfter)...)
 	errs = append(errs, c.Metrics.validate()...)
 	errs = append(errs, c.Catalog.validate()...)
 	errs = append(errs, c.validateLogin()...)

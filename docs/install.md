@@ -82,6 +82,9 @@ it. The chart mounts the files it names:
 | `login.assertionFile`, `metrics.tokenFile`, `catalog.tokenFile` | `/var/run/secrets/saravus/<file>` | an entry of `web.tokens` |
 | `login.clientSecretFile` | `/var/run/secrets/saravus/client-secret` | `web.clientSecret` |
 
+Its `retention` section says how long events, runs and jobs are kept;
+[operate.md](operate.md#how-long-things-are-kept) has the defaults.
+
 The tokens are those of the ServiceAccount `saravus-web`, for the audience
 that the entry names. A provider that accepts them as a client's assertion has
 to trust the cluster's issuer and the subject

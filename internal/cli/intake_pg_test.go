@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -20,7 +21,9 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/aimd54/saravus/internal/fixtures/recorded"
+	"github.com/aimd54/saravus/internal/lineage"
 	"github.com/aimd54/saravus/internal/sender/sendertest"
+	"github.com/aimd54/saravus/internal/store"
 	"github.com/aimd54/saravus/internal/store/postgres"
 	"github.com/aimd54/saravus/internal/store/postgres/pgtest"
 	"github.com/aimd54/saravus/internal/store/storetest"
@@ -431,6 +434,89 @@ func TestIntakeRotatesTheListOfChanges(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("%d parts, want 2", parts)
+		}
+	}
+}
+
+// Intake says what its limits remove before it removes it, and removes it at
+// start: here after the limits were a year.
+func TestIntakePrunesByTheLimitsOfItsFile(t *testing.T) {
+	ctx, db := context.Background(), pgtest.NewDB(t)
+	t.Setenv("SARAVUS_DATABASE_URL", db)
+	st, err := openStore(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	now := time.Now().UTC().Truncate(time.Minute)
+	ref := lineage.Ref{Namespace: "shared", Name: "hourly"}
+	var all []store.Record
+	// Runs four hours apart for a hundred days: 600, of which 84 are the newest
+	// 14 days.
+	for i := range 600 {
+		at := now.Add(-time.Duration(i) * 4 * time.Hour)
+		all = append(all, store.Record{Key: fmt.Sprint(i), ReceivedAt: at, Time: at, Sender: "s", Team: "team-sales", Raw: []byte("{}"),
+			Job: &store.JobClaim{Ref: ref, Kind: store.Batch}, Run: &store.RunUpdate{ID: storetest.RunID(i), Type: lineage.Complete}})
+	}
+	for _, o := range st.RecordAll(ctx, all) {
+		if o.Err != nil || !o.Stored {
+			t.Fatal(o)
+		}
+	}
+	count := func() (events, runs int) {
+		c, err := pgx.Connect(ctx, db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = c.Close(ctx) }()
+		if err := c.QueryRow(ctx, "SELECT (SELECT count(*) FROM events), (SELECT count(*) FROM runs)").Scan(&events, &runs); err != nil {
+			t.Fatal(err)
+		}
+		return events, runs
+	}
+	issuer := sendertest.NewIssuer(t).URL
+	for _, tc := range []struct {
+		file         string
+		events, runs int
+		days         [3]int
+		yearly       bool
+	}{
+		// The bound falls a few seconds after a run's minute, so a run exactly at
+		// the limit is gone.
+		{"retention: {runsDays: 60}\n", 14 * 6, 60 * 6, [3]int{14, 60, 400}, false},
+		{"retention: {rawEventsDays: 2, runsDays: 7, hopsDays: 60}\n", 2 * 6, store.KeptRuns, [3]int{2, 7, 60}, true},
+	} {
+		cfg := writeConfig(t, fmt.Sprintf("senders:\n  - {issuer: %q, audience: saravus, kind: workload}\n", issuer)+tc.file)
+		run, stop := context.WithCancel(ctx)
+		var errb syncBuf
+		done := make(chan int, 1)
+		go func() {
+			done <- Execute(run, []string{"intake", "--config", cfg, "--addr", "127.0.0.1:0"}, &bytes.Buffer{}, &errb)
+		}()
+		for deadline := time.Now().Add(20 * time.Second); !strings.Contains(errb.String(), `"msg":"pruned"`) && time.Now().Before(deadline); {
+			time.Sleep(20 * time.Millisecond)
+		}
+		stop()
+		<-done
+		if events, runs := count(); events != tc.events || runs != tc.runs {
+			t.Errorf("%s: %d events and %d runs are left, want %d and %d", tc.file, events, runs, tc.events, tc.runs)
+		}
+		said, then, _ := strings.Cut(errb.String(), `"msg":"pruned"`)
+		if then == "" {
+			t.Errorf("%s: no word of what went:\n%s", tc.file, said)
+		}
+		for i, key := range []string{"events_before", "runs_before", "hops_unseen_since"} {
+			m := regexp.MustCompile(`"` + key + `":"([^"]+)"`).FindStringSubmatch(said)
+			if m == nil {
+				t.Fatalf("%s: %s is not said before:\n%s", tc.file, key, errb.String())
+			}
+			at, err := time.Parse(time.RFC3339, m[1])
+			if err != nil || at.Sub(now.AddDate(0, 0, -tc.days[i])).Abs() > 2*time.Minute {
+				t.Errorf("%s: %s is %s, %v", tc.file, key, m[1], err)
+			}
+		}
+		if strings.Contains(said, "once a year") != tc.yearly {
+			t.Errorf("%s: on yearly jobs it says\n%s", tc.file, said)
 		}
 	}
 }

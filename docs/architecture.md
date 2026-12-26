@@ -676,9 +676,10 @@ that name one busy dataset do not wait for each other. Events of one minute
 that disagree on a dataset's team or topic are settled by what they say, like
 events of one time. The time a job's kind and integration come from is exact.
 
-Retention: raw events are kept 14 days, for debugging, runs a year, and jobs,
-datasets and edges 400 days after an event last named them. Whatever its age,
-what a journey is drawn from stays
+Retention: unless the configuration's `retention` section says otherwise, raw
+events are kept 14 days, for debugging, runs 90 days, and jobs, datasets and
+edges 400 days after an event last named them. `intake` logs the three dates
+before it removes anything. Whatever its age, what a journey is drawn from stays
 ([ADR-0034](adr/0034-what-a-journey-needs-stays.md)): the 84 newest runs of
 each job, a run that another one names as its parent, and a stream whose
 newest run has no end, with its edges and datasets.
@@ -1629,8 +1630,8 @@ journey goes 20 hops upstream from a table, 21 hops in all:
 | 100 | a year | 131.8, 94.1, 120.7 | 0.15, 0.13, 0.32 |
 | 400 | a year | 383 | 0.26 |
 
-Each figure is one run; the last row has a single one. A store keeps a
-year of runs.
+Each figure is one run; the last row has a single one. By default a
+store keeps 90 days of runs.
 
 `BenchmarkOpenJourneys` times what 300 open journeys cost, by the same
 graphs as below: 3 people at each of 100 journeys of 21 hops, one after the
