@@ -142,7 +142,7 @@ func history(r *rand.Rand, n int) []store.Record {
 		if r.IntN(12) > 0 {
 			rec.Run = u
 		}
-		if r.IntN(25) == 0 {
+		if r.IntN(10) == 0 {
 			rec.Job.Integration = "\x00"
 		}
 		out = append(out, rec)
