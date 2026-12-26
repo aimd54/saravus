@@ -242,3 +242,93 @@ describe('an update of an open group', () => {
     expect(card()).toBeNull();
   });
 });
+
+describe('finding a hop in an open group', () => {
+  const search = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'find by name' });
+  const range = () => screen.getByRole('status');
+
+  it('by a part of its name, whatever its case, on any page', async () => {
+    const j = readersOf(47);
+    j.hops[2 + 44]!.name = 'Orders by Region';
+    await opened(j);
+    expect(shown()).not.toContain('job-44');
+    fireEvent.change(search(), { target: { value: 'by reg' } });
+    expect(shown()).toEqual(['job-44']);
+    expect(range()).toHaveTextContent(/^1 to 1 of 1$/);
+    expect(card()).toHaveTextContent('47 jobs');
+    fireEvent.change(search(), { target: { value: '' } });
+    expect(shown()).toHaveLength(20);
+  });
+
+  it('says when none has it, and starts from the first page', async () => {
+    await opened(readersOf(47));
+    fireEvent.click(button('next'));
+    fireEvent.change(search(), { target: { value: 'job-0' } });
+    expect(range()).toHaveTextContent(/^1 to 10 of 10$/);
+    fireEvent.change(search(), { target: { value: 'nothing like it' } });
+    expect(range()).toHaveTextContent(/^none found$/);
+    expect(shown()).toEqual([]);
+  });
+
+  it('by its state, with a count that shows only those hops and then all again', async () => {
+    await opened(readersOf(47, ['ok', 'failed', 'late', 'late']));
+    const failed = button('1 failed');
+    expect(failed).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(failed);
+    expect(failed).toHaveAttribute('aria-pressed', 'true');
+    expect(shown()).toEqual(['job-01']);
+    fireEvent.click(button('2 late'));
+    expect(shown()).toEqual(['job-02', 'job-03']);
+    fireEvent.change(search(), { target: { value: '03' } });
+    expect(shown()).toEqual(['job-03']);
+    fireEvent.click(button('2 late'));
+    expect(shown()).toEqual(['job-03']);
+    fireEvent.change(search(), { target: { value: '' } });
+    expect(shown()).toHaveLength(20);
+  });
+
+  it('by its risk, when some are at risk', async () => {
+    const j = readersOf(47);
+    j.hops[2 + 30]!.atRisk = { cause: 'ingest' };
+    await opened(j);
+    fireEvent.click(button('1 at risk'));
+    expect(shown()).toEqual(['job-30']);
+  });
+
+  it('orders the worst first at each search, and not at an update', async () => {
+    const { update } = await opened(readersOf(47));
+    fireEvent.change(search(), { target: { value: 'job-1' } });
+    const before = shown();
+    update(readersOf(47, Array.from({ length: 13 }, (_, i) => (i === 12 ? 'failed' : 'ok'))));
+    await waitFor(() => expect(card()).toHaveTextContent('1 failed'));
+    expect(shown()).toEqual(before);
+    fireEvent.change(search(), { target: { value: 'job-' } });
+    expect(shown()[0]).toBe('job-12');
+  });
+
+  it('by state follows an update, and shows all once no hop is in that state', async () => {
+    const { update } = await opened(readersOf(47, ['failed']));
+    fireEvent.click(button('1 failed'));
+    update(readersOf(47, ['ok', 'failed']));
+    // The hops shown are those in that state now: the count and the page agree.
+    await waitFor(() => expect(shown()).toEqual(['job-01']));
+    update(readersOf(47));
+    await waitFor(() => expect(range()).toHaveTextContent(/^1 to 20 of 47$/));
+    expect(screen.queryByRole('button', { name: /failed/ })).toBeNull();
+  });
+
+  it('keeps the size of the frame', async () => {
+    await opened(readersOf(47, ['failed']));
+    await waitFor(() => expect(parseFloat(card().style.height)).toBe(frameSize(47).height));
+    fireEvent.click(button('1 failed'));
+    expect(parseFloat(card().style.height)).toBe(frameSize(47).height);
+    fireEvent.change(search(), { target: { value: 'nothing' } });
+    expect(parseFloat(card().style.height)).toBe(frameSize(47).height);
+  });
+
+  it('leaves Space and Enter to the search', async () => {
+    await opened(readersOf(47));
+    for (const key of [' ', 'Enter']) expect(fireEvent.keyDown(search(), { key }), `${key} prevented`).toBe(true);
+    expect(shown()).toHaveLength(20);
+  });
+});

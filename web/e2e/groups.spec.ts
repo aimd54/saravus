@@ -295,3 +295,50 @@ test('a member unfolded beside its open group is brought into view, and no edge 
   await still(page);
   expect(await passing(page)).toEqual({ edges: 9, cards: 9, found: [] });
 });
+
+test('a hop is found by typing its name, spaces included, wherever it is', async ({ page }) => {
+  await page.goto(READERS);
+  await still(page);
+  await page.getByRole('button', { name: 'show the 40 dashboards' }).click();
+  await expect(members(page)).toHaveCount(20);
+  await still(page);
+  const frame = page.locator('.sv-frame');
+  const [before, width] = [await places(page), (await frame.boundingBox())!.width];
+  const last = 'Orders: fraud, west';
+  await expect(members(page).filter({ hasText: last })).toHaveCount(0);
+  const search = page.getByRole('textbox', { name: 'find by name' });
+  await search.click();
+  await page.keyboard.type('fraud, w', { delay: 20 });
+  await expect(search).toHaveValue('fraud, w');
+  await expect(members(page)).toHaveCount(1);
+  await expect(members(page)).toHaveAccessibleName(`dashboard ${last}, ok`);
+  await expect(page.getByText('1 to 1 of 1')).toBeVisible();
+  // Neither the frame nor any other card moved.
+  expect(await places(page)).toEqual(before);
+  expect((await frame.boundingBox())!.width).toBe(width);
+  // From the search, Tab leads to the hop, which Enter unfolds.
+  let reached = false;
+  for (let i = 0; i < 8 && !reached; i++) {
+    await page.keyboard.press('Tab');
+    reached = (await focused(page)) === 'wr-dash-39';
+  }
+  expect(reached, 'Tab reached the hop found').toBe(true);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.react-flow__node[data-id="wr-dash-39"] [data-unfolded="true"]')).toBeVisible();
+});
+
+test('a count shows only its hops, and all again', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(READERS);
+  await jobs(page).click();
+  await expect(members(page)).toHaveCount(20);
+  await still(page);
+  const before = await places(page);
+  await page.getByRole('button', { name: '1 failed' }).click();
+  await expect(members(page)).toHaveCount(1);
+  await expect(members(page)).toHaveAttribute('data-member', FAILED);
+  await expect(page.getByText('1 to 1 of 1')).toBeVisible();
+  expect(await places(page)).toEqual(before);
+  await page.getByRole('button', { name: '1 failed' }).click();
+  await expect(members(page)).toHaveCount(20);
+});

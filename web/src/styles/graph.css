@@ -152,6 +152,15 @@
 .sv-members-tools button { font: inherit; line-height: 16px; color: var(--sv-accent); background: var(--sv-surface);
   border: 1px solid var(--sv-border); border-radius: 5px; padding: 1px 7px; cursor: pointer; }
 .sv-members-tools button[aria-disabled='true'] { color: var(--sv-muted); border-style: dashed; cursor: default; }
+.sv-members-find { display: flex; align-items: center; gap: 5px; color: var(--sv-muted); background: var(--sv-surface);
+  border: 1px solid var(--sv-border); border-radius: 5px; padding: 1px 7px; }
+.sv-members-find:focus-within { outline: 2px solid var(--sv-accent); outline-offset: 1px; }
+.sv-members-find input { width: 130px; font: inherit; line-height: 16px; color: var(--sv-text); background: none; border: 0; padding: 0; outline: none; }
+.sv-members-find input::placeholder { color: var(--sv-muted); opacity: 1; }
+.sv-members-head .sv-counts { column-gap: 1px; margin-left: -5px; }
+.sv-members-head .sv-count { font: inherit; font-weight: 600; background: none; border: 1px solid transparent; border-radius: 5px; padding: 0 4px;
+  line-height: 18px; cursor: pointer; }
+.sv-members-head .sv-count[aria-pressed='true'] { background: var(--sv-surface); border-color: currentcolor; }
 .sv-members-page { display: grid; }
 .sv-member { outline: none; }
 .sv-member:focus-visible .sv-body { stroke: var(--sv-accent); stroke-width: 2; }

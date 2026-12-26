@@ -1,9 +1,9 @@
 // Copyright The saravus Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { ArrowLeft, Layers } from 'lucide-react';
-import { useState, type CSSProperties } from 'react';
-import type { Hop } from '../api/types';
+import { ArrowLeft, Layers, Search } from 'lucide-react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
+import type { Hop, State } from '../api/types';
 import { useFresh } from './arrivals';
 import { BADGE_BELOW, Card, type Ripple } from './Card';
 import { useNameFit } from './fit';
@@ -80,14 +80,21 @@ const teamsOf = (g: Group) => {
 const beyondOf = (g: Group) => (['upstream', 'downstream'] as const).filter((side) => g.members.some((m) => (m.beyond?.[side] ?? 0) > 0))
   .map((side) => `more ${side}`).join(', ');
 
-function Counts({ group }: { group: Group }) {
+/** The hops of a count: those in one state, or at risk. */
+type Only = State | 'risk';
+const isIn = (m: Hop, only: Only) => (only === 'risk' ? !!m.atRisk : m.state === only);
+
+/** How many hops are in each state, and how many are at risk when not all are.
+ *  With onPick each count is a button that shows only its hops, or all again. */
+function Counts({ group, picked, onPick }: { group: Group; picked?: Only; onPick?(only: Only | undefined): void }) {
   const risky = group.members.filter((m) => m.atRisk).length;
+  const count = (only: Only, text: ReactNode) => (onPick
+    ? <button key={only} type="button" className={`sv-count sv-count-${only}`} aria-pressed={picked === only} onClick={() => onPick(picked === only ? undefined : only)}>{text}</button>
+    : <span key={only} className={`sv-count sv-count-${only}`}>{text}</span>);
   return (
     <div className="sv-counts">
-      {states(group).map(({ state, count }) => (
-        <span key={state} className={`sv-count sv-count-${state}`}><Glyph state={state} /><b>{count} {STATE_WORD[state]}</b></span>
-      ))}
-      {risky > 0 && risky < group.members.length && <span className="sv-count sv-count-risk">{risky} at risk</span>}
+      {states(group).map(({ state, count: n }) => count(state, <><Glyph state={state} /><b>{n} {STATE_WORD[state]}</b></>))}
+      {risky > 0 && risky < group.members.length && count('risk', `${risky} at risk`)}
     </div>
   );
 }
@@ -116,21 +123,26 @@ function Face({ group, worst, onToggle }: GroupCardProps & { worst: Hop }) {
   );
 }
 
-/** The open card: a head, and a page of the members. The order is made when the
- *  card opens and when the page is turned. An update changes a card where it
+/** The open card: a head, and a page of the members, or of those that a name or
+ *  a count asks for. The order is made when the card opens, when the page is
+ *  turned and at each search. An update changes a card where it
  *  is, takes out one that left and puts a new one last. */
 function Members(p: GroupCardProps) {
   const { group, width } = p;
   const [order, setOrder] = useState(() => worstFirst(group.members).map((m) => m.id));
   const [wanted, setPage] = useState(0);
+  const [find, setFind] = useState('');
+  const [only, setOnly] = useState<Only>();
   const byId = new Map(group.members.map((m) => [m.id, m]));
   const known = new Set(order);
-  const all = [...order.flatMap((id) => byId.get(id) ?? []), ...group.members.filter((m) => !known.has(m.id))];
+  // A count that no hop has any more is not on screen, and asks for nothing.
+  const picked = only && group.members.some((m) => isIn(m, only)) ? only : undefined;
+  const all = [...order.flatMap((id) => byId.get(id) ?? []), ...group.members.filter((m) => !known.has(m.id))]
+    .filter((m) => m.name.toLowerCase().includes(find.toLowerCase()) && (!picked || isIn(m, picked)));
   const last = Math.max(0, Math.ceil(all.length / PAGE) - 1);
   const page = Math.min(wanted, last);
   const shown = all.slice(page * PAGE, (page + 1) * PAGE);
   const turn = (to: number) => {
-    if (to < 0 || to > last) return;
     setOrder(worstFirst(group.members).map((m) => m.id));
     setPage(to);
   };
@@ -141,14 +153,17 @@ function Members(p: GroupCardProps) {
       <div className="sv-members-head" style={{ height: FRAME.head }}>
         <div><b className="sv-members-count">{countOf(group)}</b> {teamsOf(group)}<span className="sv-face-beyond">{beyondOf(group)}</span></div>
         <div className="sv-members-tools">
+          <label className="sv-members-find nodrag nopan"><Search size={10} aria-hidden="true" />
+            <input type="text" value={find} placeholder="Find by name" aria-label="find by name" autoComplete="off" spellCheck={false}
+              onChange={(e) => { setFind(e.target.value); turn(0); }} /></label>
           <button type="button" onClick={(e) => { e.stopPropagation(); p.onToggle(); }}>close</button>
         </div>
-        <Counts group={group} />
+        <Counts group={group} picked={picked} onPick={(o) => { setOnly(o); turn(0); }} />
         <div className="sv-members-tools">
-          <span role="status">{page * PAGE + 1} to {page * PAGE + shown.length} of {all.length}</span>
+          <span role="status">{all.length > 0 ? `${page * PAGE + 1} to ${page * PAGE + shown.length} of ${all.length}` : 'none found'}</span>
           {/* Not disabled at either end, which would drop the focus. */}
-          <button type="button" aria-disabled={page === 0} onClick={() => turn(page - 1)}>previous</button>
-          <button type="button" aria-disabled={page === last} onClick={() => turn(page + 1)}>next</button>
+          <button type="button" aria-disabled={page === 0} onClick={() => page > 0 && turn(page - 1)}>previous</button>
+          <button type="button" aria-disabled={page === last} onClick={() => page < last && turn(page + 1)}>next</button>
         </div>
       </div>
       <div className="sv-members-page" style={{ gridTemplateColumns: `repeat(${COLUMNS}, ${CARD.width}px)`, gap: FRAME.gap, paddingLeft: FRAME.side }}>

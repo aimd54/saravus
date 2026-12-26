@@ -1270,13 +1270,16 @@ there are more. The dashed ring and the "at risk" tab show when every hop in
 the group is at risk; when some are, the card says how many.
 
 A press on the card, Enter, or its `+` button opens it in place, as a frame
-with the hops as cards, 20 at a time. The frame's size depends on the number of
-its hops alone. The worst come first, then those at risk, then the journey's
-order. That order is made when the group opens and when a page is turned; an
-update changes a card where it is, and puts a new hop last. A press on a hop
-unfolds it in a card of its own beside the group, with its own edges, and the
-view pans to it. Its place in the group stays, outlined. An at-risk tab whose
-cause is in a group unfolds the cause the same way.
+with the hops as cards, 20 at a time. The frame's size depends on the number
+of its hops alone. The worst come first, then those at risk, then the
+journey's order. That order is made when the group opens, when a page is
+turned and at each search; an update changes a card where it is, and puts a
+new hop last. The search takes a part of a name, whatever its case, and each
+count is a button that shows only its hops. Neither changes the size of the
+frame. A press on a hop unfolds it in a card of its own beside the group, with
+its own edges, and the view pans to it. Its place in the group stays,
+outlined. An at-risk tab whose cause is in a group unfolds the cause the same
+way.
 
 Opening a group moves the focus to its first hop, and closing it moves the
 focus back to the `+` button. For a screen reader, a closed group is named by
@@ -1312,7 +1315,7 @@ stream goes on behind it. Resuming draws the latest state at once, and says
 that the view is current when the stream is live. A lost connection, a store
 out of reach and an ended session are still said meanwhile, and none of them
 ends the freeze. Cards fold and unfold as usual, and droplets follow the
-motion button. Groups open, close and turn their pages.
+motion button. Groups open, close, turn their pages and are searched.
 
 The banner says whether a change has arrived since the freeze. A change is
 any difference in the hops or the edges: a state, a value, a flow or a new
@@ -1372,17 +1375,17 @@ A journey's whole view is in its URL:
 `direction`, `depth` and each `through` choose the journey, `open` lists the
 unfolded cards, and each `group` names an open group. A group's name is a
 short hash of its side, its role and what its hops have in common, so it holds
-as hops come and go. One that names no group is ignored. The page shown is not
-in the URL. Changes to these replace the current history entry. An at-risk tab
-that opens the hop's own journey adds one, and so does the link of a hop that
-an opened box shows, so Back returns to the box as it was opened. That link
-keeps the journey's direction and depth, with no `through`, `open` or `group`,
-and can be opened in a new tab. A full-history page keeps the journey's URL in
-`from` and returns to it, open cards included. The zoom and pan are not in the
-URL; the page keeps them while it stays open and restores them once on that
-return, by the link or the browser's Back. Esc folds every open card and
-closes every group. The rail's "current journey" button returns to the last
-journey viewed in the tab.
+as hops come and go. One that names no group is ignored. The page shown and
+the search are not in the URL. A change to a parameter replaces the current
+history entry. An at-risk tab that opens the hop's own journey adds one, and so does
+the link of a hop that an opened box shows, so Back returns to the box as it
+was opened. That link keeps the journey's direction and depth, with no
+`through`, `open` or `group`, and can be opened in a new tab. A full-history
+page keeps the journey's URL in `from` and returns to it, open cards included.
+The zoom and pan are not in the URL; the page keeps them while it stays open
+and restores them once on that return, by the link or the browser's Back. Esc
+folds every open card and closes every group. The rail's "current journey"
+button returns to the last journey viewed in the tab.
 
 ### Degraded states
 
@@ -1530,13 +1533,14 @@ journey viewed in the tab.
   journey, an update that adds and removes hops around unfolded, selected
   and focused cards, edges that go round the cards between their two in the
   journey of 50 hops, a table with 300 readers whose groups open, close,
-  turn pages, gain and lose hops, and stay open over a reload and Back,
-  ripples and the live dot, the motion button with data still updating, a
-  stream that falls silent and recovers, a store that cannot be reached, an
-  ended session with the way back to its journey, and a logout that clears
-  the other tabs. Screenshots of the incident, folded and unfolded, and of
-  those groups, closed and open, in both themes with reduced motion, must
-  match the approved images exactly, with only the live indicator masked.
+  turn pages, are searched, gain and lose hops, and stay open over a reload
+  and Back, ripples and the live dot, the motion button with data still
+  updating, a stream that falls silent and recovers, a store that cannot be
+  reached, an ended session with the way back to its journey, and a logout
+  that clears the other tabs. Screenshots of the incident, folded and
+  unfolded, and of those groups, closed and open, in both themes with
+  reduced motion, must match the approved images exactly, with only the live
+  indicator masked.
 
 Screenshots depend on the browser and its fonts, so they run in a pinned
 image, `mcr.microsoft.com/playwright:v1.64.1-noble`, with Chromium set to

@@ -291,8 +291,8 @@ export function Canvas(p: CanvasProps) {
       data-tween={phase === 'tweening' ? 'running' : 'idle'} data-open={shownOpen} data-groups={shownGroups}
       onKeyDown={(e: KeyboardEvent) => {
         if (e.key === 'Escape') beforeEscape(e.target);
-        // A button or link inside a card keeps its own Enter and Space.
-        if ((e.key === 'Enter' || e.key === ' ') && !(e.target as HTMLElement).closest('a, button')) {
+        // A button, a link or a field inside a card keeps its own Enter and Space.
+        if ((e.key === 'Enter' || e.key === ' ') && !(e.target as HTMLElement).closest('a, button, input')) {
           e.preventDefault();
           toggleFrom(e.target);
         }
