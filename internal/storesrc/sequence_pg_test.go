@@ -333,7 +333,13 @@ func TestPruningBesideDrawing(t *testing.T) {
 			for !stop.Load() {
 				e := s.event()
 				e.Key = fmt.Sprintf("%d %s", w, e.Key)
-				if _, err := st.Record(ctx, e); err != nil && !errors.Is(err, store.ErrClaimed) {
+				// Pruning without a pause can take what an event names away from
+				// every try of the store. The event is refused then, and sent again.
+				_, err := st.Record(ctx, e)
+				for sent := 1; sent < 4 && err != nil && !errors.Is(err, store.ErrClaimed); sent++ {
+					_, err = st.Record(ctx, e)
+				}
+				if err != nil && !errors.Is(err, store.ErrClaimed) {
 					t.Errorf("recording: %v", err)
 				}
 				recorded.Add(1)
@@ -382,7 +388,13 @@ func TestPruningBesideDrawing(t *testing.T) {
 	if gone.Edges == 0 || gone.Jobs == 0 || gone.Datasets == 0 || drawn.Load() < 20 {
 		t.Error("too little to say anything")
 	}
-	// The last pass has no event after it to have a hop read again.
+	// The last pass has no event after it to have a hop read again. The table
+	// is one for it to remove, whatever the passes before it have left.
+	seen := c.now().Add(-time.Hour)
+	if _, err := st.Record(ctx, store.Record{Key: "the last table", ReceivedAt: c.now(), Time: seen, Sender: "relay", Listed: true, Raw: []byte("{}"),
+		Team: "team-a", Datasets: []store.Dataset{{Ref: tableRef("last"), Team: "team-a"}}}); err != nil {
+		t.Fatal(err)
+	}
 	kept.Level(ctx)
 	if p, err := st.Prune(ctx, c.now().Add(shortest.Hops), shortest); err != nil || p.Datasets == 0 {
 		t.Errorf("the last pass: %+v, %v; want some datasets gone", p, err)

@@ -1556,8 +1556,8 @@ beside them.
 `ci.yml` and `docs.yml` together run the same gates as `make check`, split
 into jobs; `ci.yml` adds a vulnerability scan and the Playwright suite in
 the pinned image, where that job also builds the binary. Its `postgres`
-job runs the tests tagged `postgres` against a service container of the
-same image, by digest, as `make test-postgres`. Its `chart` job runs
+job runs the script of `make test-postgres` against a service container of
+the same image, by digest. Its `chart` job runs
 `make chart-check` and `make chart-e2e`.
 
 `release.yml` publishes a version from its tag
