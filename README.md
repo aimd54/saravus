@@ -1,94 +1,113 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/mark-dark.svg">
-    <img src="docs/assets/mark-light.svg" alt="" width="64" height="64">
-  </picture>
-</p>
+<!-- markdownlint-disable MD033 MD041 -->
+<img align="right" src="docs/assets/mark-light.svg#gh-light-mode-only" alt="" width="72" height="72">
+<img align="right" src="docs/assets/mark-dark.svg#gh-dark-mode-only" alt="" width="72" height="72">
+<!-- markdownlint-enable MD033 MD041 -->
 
 # saravus
 
-saravus shows the journey of data through a lakehouse, live. Pick a
-dashboard or a table and see every hop back to its sources (topics,
-stream jobs, tables, batch jobs, the BI layer), each with its current
-state: whether the topic is lagging, whether the checkpoint advanced,
-when the table was last written, whether last night's run passed. The
-path comes from OpenLineage; the state comes from run events, metrics,
-alerts and the table catalog.
+**Follow a dashboard back to its sources, and see where the data stopped.**
 
-It works on any stack that emits OpenLineage and exposes a
-Prometheus-compatible query API.
+![Three tables, one of them fed by a Kafka topic and a Flink job, lead to the
+job daily-revenue, which feeds a table and a dashboard. The job fails at 02:14:
+the table turns late, and both are marked at risk with an arrow back to the
+cause.](docs/assets/journey-light.svg#gh-light-mode-only)
+![Three tables, one of them fed by a Kafka topic and a Flink job, lead to the
+job daily-revenue, which feeds a table and a dashboard. The job fails at 02:14:
+the table turns late, and both are marked at risk with an arrow back to the
+cause.](docs/assets/journey-dark.svg#gh-dark-mode-only)
+
+saravus draws the journey of data through a lakehouse, live: topics, stream
+jobs, tables, batch jobs and dashboards, each with its current state. It works
+with tools that send [OpenLineage](https://openlineage.io) events.
+
+## Try it
+
+The demo runs over invented journeys, with no cluster and no database. From a
+checkout, with Docker:
+
+```bash
+make image
+docker run --rm -p 127.0.0.1:8080:8080 saravus:dev \
+  demo --addr 0.0.0.0:8080 --step 1
+```
+
+Open <http://127.0.0.1:8080>, choose the dashboard *Daily revenue*, and unfold
+the job that failed:
+
+![The journey of the dashboard Daily revenue. The job daily-revenue is
+unfolded: it failed at 02:14 on its third attempt, out of memory. Its last 14
+runs, its schedule and links to Airflow, Spark History and Grafana are on the
+card.](docs/assets/incident-light.png#gh-light-mode-only)
+![The journey of the dashboard Daily revenue. The job daily-revenue is
+unfolded: it failed at 02:14 on its third attempt, out of memory. Its last 14
+runs, its schedule and links to Airflow, Spark History and Grafana are on the
+card.](docs/assets/incident-dark.png#gh-dark-mode-only)
+
+The story moves on: about a minute later the job is run again and passes. Add
+`--advance=false` to stay on the failure. Without Docker, `make build` and
+`./bin/saravus demo --step 1` do the same.
+
+## Reading a journey
+
+| A card says | When |
+|---|---|
+| **ok** | There is evidence for it: a run that passed, a recent checkpoint, a write on time |
+| **late** | Something was due and has not come. For most jobs and tables, the usual time is learned from past runs or writes |
+| **failed** | The last run failed. The card gives the reason the tool sent |
+| **unknown** | There is not enough evidence. The card says what is missing |
+| **at risk** | Something upstream is late or failed. The arrow leads to it |
+
+With a login set up, people see their own teams' part of a journey in full.
+Another team's table that their jobs read or write shows its name and team, and
+anything further is a box that names only the team.
+
+## What it connects to
+
+| Source | What it gives | Needed |
+|---|---|---|
+| OpenLineage events, from Spark, Flink, Airflow or [your own tool](docs/sending-events.md) | The path, and the state of batch jobs | yes |
+| [`saravus relay`](docs/trino.md), beside Trino | What Trino's queries read and write, and the Superset dashboards behind them | no |
+| A Prometheus-compatible API | Checkpoints, topic lag and alerts | no |
+| An Iceberg REST catalog | When each table was last written | no |
+| An OpenID Connect provider | Who is looking, and their teams | no |
+
+[Compatibility](docs/compatibility.md) lists the versions that were tested, and
+what should work or cannot.
+
+## Run it on your data
+
+saravus is one binary and a Postgres database, 16 or later. `saravus intake`
+receives the events, and `saravus web` serves the interface. Without a login,
+`web` shows everything to whoever can reach it, so it listens on loopback by
+default.
+
+1. [Install it](docs/install.md) in Kubernetes with the Helm chart.
+2. [Set up the senders](docs/senders.md): Spark, Flink and Airflow, then
+   [Trino and Superset](docs/trino.md).
+3. [Link the cards](docs/links.md) to the tools that hold the details.
+4. [Operate it](docs/operate.md): upgrades, backups, and
+   [metrics and alerts](docs/metrics.md) about saravus itself.
+
+Every setting is in [saravus.example.yaml](docs/saravus.example.yaml).
 
 ## Status
 
-Under construction. There is no release yet. The interface runs over
-scripted journeys without a cluster:
+Under construction, with no release yet: the image and the chart are built
+from a checkout. The connections were tested against recordings of the real
+tools, and no complete platform has run saravus yet.
 
-    make build
-    ./bin/saravus demo
+## More
 
-then open <http://127.0.0.1:8080>.
+[Architecture](docs/architecture.md) |
+[Decision records](docs/adr/README.md) |
+[Contributing](CONTRIBUTING.md) |
+[Security](SECURITY.md) |
+[Apache-2.0 licence](LICENSE)
 
-`make image` builds a container image of the same binary, for Docker. No
-image is published yet. It has no default role, and a container has to
-listen on every address for its port to be reached:
+Saravus is the Roman name of the Saar, the longest stream feeding the Moselle;
+its Celtic root means "to flow". The project is independent and personal,
+unaffiliated with any company or organization, and built from cited public
+sources.
 
-    make image
-    docker run --rm -p 127.0.0.1:8080:8080 saravus:dev demo --addr 0.0.0.0:8080
-
-`saravus intake` receives OpenLineage events from senders presenting a
-token from a trusted issuer, and `saravus web` draws the recorded
-journeys. Both need Postgres 16 or later (`SARAVUS_DATABASE_URL`), and
-intake reads the configuration described in
-[docs/saravus.example.yaml](docs/saravus.example.yaml). Batch jobs,
-tables and dashboards are judged from their recorded runs. Given a
-metrics API and an Iceberg REST catalog in the same file, `web` also
-judges streams, topics and tables by what those answer while a journey
-is open.
-
-With a `login` section in that file, `web` logs people in through an
-OpenID Connect provider and shows each person what their teams may see.
-Without one it shows everything, so it listens on loopback by default.
-
-[docs/compatibility.md](docs/compatibility.md) says which tools were tested,
-at which versions, and which should work or cannot.
-
-[docs/senders.md](docs/senders.md) sets up Spark, Flink and Airflow to send
-their events with a token that is renewed, and
-[docs/sending-events.md](docs/sending-events.md) shows how to send events
-from any other tool.
-
-`saravus relay` runs beside Trino and sends what its queries read and
-write, with the Superset dashboards behind them;
-[docs/trino.md](docs/trino.md) says how to set it up.
-
-With a `links` section in the configuration, cards link to the tools that
-hold a hop's details, such as Airflow and Flink;
-[docs/links.md](docs/links.md) says how to write one.
-
-With `--metrics-addr`, `intake`, `web` and `relay` serve Prometheus
-metrics of themselves on a second address;
-[docs/metrics.md](docs/metrics.md) lists them, with alert rules and what to
-do when one fires.
-
-`charts/saravus` is a Helm chart for `intake` and `web` in Kubernetes.
-[docs/install.md](docs/install.md) installs it, and
-[docs/operate.md](docs/operate.md) covers upgrades, backups and what to watch.
-
-See [docs/architecture.md](docs/architecture.md) for how it fits
-together.
-
-## About
-
-saravus is an independent personal project, unaffiliated with any
-company or organization, built from cited public sources.
-
-The name is the Roman name of the Saar, the longest stream feeding the
-Moselle; its Celtic root means "to flow".
-
-Apache, Apache Airflow, Apache Flink, Apache Iceberg, Apache Kafka,
-Apache Spark and Apache Superset are trademarks of the Apache Software
-Foundation.
-
-## Licence
-
-Apache License 2.0; see [LICENSE](LICENSE).
+Apache, Apache Airflow, Apache Flink, Apache Iceberg, Apache Kafka, Apache
+Spark and Apache Superset are trademarks of the Apache Software Foundation.
