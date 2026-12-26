@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { decodeAlive, decodeJourney } from './decode';
-import { ask } from './fetchJSON';
+import { ask, type FailureCause } from './fetchJSON';
 import { browser as page, logIn } from './session';
 import type { Direction, Journey } from './types';
 
@@ -17,6 +17,8 @@ export interface Live {
   /** When the last event arrived, by the browser's clock. */
   receivedAt?: Date;
   message?: string;
+  /** Why the request of a journey that failed did. */
+  cause?: FailureCause;
   /** The server's time, from its last alive event. */
   serverAt?: Date;
 }
@@ -103,7 +105,7 @@ export function useJourney(id: string, direction: Direction, depth: number, tran
         }
         if (r.status !== 'ok') {
           shown = false;
-          set((l) => ({ status: r.status, refreshes: l.refreshes, message: r.status === 'failed' ? r.message : undefined }));
+          set((l) => ({ status: r.status, refreshes: l.refreshes, ...(r.status === 'failed' && { message: r.message, cause: r.cause }) }));
           return;
         }
         shown = true;

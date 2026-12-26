@@ -333,7 +333,7 @@ describe('a frozen view', () => {
     await nine(container);
     act(() => FakeSource.last.emit('journey', body));
     freeze();
-    const said = screen.getByText(`Frozen. Showing the journey as observed at ${observed(body)}; updates are not drawn.`);
+    const said = screen.getByText(`Frozen. Showing the journey as observed at ${observed(body)}. No change has arrived since.`);
     expect(said.closest('[role="status"]')).not.toBeNull();
     expect(container.querySelector('.sv-live')).toHaveTextContent(`frozen · observed ${observed(body)}`);
     const before = markup(container);
@@ -343,6 +343,7 @@ describe('a frozen view', () => {
     await act(() => new Promise((r) => setTimeout(r, 1200)));
     expect(markup(container)).toEqual(before);
     expect(container.querySelector('.sv-beat')).toBe(beat);
+    expect(said).toHaveTextContent(`Frozen. Showing the journey as observed at ${observed(body)}. Newer data is available.`);
 
     resume();
     expect(container.querySelector('[data-hop="daily-revenue"]')).toHaveClass('sv-st-ok');
@@ -391,17 +392,71 @@ describe('a frozen view', () => {
     expect(screen.getByText(/^Frozen\./)).toBeInTheDocument();
   });
 
-  it('stays on screen when the hop is gone, and says that it is', async () => {
+  /** A server that answers the first request, then as given. */
+  const thenAnswers = (next: () => Promise<Response>): Transport => {
     let n = 0;
-    const { container } = view({
-      fetch: (async () => (n++ === 0 ? new Response(body) : new Response('{"error":"no such hop"}', { status: 404 }))) as typeof fetch,
-      EventSource: FakeSource as unknown as typeof EventSource,
-    });
+    return { fetch: (() => (n++ === 0 ? Promise.resolve(new Response(body)) : next())) as typeof fetch,
+      EventSource: FakeSource as unknown as typeof EventSource };
+  };
+
+  it.each([
+    ['gone', 404, /^No hop is named “daily-revenue-dashboard”/],
+    ['refused', 403, /^The journey could not be loaded: the server answered 403/],
+  ])('ends when the journey is %s, and draws none of it', async (_, status, words) => {
+    const { container } = view(thenAnswers(async () => new Response('{"error":"no"}', { status })));
     await nine(container);
     freeze();
-    act(() => FakeSource.last.emit('failed', '{"error":"no such hop","status":404}'));
-    expect((await screen.findByText(/No hop is named “daily-revenue-dashboard” any more/)).closest('.sv-banner')).not.toBeNull();
+    act(() => FakeSource.last.emit('failed', JSON.stringify({ error: 'no', status })));
+    expect(await screen.findByText('The freeze has ended: the journey could not be read again.')).toBeInTheDocument();
+    expect(screen.getByText(words)).toBeInTheDocument();
+    expect(container.querySelector('[data-hop]')).toBeNull();
+    expect(screen.queryByText(/^Frozen\./)).toBeNull();
+  });
+
+  it('goes on when a request gets no answer', async () => {
+    const { container } = view(thenAnswers(() => Promise.reject(new TypeError('no answer'))));
+    await nine(container);
+    freeze();
+    act(() => FakeSource.last.emit('failed', '{"error":"the source failed","status":500}'));
+    expect(await screen.findByText('The journey could not be loaded: no answer')).toBeInTheDocument();
+    expect(screen.getByText(/^Frozen\./)).toBeInTheDocument();
     expect(container.querySelectorAll('[data-hop]')).toHaveLength(9);
+  });
+
+  it('ends when a hop on screen is missing from the latest journey, and says so until the next freeze', async () => {
+    const { container } = view();
+    await nine(container);
+    freeze();
+    const less = JSON.parse(body) as { hops: { id: string }[]; edges: { from: string; to: string }[] };
+    less.hops = less.hops.filter((h) => h.id !== 'silver-customers');
+    less.edges = less.edges.filter((e) => e.from !== 'silver-customers' && e.to !== 'silver-customers');
+    act(() => FakeSource.last.emit('journey', JSON.stringify(less)));
+    expect(container.querySelector('[data-hop="silver-customers"]')).toBeNull();
+    expect(screen.queryByText(/^Frozen\./)).toBeNull();
+    const why = screen.getByText('The freeze has ended: a hop it showed is no longer in the journey.');
+    expect(why.closest('[role="status"]')).not.toBeNull();
+    // It does not come back with the hop.
+    act(() => FakeSource.last.emit('journey', body));
+    await nine(container);
+    expect(why).toBeInTheDocument();
+    freeze();
+    expect(screen.queryByText(/^The freeze has ended/)).toBeNull();
+    expect(screen.getByText(/^Frozen\./)).toBeInTheDocument();
+  });
+
+  it('goes on saying that newer data is available when the data is again as it was', async () => {
+    const { container } = view();
+    await nine(container);
+    freeze();
+    // An observation time alone is no change.
+    const same = JSON.parse(body) as { observedAt: string };
+    same.observedAt = '2026-10-16T02:45:00Z';
+    act(() => FakeSource.last.emit('journey', JSON.stringify(same)));
+    expect(screen.getByText(/^Frozen\./)).toHaveTextContent('No change has arrived since.');
+    act(() => FakeSource.last.emit('journey', later()));
+    act(() => FakeSource.last.emit('journey', later().replace(/"beyond":\{[^}]*\}/, '"beyond":{"upstream":5,"downstream":0}')));
+    act(() => FakeSource.last.emit('journey', body));
+    expect(screen.getByText(/^Frozen\./)).toHaveTextContent('Newer data is available.');
   });
 
   it.each(['Both', 'less depth'])('ends with a change of the walk (%s), and does not come back with it', async (name) => {
@@ -440,7 +495,7 @@ describe('a frozen view', () => {
     await drawn(container);
     freeze();
     expect([...container.querySelectorAll('.sv-banner')].map((b) => b.textContent)).toEqual([
-      `Frozen. Showing the journey as observed at ${observed(crossing)}; updates are not drawn.`,
+      `Frozen. Showing the journey as observed at ${observed(crossing)}. No change has arrived since.`,
       'No other hop you may see was found through a part no team owns.',
     ]);
     fireEvent.click(screen.getByRole('button', { name: 'the next hops through a part no team owns' }));

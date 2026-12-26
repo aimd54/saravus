@@ -1240,11 +1240,35 @@ The freeze button holds the journey as last observed: its cards, edges and
 times stay as they are, with a banner that gives the observation time. The
 stream goes on behind it. Resuming draws the latest state at once, and says
 that the view is current when the stream is live. A lost connection, a store
-out of reach and an ended session are still said meanwhile. Cards fold and
-unfold as usual, and droplets follow the motion button. Another root,
-direction or depth, or opening or closing a box, ends the freeze. So does
-following a hop's link to its own journey, and Back then returns to a live
-view.
+out of reach and an ended session are still said meanwhile, and none of them
+ends the freeze. Cards fold and unfold as usual, and droplets follow the
+motion button.
+
+The banner says whether a change has arrived since the freeze. A change is
+any difference in the hops or the edges: a state, a value, a flow or a new
+hop, but not the observation time alone. Once a change has arrived the banner
+goes on saying that newer data is available, so a screen reader hears it once.
+
+A frozen view keeps nothing that the latest journey no longer has. Each
+journey from the stream is compared with the one on screen before anything is
+drawn, and the freeze ends when it lacks:
+
+- a hop, a box or an edge
+- a hop's name or team, or a name among its inputs and outputs
+- the figure, the evidence, the detail, the runs, the cadence, the numbers or
+  the links of a card, when none are left
+- the failure reason, unless the hop's state changed too
+- hops counted beyond a card, or the way on through a box
+
+It ends too when the server answers that the journey is gone or refuses it.
+The page then shows the live state and says that the freeze ended because a
+hop, or another part, is no longer in the journey. It cannot tell a hop that
+left the journey from one the person may no longer see. A value that is
+replaced by another counts as a change and does not end the freeze.
+
+Another root, direction or depth, or opening or closing a box, ends the
+freeze as well. So does following a hop's link to its own journey, and Back
+then returns to a live view.
 
 ### The layout and the anchoring rule
 

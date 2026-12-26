@@ -117,7 +117,7 @@ test('a frozen view holds still while the data changes, and resumes on the lates
   const freeze = page.getByRole('button', { name: 'freeze' });
   await freeze.focus();
   await page.keyboard.press('Enter');
-  const said = page.getByRole('status').getByText(/^Frozen\. Showing the journey as observed at \d\d:\d\d:\d\d; updates are not drawn\.$/);
+  const said = page.getByRole('status').getByText(/^Frozen\. Showing the journey as observed at \d\d:\d\d:\d\d\. (No change has arrived since|Newer data is available)\.$/);
   await expect(said).toBeVisible();
   const resume = page.getByRole('button', { name: 'resume' });
   await expect(resume).toBeFocused();
@@ -125,8 +125,10 @@ test('a frozen view holds still while the data changes, and resumes on the lates
   await expect(canvas).toHaveAttribute('data-tween', 'idle');
   // A transition begun by the last update drawn ends within this.
   await page.waitForTimeout(500);
-  const time = await said.textContent();
-  const before = await page.screenshot();
+  // The banner says when newer data comes, and is the only thing that moves.
+  const time = (await said.textContent())!.match(/\d\d:\d\d:\d\d/)![0];
+  const still = () => page.screenshot({ mask: [said] });
+  const before = await still();
   // The same journey in a second page, not frozen, moves on meanwhile.
   const other = await page.context().newPage();
   await other.goto(page.url());
@@ -136,7 +138,8 @@ test('a frozen view holds still while the data changes, and resumes on the lates
   await expect.poll(states, { timeout: 12_000 }).not.toEqual(first);
   await other.close();
   await page.bringToFront();
-  expect((await page.screenshot()).equals(before), 'frozen, the page changed').toBe(true);
+  await expect(said).toContainText(`observed at ${time}. Newer data is available.`);
+  expect((await still()).equals(before), 'frozen, the page changed').toBe(true);
 
   await expect(resume).toBeFocused();
   await page.keyboard.press('Space');
@@ -145,7 +148,7 @@ test('a frozen view holds still while the data changes, and resumes on the lates
   await expect(page.locator('.sv-live')).toContainText('live');
   await page.keyboard.press('Space');
   await expect(said).toBeVisible();
-  expect(await said.textContent()).not.toBe(time);
+  await expect(said).not.toContainText(time);
 });
 
 test('a connection lost while frozen is said beside the freeze', async ({ page }) => {
@@ -160,7 +163,7 @@ test('a connection lost while frozen is said beside the freeze', async ({ page }
   await expect(page.locator('[data-hop]')).toHaveCount(9);
   await page.getByRole('button', { name: 'freeze' }).click();
   up = false;
-  const frozen = page.getByText('Frozen. Showing the journey as observed at 02:40:00; updates are not drawn.');
+  const frozen = page.getByText('Frozen. Showing the journey as observed at 02:40:00. No change has arrived since.');
   const lost = page.getByText('Connection lost. Showing the journey as observed at 02:40:00; reconnecting.');
   await expect(lost).toBeVisible({ timeout: 10_000 });
   await expect(frozen).toBeVisible();
