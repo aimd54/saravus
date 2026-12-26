@@ -71,7 +71,8 @@ duration is only the time they waited. A journey that web built and
 found unfit to serve counts as a failure. A question for a hop that does not
 exist, or that the person may not see, is in no `saravus_web_draw_*` measure and opens no stream.
 A drawing fails for the `reason` `store_unreachable`, `not_loaded` before the
-first load is over, or `other`. `task` is `prune` or `rotate`. The relay's `verdict` values are the names of its counts on
+first load is over, or `other`. `task` is `prune` or `rotate`. With several replicas of intake,
+one prunes at a time, and the others count nothing for it. The relay's `verdict` values are the names of its counts on
 `GET /status`.
 
 `web` draws from a graph in memory, which it keeps level with Postgres
@@ -252,9 +253,12 @@ falls silent among others does not fire it.
 ### SaravusNotPruned
 
 No intake has removed what is past retention for over 3 hours. It is done at
-start and every hour. Nothing is lost, and the database grows.
+start and every hour, in small steps that each stay done. Nothing is lost, and
+the database grows. A pass that has much to remove may itself take hours: the
+alert then fires while the database shrinks.
 
-First: read the lines `pruning failed` in intake's log.
+First: read the lines `pruning failed` in intake's log, which say what could
+not be removed and why.
 
 ### SaravusChangesNotRotated
 

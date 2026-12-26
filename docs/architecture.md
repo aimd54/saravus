@@ -218,7 +218,8 @@ Every refusal is a JSON object with an `error` message. The rate is a token
 bucket per sender (`intake.rate.perSecond` and `burst`, or a listed sender's
 own) held in each process, so with two intake replicas a sender may send at
 up to twice the configured rate in all. Once an hour, and at start, intake
-removes what is past retention (see "The store").
+removes what is past retention, unless another replica is doing it (see "The
+store").
 
 ## Senders and ownership
 
@@ -657,7 +658,7 @@ by key, datasets by name, jobs by name, edges by job and dataset, and runs by
 key. Each statement sorts its rows, since the planner may join them in any
 order. The notes of what changed come last (see "The list of
 changes"). Groups that share rows wait for each other and do not deadlock.
-`Prune` deletes edges and datasets in that order too. A transaction that
+`Prune` locks the rows it deletes in that order too. A transaction that
 Postgres ends for a deadlock all the same, or that finds a job or a dataset
 deleted since it read it, is done again. Listings order text
 with `COLLATE "C"`, so the order does not depend on the database's locale.
@@ -676,7 +677,12 @@ that disagree on a dataset's team or topic are settled by what they say, like
 events of one time. The time a job's kind and integration come from is exact.
 
 Retention: raw events are kept 14 days, for debugging; runs, and edges
-and nodes not seen again, are kept a year.
+and nodes not seen again, are kept a year. `Prune` deletes in transactions of
+at most 5,000 rows, or 200 jobs, and goes on until nothing is left to delete.
+Each transaction stays done whatever happens to the next. Postgres ends a
+statement after 30 seconds, and the kind of data it was for is then left until
+the next pass, while the others go on. An advisory lock lets one process prune
+at a time; `Prune` returns `ErrPruning` to another.
 
 ### The recorder
 

@@ -5,6 +5,7 @@ package metrics
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -75,7 +76,9 @@ func (r *recording) Record(ctx context.Context, rec store.Record) (bool, error) 
 
 func (r *recording) Prune(ctx context.Context, now time.Time) (store.Pruned, error) {
 	p, err := r.Postgres.Prune(ctx, now)
-	r.ran(ctx, prune, err)
+	if !errors.Is(err, store.ErrPruning) {
+		r.ran(ctx, prune, err)
+	}
 	return p, err
 }
 

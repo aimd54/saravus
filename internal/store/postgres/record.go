@@ -166,8 +166,8 @@ func before(ctx context.Context, tx pgx.Tx, es []entry, owners map[lineage.Ref]m
 // write locks rows in one order, so that transactions that share some wait
 // for each other and never deadlock: events by key, datasets by name, jobs
 // by name, edges by job and dataset, and runs by key. The planner may join in
-// any order, so each statement sorts what it writes. Prune deletes edges and
-// datasets in the same order. The notes of what changed come last.
+// any order, so each statement sorts what it writes. Prune locks what it deletes
+// in the same order. The notes of what changed come last.
 //
 // A dataset or a job the events do not change is read and not locked: it
 // could only have changed further since.

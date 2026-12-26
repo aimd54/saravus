@@ -325,10 +325,16 @@ func TestIntakeCountsWhatItsStoreDoes(t *testing.T) {
 	if _, err := st.Prune(ctx, time.Now()); !errors.Is(err, store.ErrUnavailable) {
 		t.Fatalf("pruned: %v", err)
 	}
+	pg.err = store.ErrPruning
+	if _, err := st.Prune(ctx, time.Now()); !errors.Is(err, store.ErrPruning) {
+		t.Fatalf("pruned beside another process: %v", err)
+	}
+	pg.err = store.ErrUnavailable
 	stopping, stop := context.WithCancel(ctx)
 	stop()
 	_ = st.Rotate(stopping)
-	want(t, "after a failed prune, and a rotation cut short", scrape(t, m), map[string]float64{
+	want(t, "after a failed prune, one left to another process, and a rotation cut short", scrape(t, m), map[string]float64{
+		`saravus_store_task_runs_total{result="ok",task="prune"}`:          0,
 		`saravus_store_task_runs_total{result="failed",task="prune"}`:      1,
 		`saravus_store_task_runs_total{result="failed",task="rotate"}`:     0,
 		`saravus_store_task_last_success_timestamp_seconds{task="prune"}`:  0,

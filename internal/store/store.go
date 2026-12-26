@@ -53,6 +53,8 @@ var (
 	ErrUnavailable = errors.New("the store cannot be reached")
 	// ErrFull reports an event that found too many others waiting.
 	ErrFull = errors.New("too many events wait to be recorded")
+	// ErrPruning reports a store that another process prunes at the moment.
+	ErrPruning = errors.New("another process is pruning the store")
 )
 
 const (
@@ -421,7 +423,9 @@ type Store interface {
 	Changed(ctx context.Context, since Cursor) (hops []HopRef, next Cursor, whole bool, err error)
 	// Owners returns every recorded hop with the team that owns it.
 	Owners(ctx context.Context) (map[HopRef]string, error)
-	// Prune removes what is past retention at now.
+	// Prune removes what is past retention at now, or gives ErrPruning. When
+	// it cannot remove one kind of data it goes on with the others, and
+	// returns what it did remove with the error.
 	Prune(ctx context.Context, now time.Time) (Pruned, error)
 	Ping(ctx context.Context) error
 	Close()

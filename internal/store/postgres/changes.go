@@ -16,7 +16,7 @@ import (
 	"github.com/aimd54/saravus/internal/store"
 )
 
-// limits bound the list of changes.
+// limits bound the list of changes, and the work of one transaction of Prune.
 type limits struct {
 	// A part is closed after partAge, or once it holds partRows.
 	partAge  time.Duration
@@ -32,10 +32,16 @@ type limits struct {
 	// lockWait is how long Rotate waits for writers and readers, which
 	// wait behind it meanwhile.
 	lockWait time.Duration
+	// A transaction of Prune looks at the runs of pruneJobs jobs, deletes
+	// pruneRows rows of its kind at most, pruneJobs for a job, and takes
+	// pruneFor at most.
+	pruneJobs, pruneRows int
+	pruneFor             time.Duration
 }
 
 var defaultLimits = limits{
 	partAge: 5 * time.Minute, partRows: 500_000, keepFor: time.Hour, keepRows: 5_000_000, unseen: 1_000_000, below: 200_000, lockWait: time.Second,
+	pruneJobs: 200, pruneRows: 5000, pruneFor: 30 * time.Second,
 }
 
 // note writes which jobs, by which runs, and which datasets the events

@@ -151,12 +151,12 @@ func TestAnEventLocksNoRowOfItsParent(t *testing.T) {
 }
 
 // Prune deletes the edges and datasets an event names again a year later.
-// They lie in the table in the reverse of the order the event locks them,
-// and the plans that hash or sort them are off.
+// They lie in the table in the reverse of the order the event locks them, and
+// so they do in their index: the database's collation has ~ first and Z last.
 func TestPruneAndAnEventLockRowsInOneOrder(t *testing.T) {
 	first := storetest.At(1, 0, 0, 0)
 	later := first.Add(store.RunRetention + 24*time.Hour)
-	names, reversed := refs("a", "m", "z"), refs("z", "m", "a")
+	names, reversed := refs("Z", "m", "~"), refs("~", "m", "Z")
 	for _, tc := range []struct {
 		name  string
 		job   string
@@ -168,7 +168,8 @@ func TestPruneAndAnEventLockRowsInOneOrder(t *testing.T) {
 		{"datasets", "", names, "SELECT FROM datasets WHERE name = 'm' FOR UPDATE"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := roomy(t, "&enable_hashjoin=off&enable_mergejoin=off")
+			url := newDB(t)
+			s := open(t, url+"&pool_max_conns=8")
 			for _, d := range reversed {
 				r := reading(d.Name, "one", first, nil, d)
 				if tc.job == "" {
@@ -187,7 +188,45 @@ func TestPruneAndAnEventLockRowsInOneOrder(t *testing.T) {
 			if err != nil || len(g.Datasets) != 3 || len(g.Edges) != 3 {
 				t.Fatalf("%d datasets and %d edges, %v; want 3 of each", len(g.Datasets), len(g.Edges), err)
 			}
+			s.Close()
+			if n := deadlocks(t, url); n != 0 {
+				t.Errorf("Postgres ended %d deadlocks, want none", n)
+			}
 		})
+	}
+}
+
+// An event that changes one dataset and only names another locks them in an
+// order of its own. Postgres ends the pruning for it, which is done again.
+func TestPruneIsTriedAgainAfterADeadlock(t *testing.T) {
+	url := newDB(t)
+	s := open(t, url+"&pool_max_conns=8")
+	at := storetest.At(1, 0, 0, 0)
+	for _, name := range []string{"a", "b"} {
+		r := reading(name, "", at, nil, hop(name))
+		r.Job, r.Edges = nil, nil
+		mustRecord(t, s, r)
+	}
+	tx := begin(t, s)
+	exec(t, tx, "SET LOCAL deadlock_timeout = '1min'")
+	exec(t, tx, "UPDATE datasets SET topic = topic WHERE name = 'b'")
+	pruned := make(chan error, 1)
+	var p store.Pruned
+	go func() {
+		var err error
+		p, err = s.Prune(context.Background(), at.Add(store.RunRetention+time.Hour))
+		pruned <- err
+	}()
+	waiting(t, s, 1) // it has a and waits for b
+	exec(t, tx, "SELECT FROM datasets WHERE name = 'a' FOR KEY SHARE")
+	commit(t, tx)
+	within(t, "pruning", pruned)
+	if want := (store.Pruned{Events: 2, Datasets: 2}); p != want {
+		t.Errorf("pruned %+v, want %+v", p, want)
+	}
+	s.Close()
+	if n := deadlocks(t, url); n != 1 {
+		t.Errorf("Postgres ended %d deadlocks, want 1", n)
 	}
 }
 

@@ -108,15 +108,17 @@ func newIntakeCmd() *cobra.Command {
 	return cmd
 }
 
-// prune removes what is past retention, now and every hour.
+// prune removes what is past retention, now and every hour, unless another
+// process does.
 func prune(ctx context.Context, st store.Store, log *slog.Logger) {
 	t := time.NewTicker(time.Hour)
 	defer t.Stop()
 	for {
 		p, err := st.Prune(ctx, time.Now())
-		if err != nil {
-			log.Warn("pruning failed", "err", err)
-		} else if p != (store.Pruned{}) {
+		if err != nil && !errors.Is(err, store.ErrPruning) && ctx.Err() == nil {
+			log.Warn("pruning failed; trying again in an hour", "err", err)
+		}
+		if p != (store.Pruned{}) {
 			log.Info("pruned", "events", p.Events, "runs", p.Runs, "edges", p.Edges, "jobs", p.Jobs, "datasets", p.Datasets)
 		}
 		select {
