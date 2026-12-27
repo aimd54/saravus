@@ -22,12 +22,10 @@ with tools that send [OpenLineage](https://openlineage.io) events.
 
 ## Try it
 
-The demo runs over invented journeys, with no cluster and no database. From a
-checkout, with Docker:
+The demo runs over invented journeys, with no cluster and no database:
 
 ```bash
-make image
-docker run --rm -p 127.0.0.1:8080:8080 saravus:dev \
+docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/aimd54/saravus:0.1.0 \
   demo --addr 0.0.0.0:8080 --step 1
 ```
 
@@ -44,8 +42,10 @@ runs, its schedule and links to Airflow, Spark History and Grafana are on the
 card.](docs/assets/incident-dark.png#gh-dark-mode-only)
 
 The story moves on: about a minute later the job is run again and passes. Add
-`--advance=false` to stay on the failure. Without Docker, `make build` and
-`./bin/saravus demo --step 1` do the same.
+`--advance=false` to stay on the failure. Without Docker, run
+`saravus demo --step 1` with the binary of a
+[release](https://github.com/aimd54/saravus/releases), or `make build` and
+`./bin/saravus demo --step 1` in a checkout.
 
 ## Reading a journey
 
@@ -92,9 +92,9 @@ Every setting is in [saravus.example.yaml](docs/saravus.example.yaml).
 
 ## Status
 
-Under construction, with no release yet: the image and the chart are built
-from a checkout. The connections were tested against recordings of the real
-tools, and no complete platform has run saravus yet.
+Early: settings and the API can still change between 0.x versions. The
+connections were tested against recordings of the real tools, and no complete
+platform has run saravus yet.
 
 ## More
 

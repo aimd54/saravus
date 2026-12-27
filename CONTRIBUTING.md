@@ -139,7 +139,7 @@ before goes on using the same database.
 
 `.github/workflows/release.yml` publishes a tag `vX.Y.Z` or `vX.Y.Z-rc.N`.
 
-Before the first release, the repository needs all of this in its settings:
+A release needs all of this in the settings of the repository:
 
 - It is public.
 - **A tag ruleset restricts the creation, the update and the deletion of `v*`

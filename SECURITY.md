@@ -4,14 +4,13 @@ Report a vulnerability privately through GitHub's private vulnerability
 reporting on this repository ("Security" > "Report a vulnerability").
 Please do not open a public issue.
 
-There is no release yet, so only the default branch is supported.
+Fixes go into a new release. Only the latest one is supported.
 
 ## Checking a release
 
-This will apply from the first release on. Its image, its chart and its
-`checksums.txt` will be signed by the release workflow, with cosign and
-without a long-lived key, and GitHub will hold attestations of how each was
-built. The commands need cosign 3 and the GitHub CLI. Replace `0.1.0` with
+The release workflow signs the image, the chart and `checksums.txt` with
+cosign, without a long-lived key, and GitHub holds attestations of how each
+was built. The commands need cosign 3 and the GitHub CLI. Replace `0.1.0` with
 the version.
 
 ```sh

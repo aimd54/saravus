@@ -17,8 +17,9 @@ for a tool that has no integration, and [compatibility.md](compatibility.md)
 says what is known of each tool.
 
 Both read the file that `auth.tokenFile` names for every event, so a
-renewed token is used at once and no engine has to restart. There is no
-release yet: `make senders-check` builds and tests both, and leaves them in
+renewed token is used at once and no engine has to restart. Each
+[release](https://github.com/aimd54/saravus/releases) has both files. In a
+checkout, `make senders-check` builds and tests them, and leaves them in
 `senders/build/dist/`. It needs Docker.
 
 The settings below were run by `make characterize-tokens` on Spark 4.1.3,

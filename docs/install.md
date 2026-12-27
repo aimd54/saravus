@@ -5,9 +5,21 @@ events, and `saravus web`, which serves the interface.
 [ADR-0032](adr/0032-a-helm-chart-that-opens-nothing.md) gives its reasons,
 and [values.yaml](../charts/saravus/values.yaml) every value.
 
-**There is no release yet.** Until there is one, build the image from a
-checkout, push it to a registry of your own, and install the chart from the
-same checkout:
+Each [release](https://github.com/aimd54/saravus/releases) has the chart at
+`oci://ghcr.io/aimd54/charts/saravus` and the image at
+`ghcr.io/aimd54/saravus`, both under its version without the `v`. The chart
+names the image of its own version. [SECURITY.md](../SECURITY.md) says how to
+check a release before installing it.
+
+Once the steps below have made the namespace, the Secrets and the two files:
+
+```sh
+helm upgrade --install saravus oci://ghcr.io/aimd54/charts/saravus \
+  --version 0.1.0 --namespace saravus \
+  -f values.yaml --set-file config=saravus.yaml
+```
+
+To install what a checkout holds, push its image to a registry of your own:
 
 ```sh
 make image IMAGE=registry.internal/saravus:dev
@@ -16,12 +28,6 @@ helm upgrade --install saravus charts/saravus --namespace saravus \
   --set image.repository=registry.internal/saravus --set image.tag=dev \
   -f values.yaml --set-file config=saravus.yaml
 ```
-
-A release will have the image at `ghcr.io/aimd54/saravus` and the chart at
-`oci://ghcr.io/aimd54/charts/saravus`, both under the release's version
-without its `v`. The chart then names the image of its own version, and the
-two `--set image` are not needed. [SECURITY.md](../SECURITY.md) says how to
-check a release before installing it.
 
 ## What the cluster needs
 
