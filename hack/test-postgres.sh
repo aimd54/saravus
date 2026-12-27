@@ -12,7 +12,7 @@ if [ -z "${SARAVUS_TEST_POSTGRES:-}" ]; then
   name="saravus-test-postgres-$$"
   docker run -d --rm --name "$name" -e POSTGRES_PASSWORD=saravus \
     -p 127.0.0.1::5432 "$image" >/dev/null
-  trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+  trap 'docker rm -f -v "$name" >/dev/null 2>&1 || true' EXIT
 
   for _ in $(seq 1 60); do
     if docker exec "$name" pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1; then

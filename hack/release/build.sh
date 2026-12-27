@@ -43,7 +43,7 @@ builder=saravus-release-$$
 registry=saravus-release-registry-$$
 cleanup() {
   docker buildx rm "$builder" >/dev/null 2>&1 || true
-  docker rm -f "$registry" >/dev/null 2>&1 || true
+  docker rm -f -v "$registry" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 command rm -rf "$FILES" "$RUN/image.tar" "$RUN/try"
