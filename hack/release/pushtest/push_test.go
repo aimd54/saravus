@@ -16,6 +16,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -126,6 +127,34 @@ func (r *registry) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 	}
 }
 
+// notPulled stands for Docker on a machine that has none of the images yet:
+// it says what docker run does of an image that it has to pull first.
+const notPulled = `#!/usr/bin/env bash
+image=""
+for a in "$@"; do if [[ "$a" == *@sha256:* ]]; then image="$a"; break; fi; done
+pulled="$PULLED/${image##*:}"
+if [[ "$1" == pull ]]; then touch "$pulled"; exit 0; fi
+if [[ "$1" == run && ! -e "$pulled" ]]; then
+  touch "$pulled"
+  printf 'Unable to find image locally\nDigest: sha256:%s\nStatus: Downloaded newer image\n' "${image##*:}" >&2
+fi
+exec "$DOCKER" "$@"
+`
+
+// freshDocker is the environment in which docker is notPulled.
+func freshDocker(t *testing.T) []string {
+	t.Helper()
+	docker, err := exec.LookPath("docker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(notPulled), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return []string{"DOCKER=" + docker, "PULLED=" + t.TempDir(), "PATH=" + bin + ":" + os.Getenv("PATH")}
+}
+
 // push runs push.sh for the version that build.sh left.
 func push(t *testing.T, r *registry) (version, out, errs string, err error) {
 	t.Helper()
@@ -138,7 +167,7 @@ func push(t *testing.T, r *registry) (version, out, errs string, err error) {
 	t.Cleanup(s.Close)
 	address := strings.TrimPrefix(s.URL, "http://")
 	cmd := exec.Command("../push.sh", version, address+"/saravus", address+"/charts")
-	cmd.Env = append(cmd.Environ(), "PLAIN_HTTP=1")
+	cmd.Env = append(append(cmd.Environ(), "PLAIN_HTTP=1"), freshDocker(t)...)
 	var o, e bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &o, &e
 	err = cmd.Run()

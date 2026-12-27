@@ -26,6 +26,9 @@ box=(docker run --rm --network host -v "$RUN:/run/release:ro")
 if [[ -f "${DOCKER_CONFIG:-$HOME/.docker}/config.json" && -z "${PLAIN_HTTP:-}" ]]; then
   box+=(-v "${DOCKER_CONFIG:-$HOME/.docker}/config.json:/auth.json:ro" -e REGISTRY_AUTH_FILE=/auth.json -e HELM_REGISTRY_CONFIG=/auth.json)
 fi
+# Pulled first: docker run would write of it among what the tools say, with a
+# digest in the form of helm's.
+for tool in "$SKOPEO_IMAGE" "$HELM_IMAGE"; do docker pull --quiet "$tool" >&2 || die "pulling $tool"; done
 skopeo() { "${box[@]}" "$SKOPEO_IMAGE" "$@"; }
 from=() to=() helm=()
 if [[ -n "${PLAIN_HTTP:-}" ]]; then
@@ -44,9 +47,8 @@ absent() {
   fi
   case "$(cat "$RUN/lookup")" in
     *"reading manifest "*": manifest unknown"*) ;;
-    # What a registry says of a package before its first version.
-    # Untested: what ghcr.io answers to a token that may write packages. If
-    # it is "denied", this stops the first release, before anything is pushed.
+    # What some registries say of a package before its first version; ghcr.io
+    # says "manifest unknown" to a token that may write packages.
     *"reading manifest "*": name unknown"*) printf 'push: the package of %s does not exist yet\n' "$1" >&2 ;;
     *) die "cannot tell whether $1 exists: $(cat "$RUN/lookup")" ;;
   esac
@@ -72,7 +74,7 @@ got="$(stored "$image:$version")"
 # manifest has to name the file that was checked.
 "${box[@]}" "$HELM_IMAGE" push "${helm[@]}" "/run/release/files/saravus-$version.tgz" "oci://$charts" >"$RUN/helm" 2>&1 || { cat "$RUN/helm" >&2; die "pushing the chart"; }
 chart="$(sed -nE 's/^Digest: (sha256:[0-9a-f]{64})$/\1/p' "$RUN/helm")"
-[[ -n "$chart" ]] || die "helm names no digest: $(cat "$RUN/helm")"
+[[ "$chart" =~ ^sha256:[0-9a-f]{64}$ ]] || die "helm does not name one digest: $(cat "$RUN/helm")"
 got="$(stored "$charts/saravus:$version")"
 [[ "$got" == "$chart" ]] || die "$charts/saravus:$version is $got, want $chart"
 file="$(digest_of "$RUN/files/saravus-$version.tgz")"

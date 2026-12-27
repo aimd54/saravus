@@ -164,10 +164,8 @@ Then, for each release:
 If a release fails after its image was pushed, delete the draft and take a new
 version: a version is never pushed twice. If it stops because it "cannot tell
 whether" the image exists, nothing was pushed: delete the draft, and run the
-job again once the registry answers. The first release may stop there. What
-ghcr.io answers about a package that does not exist yet, to a token that may
-write packages, is **untested**. A new job in one of those
-workflows has to join the list, or a test fails.
+job again once the registry answers. A new job in one of those workflows has to
+join the list, or a test fails.
 
 ## Source headers
 
