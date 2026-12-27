@@ -55,6 +55,7 @@ var (
 		noIssuer:                     {Failed, "issuer_unreachable"},
 		store.ErrUnavailable.Error(): {Failed, "store_unreachable"},
 		store.ErrFull.Error():        {Failed, "queue_full"},
+		store.ErrBusy.Error():        {Failed, "store_busy"},
 		notStored:                    {Failed, "not_stored"},
 		notStarted:                   {Failed, "not_started"},
 	}

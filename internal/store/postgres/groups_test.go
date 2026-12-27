@@ -150,6 +150,8 @@ func answers(out []store.Recorded) (got []string) {
 			got = append(got, "claimed")
 		case errors.Is(o.Err, store.ErrUnavailable):
 			got = append(got, "unavailable")
+		case errors.Is(o.Err, store.ErrBusy):
+			got = append(got, "busy")
 		case o.Err != nil:
 			got = append(got, o.Err.Error())
 		case o.Stored:
@@ -179,6 +181,25 @@ func TestAnEventPostgresRefusesFailsAlone(t *testing.T) {
 	}
 	if evs, err := s.Events(context.Background(), 1000); err != nil || len(evs) != 97 {
 		t.Errorf("%d events, %v; want 97", len(evs), err)
+	}
+}
+
+// An event whose dataset is gone at every try, as if pruned each time, may be
+// sent again. The rest of its group is saved.
+func TestAnEventKeptOutAtEveryTryIsBusyAlone(t *testing.T) {
+	s := roomy(t, "")
+	exec(t, s.pool, `CREATE FUNCTION gone() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'gone' USING ERRCODE = '23503'; END $$`)
+	exec(t, s.pool, `CREATE TRIGGER gone BEFORE INSERT ON edges FOR EACH ROW WHEN (NEW.dataset_name = 'pruned') EXECUTE FUNCTION gone()`)
+	var group []store.Record
+	for i, table := range []string{"a", "b", "pruned", "c"} {
+		group = append(group, reading(fmt.Sprint("e", i), fmt.Sprint("job", i), storetest.At(1, 0, 0, i), started(i), hop(table)))
+	}
+	if got := answers(s.RecordAll(context.Background(), group)); !slices.Equal(got, []string{"stored", "stored", "busy", "stored"}) {
+		t.Errorf("answers %v", got)
+	}
+	exec(t, s.pool, `DROP TRIGGER gone ON edges`)
+	if got := answers(s.RecordAll(context.Background(), group[2:3])); !slices.Equal(got, []string{"stored"}) {
+		t.Errorf("sent again: %v", got)
 	}
 }
 

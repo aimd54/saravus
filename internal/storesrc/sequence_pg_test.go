@@ -336,7 +336,7 @@ func TestPruningBesideDrawing(t *testing.T) {
 				// Pruning without a pause can take what an event names away from
 				// every try of the store. The event is refused then, and sent again.
 				_, err := st.Record(ctx, e)
-				for sent := 1; sent < 4 && err != nil && !errors.Is(err, store.ErrClaimed); sent++ {
+				for sent := 1; sent < 4 && errors.Is(err, store.ErrBusy); sent++ {
 					_, err = st.Record(ctx, e)
 				}
 				if err != nil && !errors.Is(err, store.ErrClaimed) {

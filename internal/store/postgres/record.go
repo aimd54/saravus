@@ -26,8 +26,8 @@ func (s *Store) Record(ctx context.Context, r store.Record) (bool, error) {
 }
 
 // RecordAll saves the events in one transaction. When Postgres refuses it for
-// what an event holds, each half is saved on its own, and so on down to that
-// event.
+// what an event holds, or other transactions get in its way at every try, each
+// half is saved on its own, and so on down to that event.
 func (s *Store) RecordAll(ctx context.Context, rs []store.Record) []store.Recorded {
 	out := make([]store.Recorded, len(rs))
 	fit := make([]entry, 0, len(rs))
@@ -101,8 +101,11 @@ func (s *Store) group(ctx context.Context, es []entry) error {
 			}
 			return nil
 		}
-		if try == tries || !passing(err) {
+		if !passing(err) {
 			return classify(err)
+		}
+		if try == tries {
+			return fmt.Errorf("%w: %w", store.ErrBusy, err)
 		}
 		if tableMissing(err) {
 			s.noBefore.Store(true)

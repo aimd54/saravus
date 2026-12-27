@@ -100,6 +100,7 @@ last two have a `reason`:
 | `store_unreachable` | failed | Postgres cannot be reached, or the event was not saved within 5 seconds |
 | `not_started` | failed | intake has not brought the database's schema up to date yet |
 | `queue_full` | failed | events come faster than Postgres saves them, and 64 MB of them wait in this `intake` |
+| `store_busy` | failed | other transactions, such as pruning, got in the way of the event five times |
 | `issuer_unreachable` | failed | the sender's issuer gives no keys |
 | `not_stored` | failed | Postgres refused the event for a reason nobody expected; intake's log has it |
 | `not_json` | refused | not declared as JSON |
@@ -222,7 +223,9 @@ where to look.
 First: for `store_unreachable`, see SaravusStoreUnreachable; for
 `not_started`, SaravusNotStarted; for `queue_full`, SaravusEventsSlow. For
 `issuer_unreachable`, ask the issuer's key address from intake's network. For
-`not_stored`, read the lines `event not stored` in intake's log.
+`store_busy` and `not_stored`, read the lines `event not stored` in intake's
+log. `store_busy` should be rare: if it lasts, see what else writes to the
+database.
 
 ### SaravusEventsRefused
 

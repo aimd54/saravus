@@ -214,7 +214,7 @@ The answers:
 | 415 | the body is not declared as JSON |
 | 429 | the sender is above its rate, with `Retry-After` |
 | 500 | the store refused the event for another reason |
-| 503 | intake is still starting, or the store or the sender's issuer cannot be reached, with `Retry-After` |
+| 503 | intake is still starting, or the store or the sender's issuer cannot be reached, or too many events wait, or other transactions kept the event out of the store, with `Retry-After` |
 
 Every refusal is a JSON object with an `error` message. The rate is a token
 bucket per sender (`intake.rate.perSecond` and `burst`, or a listed sender's
@@ -714,6 +714,10 @@ groups grow only with what arrives while the one before is saved.
 
 The events that wait or are being saved hold 64 MB at most. Past that, or when
 an event is not saved within 5 seconds, intake answers 503 with `Retry-After`.
+A transaction that others, such as pruning, get in the way of is begun up to
+five times. Then each half of its events is saved on its own, and an event
+that still fails alone gets the same 503.
+
 `Close` saves what waits before `intake` ends. A sender that hangs up does not
 stop its event from being saved.
 

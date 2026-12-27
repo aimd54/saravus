@@ -276,6 +276,24 @@ type down struct{ store.Store }
 func (down) Record(context.Context, store.Record) (bool, error) { return false, store.ErrUnavailable }
 func (down) Ping(context.Context) error                         { return store.ErrUnavailable }
 
+type busy struct{ store.Store }
+
+func (busy) Record(context.Context, store.Record) (bool, error) {
+	return false, fmt.Errorf("%w: a deadlock", store.ErrBusy)
+}
+
+func TestAnEventOtherTransactionsKeptOutMayBeSentAgain(t *testing.T) {
+	var c counts
+	r := newRig(t, func(o *intake.Options) { o.Store, o.Count = busy{memory.New()}, c.add })
+	code, h, answer := r.post(t, r.token(t, "team-sales"), body(t, "0007-spark"))
+	if code != http.StatusServiceUnavailable || h.Get("Retry-After") != "5" || !strings.Contains(answer, store.ErrBusy.Error()) || strings.Contains(answer, "deadlock") {
+		t.Fatalf("%d %q %s", code, h.Get("Retry-After"), answer)
+	}
+	if got := c.taken(); !slices.Equal(got, []intake.Result{{Outcome: "failed", Reason: "store_busy"}}) {
+		t.Errorf("counted %+v", got)
+	}
+}
+
 type full struct{ store.Store }
 
 func (full) Record(context.Context, store.Record) (bool, error) { return false, store.ErrFull }

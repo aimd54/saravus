@@ -58,6 +58,9 @@ var (
 	ErrUnavailable = errors.New("the store cannot be reached")
 	// ErrFull reports an event that found too many others waiting.
 	ErrFull = errors.New("too many events wait to be recorded")
+	// ErrBusy reports an event that other transactions kept from being saved.
+	// Sent again, it can be.
+	ErrBusy = errors.New("other changes to the store kept the event from being recorded")
 	// ErrPruning reports a store that another process prunes at the moment.
 	ErrPruning = errors.New("another process is pruning the store")
 )

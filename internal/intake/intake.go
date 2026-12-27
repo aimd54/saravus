@@ -221,6 +221,11 @@ func (h *handler) lineage(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Retry-After", retryAfter)
 		refuse(w, http.StatusServiceUnavailable, store.ErrFull.Error())
 		return
+	case errors.Is(err, store.ErrBusy):
+		log.Error("event not stored", "err", err)
+		w.Header().Set("Retry-After", retryAfter)
+		refuse(w, http.StatusServiceUnavailable, store.ErrBusy.Error())
+		return
 	case errors.Is(err, store.ErrUnavailable):
 		log.Error("event not stored", "err", err)
 		w.Header().Set("Retry-After", retryAfter)
