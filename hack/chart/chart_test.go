@@ -426,6 +426,81 @@ func TestRefused(t *testing.T) {
 	}
 }
 
+// Names that Kubernetes refuses: a reference to one can be accepted, and its
+// pod never starts or its route joins no gateway.
+func TestNamesRefused(t *testing.T) {
+	t.Parallel()
+	ref := func(role, fields string) string {
+		return role + `: {route: {parentRefs: [{name: a, port: 443, ` + fields + `}]}}`
+	}
+	type refusal struct{ extra, says string }
+	cases := map[string]refusal{
+		"a pull Secret":               {`imagePullSecrets: [a..b]`, "imagePullSecrets[0]: not the name of"},
+		"the database's Secret":       {`database: {existingSecret: a..b}`, "database.existingSecret: not the name of"},
+		"the authority's ConfigMap":   {`trustedCA: {existingConfigMap: a..b}`, "trustedCA.existingConfigMap: not the name of"},
+		"the client's Secret":         {`web: {clientSecret: {existingSecret: a..b}}`, "web.clientSecret.existingSecret: not the name of"},
+		"a hyphen before a dot":       {`database: {existingSecret: a-.b}`, "database.existingSecret: not the name of"},
+		"a hyphen after a dot":        {`database: {existingSecret: a.-b}`, "database.existingSecret: not the name of"},
+		"a name of 254 characters":    {`database: {existingSecret: ` + longName(254) + `}`, "database.existingSecret: not the name of"},
+		"the database's key":          {`database: {key: ..a}`, "database.key: not a key"},
+		"the authority's key":         {`trustedCA: {key: ..}`, "trustedCA.key: not a key"},
+		"the client's key":            {`web: {clientSecret: {key: .}}`, "web.clientSecret.key: not a key"},
+		"a key of 254 characters":     {`database: {key: ` + longName(254) + `}`, "database.key: not a key"},
+		"a key of 254 after a dot":    {`database: {key: .` + longName(253) + `}`, "database.key: not a key"},
+		"a listener of 254":           {ref("web", `sectionName: `+longName(254)), "web.route.parentRefs[0].sectionName: not the name of"},
+		"a kind of 64 characters":     {ref("web", `kind: `+strings.Repeat("G", 64)), "web.route.parentRefs[0].kind: not a kind"},
+		"a kind with a dot":           {ref("web", `kind: a.b`), "web.route.parentRefs[0].kind: not a kind"},
+		"a kind that starts by digit": {ref("web", `kind: 1a`), "web.route.parentRefs[0].kind: not a kind"},
+		"a group in capitals":         {ref("web", `group: A.b`), "web.route.parentRefs[0].group: not a group"},
+		"a group of 254 characters":   {ref("web", `group: `+longName(254)), "web.route.parentRefs[0].group: not a group"},
+	}
+	for _, role := range []string{"intake", "web"} {
+		at := role + ".route.parentRefs[0]."
+		cases[role+"'s gateway"] = refusal{role + `: {route: {parentRefs: [{name: a..b, port: 443}]}}`, at + "name: not the name of"}
+		cases[role+"'s listener"] = refusal{ref(role, `sectionName: a..b`), at + "sectionName: not the name of"}
+		cases[role+"'s empty listener"] = refusal{ref(role, `sectionName: ""`), at + "sectionName: not the name of a listener; leave it out"}
+		cases[role+"'s empty kind"] = refusal{ref(role, `kind: ""`), at + "kind: not a kind of the API, such as Gateway; leave it out"}
+		cases[role+"'s group"] = refusal{ref(role, `group: a..b`), at + "group: not a group"}
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			objects, errs, err := render(t, c.extra, "minimal.yaml")
+			if err == nil {
+				t.Fatalf("rendered %d objects", len(objects))
+			}
+			if !strings.Contains(errs, c.says) {
+				t.Errorf("says %s\nwant %q", errs, c.says)
+			}
+		})
+	}
+}
+
+// The longest names, and the empty group, which is that of a Service.
+func TestNamesAccepted(t *testing.T) {
+	t.Parallel()
+	long, kind := longName(253), strings.Repeat("G", 63)
+	refs := []any{
+		object{"name": long, "sectionName": long, "group": long, "kind": kind},
+		object{"name": "a.b-c", "port": 443, "group": "", "kind": "Service"},
+	}
+	for _, key := range []string{long, "." + longName(252), "a..b", "_"} {
+		values, err := yaml.Marshal(object{
+			"imagePullSecrets": []any{long},
+			"database":         object{"existingSecret": long, "key": key},
+			"intake":           object{"route": object{"parentRefs": refs}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		objects := mustRender(t, string(values), "full.yaml")
+		want(t, "the gateways", at(t, find(t, objects, "HTTPRoute", "saravus-intake"), "spec", "parentRefs"), any(refs))
+		pod := at(t, find(t, objects, "Deployment", "saravus-intake"), "spec", "template", "spec")
+		want(t, "the pull Secrets", at(t, pod, "imagePullSecrets"), any([]any{object{"name": long}}))
+		want(t, "the database's Secret", at(t, pod, "containers", 0, "env", 0, "valueFrom", "secretKeyRef"), any(object{"name": long, "key": key}))
+	}
+}
+
 // Helm drops a value that is left blank, default included, so a blank one
 // must be refused rather than read as off.
 func TestBlankValues(t *testing.T) {

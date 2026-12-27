@@ -13,6 +13,14 @@ wrong place.
 {{- end -}}
 {{- end -}}
 
+{{/* The same, for what Kubernetes holds to 253 characters. */}}
+{{- define "saravus.limited" -}}
+{{- if gt (len (index . 0)) 253 -}}
+{{- fail (printf "%s: not %s" (index . 1) (index . 3)) -}}
+{{- end -}}
+{{- include "saravus.matches" . -}}
+{{- end -}}
+
 {{/*
 Refuses what looks like a secret in the parsed configuration; takes (list
 value path key). A check for common mistakes: it cannot know every secret.
@@ -49,9 +57,9 @@ value path key). A check for common mistakes: it cannot know every secret.
 {{/* Refuses names that are not names, so that no value adds YAML. */}}
 {{- define "saravus.names" -}}
 {{- $v := .Values -}}
-{{- $name := `^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$` -}}
+{{- $name := `^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$` -}}
 {{- $label := `^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$` -}}
-{{- $key := `^[A-Za-z0-9._-]{1,253}$` -}}
+{{- $key := `^\.?[A-Za-z0-9_-][A-Za-z0-9._-]*$` -}}
 {{- include "saravus.matches" (list $v.image.repository "image.repository" `^[a-z0-9][a-z0-9.-]*(:[0-9]+)?(/[a-z0-9][a-z0-9._-]*)*$` "a repository, such as registry.internal/saravus") -}}
 {{- with $v.image.tag -}}
 {{- include "saravus.matches" (list . "image.tag" `^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$` "a tag") -}}
@@ -60,20 +68,20 @@ value path key). A check for common mistakes: it cannot know every secret.
 {{- include "saravus.matches" (list . "image.digest" `^sha256:[a-f0-9]{64}$` "sha256: and 64 hexadecimal digits") -}}
 {{- end -}}
 {{- range $i, $secret := $v.imagePullSecrets -}}
-{{- include "saravus.matches" (list $secret (printf "imagePullSecrets[%d]" $i) $name "the name of a Secret") -}}
+{{- include "saravus.limited" (list $secret (printf "imagePullSecrets[%d]" $i) $name "the name of a Secret") -}}
 {{- end -}}
 {{- with $v.database.existingSecret -}}
-{{- include "saravus.matches" (list . "database.existingSecret" $name "the name of a Secret; the database URL goes into the Secret itself") -}}
+{{- include "saravus.limited" (list . "database.existingSecret" $name "the name of a Secret; the database URL goes into the Secret itself") -}}
 {{- end -}}
-{{- include "saravus.matches" (list $v.database.key "database.key" $key "a key of a Secret") -}}
+{{- include "saravus.limited" (list $v.database.key "database.key" $key "a key of a Secret") -}}
 {{- with $v.trustedCA.existingConfigMap -}}
-{{- include "saravus.matches" (list . "trustedCA.existingConfigMap" $name "the name of a ConfigMap") -}}
+{{- include "saravus.limited" (list . "trustedCA.existingConfigMap" $name "the name of a ConfigMap") -}}
 {{- end -}}
-{{- include "saravus.matches" (list $v.trustedCA.key "trustedCA.key" $key "a key of a ConfigMap") -}}
+{{- include "saravus.limited" (list $v.trustedCA.key "trustedCA.key" $key "a key of a ConfigMap") -}}
 {{- with $v.web.clientSecret.existingSecret -}}
-{{- include "saravus.matches" (list . "web.clientSecret.existingSecret" $name "the name of a Secret") -}}
+{{- include "saravus.limited" (list . "web.clientSecret.existingSecret" $name "the name of a Secret") -}}
 {{- end -}}
-{{- include "saravus.matches" (list $v.web.clientSecret.key "web.clientSecret.key" $key "a key of a Secret") -}}
+{{- include "saravus.limited" (list $v.web.clientSecret.key "web.clientSecret.key" $key "a key of a Secret") -}}
 {{- range $i, $token := $v.web.tokens -}}
 {{- include "saravus.matches" (list $token.file (printf "web.tokens[%d].file" $i) `^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$` "a file name") -}}
 {{- if not (regexMatch `^\S+$` $token.audience) -}}
@@ -84,19 +92,20 @@ value path key). A check for common mistakes: it cannot know every secret.
 {{- $route := (index $v $role).route -}}
 {{- range $i, $ref := $route.parentRefs -}}
 {{- $at := printf "%s.route.parentRefs[%d]" $role $i -}}
-{{- include "saravus.matches" (list $ref.name (printf "%s.name" $at) $name "the name of a gateway") -}}
-{{- /* A gateway without one is in the release's namespace; an empty one is
-refused by the API. */ -}}
+{{- include "saravus.limited" (list $ref.name (printf "%s.name" $at) $name "the name of a gateway") -}}
+{{- /* Each of these can be left out, and the API refuses an empty one. */ -}}
 {{- if not (kindIs "invalid" $ref.namespace) -}}
 {{- include "saravus.matches" (list $ref.namespace (printf "%s.namespace" $at) $label "the name of a namespace; leave it out for the release's own") -}}
 {{- end -}}
-{{- with $ref.sectionName -}}
-{{- include "saravus.matches" (list . (printf "%s.sectionName" $at) $name "the name of a listener") -}}
+{{- if not (kindIs "invalid" $ref.sectionName) -}}
+{{- include "saravus.limited" (list $ref.sectionName (printf "%s.sectionName" $at) $name "the name of a listener; leave it out to name a port alone") -}}
 {{- end -}}
-{{- range $part := list "group" "kind" -}}
-{{- with index $ref $part -}}
-{{- include "saravus.matches" (list . (printf "%s.%s" $at $part) `^[A-Za-z0-9.-]+$` "a name of the API") -}}
+{{- if not (kindIs "invalid" $ref.kind) -}}
+{{- include "saravus.matches" (list $ref.kind (printf "%s.kind" $at) `^[A-Za-z]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$` "a kind of the API, such as Gateway; leave it out for that one") -}}
 {{- end -}}
+{{- /* The empty group is that of a Service. */ -}}
+{{- with $ref.group -}}
+{{- include "saravus.limited" (list . (printf "%s.group" $at) $name "a group of the API") -}}
 {{- end -}}
 {{- end -}}
 {{- range $i, $host := $route.hostnames -}}
