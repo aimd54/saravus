@@ -4,7 +4,6 @@
 package server
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -15,11 +14,11 @@ import (
 	"github.com/aimd54/saravus/internal/view"
 )
 
-// live streams the journey as Server-Sent Events: once on connect, then
-// once per refresh and after each recorded event that changes it, with an
-// alive event between, until the client leaves. A journey equal to the last
-// one sent is not sent again. It asks who the viewer is before each event, so
-// it ends with their session.
+// live streams the journey as Server-Sent Events: whole on connect, then once
+// per refresh and after each recorded event that changes it, whole or, for a
+// client that asks, only what differs. An alive event goes between, until the
+// client leaves. A journey equal to the last one sent is not sent again. It
+// asks who the viewer is before each event, so it ends with their session.
 func (s *server) live(w http.ResponseWriter, r *http.Request, v view.Viewer) {
 	q, err := parse(r)
 	if err != nil {
@@ -44,14 +43,23 @@ func (s *server) live(w http.ResponseWriter, r *http.Request, v view.Viewer) {
 	h.Set("Cache-Control", cacheControl)
 	h.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
-	var last []byte
+	// Only a page that asks for changes knows how to read them.
+	changes := r.URL.Query().Get("changes") == "1"
+	var sent journey.Sent
 	send := func(j journey.Journey) error {
-		b, err := json.Marshal(j)
-		if err != nil || bytes.Equal(b, last) {
+		c, whole, err := sent.Next(j)
+		if err != nil || (c == nil && !whole) {
 			return err
 		}
-		last = b
-		if _, err := fmt.Fprintf(w, "event: journey\ndata: %s\n\n", b); err != nil {
+		event, what := "journey", any(j)
+		if c != nil && changes {
+			event, what = "change", c
+		}
+		b, err := json.Marshal(what)
+		if err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, b); err != nil {
 			return err
 		}
 		return rc.Flush()

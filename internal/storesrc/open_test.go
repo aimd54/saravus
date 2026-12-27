@@ -55,11 +55,15 @@ type page struct {
 	// last was given last, and shown is its JSON.
 	last  journey.Journey
 	shown string
+	// sent is what a stream would have sent, and built what its reader has made
+	// of it.
+	sent  journey.Sent
+	built journey.Journey
 }
 
 func (p *page) open() {
 	p.told, p.next, p.stop = p.s.Follow(p.root, p.dir, p.depth, p.through...)
-	p.shown = ""
+	p.shown, p.sent, p.built = "", journey.Sent{}, journey.Journey{}
 }
 
 // take asks for another journey, as a stream does once it is told.
@@ -72,8 +76,48 @@ func (p *page) take(t testing.TB) (sent bool, err error) {
 	j, ok, err := p.next(ctx, p.v)
 	if ok {
 		p.last, p.shown = j, text(t, j, err)
+		p.build(t)
 	}
 	return ok, err
+}
+
+// changed and wholes count what the pages were sent.
+var changed, wholes atomic.Int64
+
+// build does what a reader does with the next event of a stream that sends
+// changes, and checks that it ends with the journey as it is.
+func (p *page) build(t testing.TB) {
+	t.Helper()
+	c, whole, err := p.sent.Next(p.last)
+	if err != nil {
+		t.Fatal(err)
+	}
+	switch {
+	case whole:
+		wholes.Add(1)
+		p.built = p.last
+	case c != nil:
+		changed.Add(1)
+		p.built.ObservedAt = c.ObservedAt
+		p.built.Hops = replaced(t, p.built.Hops, c.Hops, func(h journey.Hop) string { return h.ID })
+		p.built.Edges = replaced(t, p.built.Edges, c.Edges, func(e journey.Edge) string { return e.ID })
+	}
+	if got := text(t, p.built, nil); got != p.shown {
+		t.Fatalf("%s: built from changes\n%s\nwant\n%s", p.what(), got, p.shown)
+	}
+}
+
+func replaced[T any](t testing.TB, all, by []T, id func(T) string) []T {
+	t.Helper()
+	all = slices.Clone(all)
+	for _, x := range by {
+		i := slices.IndexFunc(all, func(y T) bool { return id(x) == id(y) })
+		if i < 0 {
+			t.Fatalf("a change of %s, which the reader does not have", id(x))
+		}
+		all[i] = x
+	}
+	return all
 }
 
 // what names what the page looks at, and as whom.
@@ -92,11 +136,56 @@ func (p *page) afresh(t testing.TB) string {
 	return text(t, j, err)
 }
 
+// One run in a journey of 300 readers sends a few kilobytes, and a refresh
+// that finds nothing new next to nothing.
+func TestAChangeIsSmall(t *testing.T) {
+	var at atomic.Int64
+	now := func() time.Time { return boardNow.Add(time.Duration(at.Load()) * time.Second) }
+	b := &board{t: t, st: memory.New(), team: map[string]string{"orders": "team-a"}}
+	n := 0
+	run := func(job string, when time.Time, typ lineage.Type) {
+		n++
+		b.team["of."+job] = "team-a"
+		b.run("team-a", job, store.Batch, storetest.RunID(n), when, []string{"orders"}, []string{"of." + job}, typ, "", "")
+	}
+	for i := range 300 {
+		for day := 6; day >= 0; day-- {
+			run(fmt.Sprintf("job-%03d", i), boardNow.Add(-time.Duration(day)*24*time.Hour-time.Duration(i+10)*time.Minute), lineage.Complete)
+		}
+	}
+	s := storesrc.NewLevel(b.st, health.Defaults(), time.Minute, now)
+	var sent journey.Sent
+	next := func() (int, bool) {
+		j, err := s.Journey(ctx, view.Everything(), storesrc.DatasetID(tableRef("orders")), journey.Both, 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, whole, err := sent.Next(j)
+		if whole {
+			return len(text(t, j, err)), true
+		}
+		return len(text(t, c, err)), false
+	}
+	if size, whole := next(); !whole || size < 300_000 {
+		t.Fatalf("the first is %d bytes, whole %v", size, whole)
+	}
+	at.Add(15)
+	if size, whole := next(); whole || size > 200 {
+		t.Errorf("a quiet refresh is %d bytes, whole %v", size, whole)
+	}
+	run("job-005", now(), lineage.Fail)
+	at.Add(1)
+	if size, whole := next(); whole || size > 10_000 || size < 500 {
+		t.Errorf("one failed job is %d bytes, whole %v", size, whole)
+	}
+}
+
 // Whatever is recorded, pruned or left to age, each open journey shows what
 // one drawn afresh for that person would, though most are not drawn again, and
 // is sent nothing that says the same.
 func TestOpenJourneysAreAsDrawnAfresh(t *testing.T) {
 	sent, quiet, untold, shared, ended, moved, aged := 0, 0, 0, 0, 0, 0, 0
+	changesBefore, wholesBefore := changed.Load(), wholes.Load()
 	for seed := range uint64(10) {
 		// Without people who come and go, each version is one that everybody
 		// was sent, and what they were sent last tells whether another is due.
@@ -213,7 +302,8 @@ func TestOpenJourneysAreAsDrawnAfresh(t *testing.T) {
 	if aged*100 > sent {
 		t.Errorf("%d pages await the next refresh, of %d sent", aged, sent)
 	}
-	for what, n := range map[string]int{"sent": sent, "with nothing to send": quiet, "not told": untold, "shared": shared, "ended": ended, "moved": moved} {
+	for what, n := range map[string]int{"sent": sent, "with nothing to send": quiet, "not told": untold, "shared": shared, "ended": ended, "moved": moved,
+		"sent as a change": int(changed.Load() - changesBefore), "sent whole": int(wholes.Load() - wholesBefore)} {
 		if n < 100 {
 			t.Errorf("%d %s, too few to say anything", n, what)
 		}
@@ -253,6 +343,11 @@ func TestWhoSharesADrawing(t *testing.T) {
 // Nobody is sent a word of a hop hidden from them, at any time, and nothing of
 // one is logged.
 func TestNoStreamHoldsAHiddenName(t *testing.T) {
+	t.Run("whole journeys", func(t *testing.T) { noStreamHoldsAHiddenName(t, "") })
+	t.Run("changes", func(t *testing.T) { noStreamHoldsAHiddenName(t, "&changes=1") })
+}
+
+func noStreamHoldsAHiddenName(t *testing.T, query string) {
 	var log strings.Builder
 	var logs sync.Mutex
 	logger := slog.New(slog.NewTextHandler(locked{&logs, &log}, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -277,7 +372,7 @@ func TestNoStreamHoldsAHiddenName(t *testing.T) {
 	for i, v := range people {
 		h := httptest.NewServer(server.New(s.Source, fstest.MapFS{}, logger, server.Options{Viewer: func(context.Context) view.Viewer { return v }}))
 		defer h.Close()
-		req, err := http.NewRequestWithContext(c, http.MethodGet, h.URL+"/api/v1/journeys/"+all["a.daily"].id+"/live?direction=both&depth=10&through=upstream:team-b&through=downstream:team-c", nil)
+		req, err := http.NewRequestWithContext(c, http.MethodGet, h.URL+"/api/v1/journeys/"+all["a.daily"].id+"/live?direction=both&depth=10&through=upstream:team-b&through=downstream:team-c"+query, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -294,7 +389,7 @@ func TestNoStreamHoldsAHiddenName(t *testing.T) {
 			lines.Buffer(nil, 1<<20)
 			for journeys[i] < 12 && lines.Scan() {
 				bodies[i].WriteString(lines.Text() + "\n")
-				if lines.Text() == "event: journey" {
+				if l := lines.Text(); l == "event: journey" || l == "event: change" {
 					journeys[i]++
 				}
 			}

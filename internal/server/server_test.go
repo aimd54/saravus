@@ -535,6 +535,61 @@ func TestLiveSendsNoJourneyTwice(t *testing.T) {
 	}
 }
 
+// A stream asked for changes sends the journey once, then what differs. Any
+// other is sent whole journeys.
+func TestLiveSendsWhatChanged(t *testing.T) {
+	script := func(n int, j journey.Journey) (journey.Journey, error) {
+		j.ObservedAt = time.Unix(int64(n), 0).UTC()
+		j.Hops = slices.Clone(j.Hops)
+		if n >= 3 {
+			j.Hops[0].State = journey.StateFailed
+		}
+		if n >= 4 {
+			h := j.Hops[0]
+			h.ID, h.Name = "other", "Other"
+			j.Hops = append(j.Hops, h)
+		}
+		return j, nil
+	}
+	f := liveFake(oneHop())
+	f.script = script
+	in := lines(openLive(t, serve(t, f, ui).URL+"/api/v1/journeys/dash/live?changes=1").Body)
+	block(t, in, "the retry hint")
+	journeyEvent(t, in, "on connect")
+	change := func(what string) journey.Change {
+		t.Helper()
+		b := block(t, in, what)
+		if len(b) != 2 || b[0] != "event: change" {
+			t.Fatalf("%s: got %q, want a change", what, b)
+		}
+		var c journey.Change
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(b[1], "data: ")), &c); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		return c
+	}
+	f.refresh()
+	if c := change("a quiet refresh"); c.After != 0 || len(c.Hops) != 0 || c.ObservedAt.Unix() != 2 {
+		t.Errorf("a quiet refresh: %+v", c)
+	}
+	f.refresh()
+	if c := change("a failure"); c.After != 1 || len(c.Hops) != 1 || c.Hops[0].State != journey.StateFailed {
+		t.Errorf("a failure: %+v", c)
+	}
+	f.refresh()
+	if j := journeyEvent(t, in, "a hop joins"); len(j.Hops) != 2 {
+		t.Errorf("a hop joins: %d hops", len(j.Hops))
+	}
+
+	old := liveFake(oneHop())
+	old.script = script
+	in = lines(openLive(t, serve(t, old, ui).URL+"/api/v1/journeys/dash/live").Body)
+	block(t, in, "the retry hint")
+	journeyEvent(t, in, "on connect")
+	old.refresh()
+	journeyEvent(t, in, "a refresh of a stream that did not ask")
+}
+
 // A stream with nothing to send still says it is there, so a client can
 // tell a quiet server from a stuck one. Nothing is rebuilt for it.
 func TestLiveSaysItIsStillThere(t *testing.T) {

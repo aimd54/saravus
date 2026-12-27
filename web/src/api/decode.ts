@@ -9,7 +9,7 @@
 
 import {
   DIRECTIONS, FLOWS, KINDS, KINDS_BY_ROLE, ROLES, SIDES, STATES, SUMMARY_ROLES,
-  type Alive, type Detail, type Edge, type Evidence, type Figure, type History, type HistoryRun, type Hop,
+  type Alive, type Change, type Detail, type Edge, type Evidence, type Figure, type History, type HistoryRun, type Hop,
   type Journey, type Kind, type Me, type Role, type Summaries, type Summary,
 } from './types';
 
@@ -28,6 +28,7 @@ export const FIELDS = {
     required: { root: 'string', direction: 'string', depth: 'int', observedAt: 'time', hops: 'list:object:Hop', edges: 'list:object:Edge' },
     optional: {},
   },
+  Change: { required: { after: 'int', observedAt: 'time', hops: 'list:object:Hop', edges: 'list:object:Edge' }, optional: {} },
   Hop: {
     required: { id: 'string', role: 'string', kind: 'string', kindLabel: 'string', name: 'string', team: 'string' },
     optional: {
@@ -225,6 +226,14 @@ export function decodeJourney(v: unknown): Journey {
   return {
     root: str(o.root, 'root'), direction: oneOf(o.direction, 'direction', DIRECTIONS), depth: depth(o.depth),
     observedAt: date(o.observedAt, 'observedAt'), hops: list(o.hops, 'hops', decodeHop), edges: list(o.edges, 'edges', edge),
+  };
+}
+
+export function decodeChange(v: unknown): Change {
+  const o = obj(v, 'change', FIELDS.Change);
+  return {
+    after: int(o.after, 'after'), observedAt: date(o.observedAt, 'observedAt'),
+    hops: list(o.hops, 'hops', decodeHop), edges: list(o.edges, 'edges', edge),
   };
 }
 

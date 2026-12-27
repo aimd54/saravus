@@ -252,6 +252,7 @@ func TestNothingHiddenIsServed(t *testing.T) {
 					}
 				}
 				read("/api/v1/journeys/"+all[n].id+"/live?direction=both&depth=10"+everyBox, want)
+				read("/api/v1/journeys/"+all[n].id+"/live?direction=both&depth=10"+everyBox+"&changes=1", want)
 				read("/api/v1/hops/"+all[n].id+"/history", want)
 				for _, body := range bodies[from:] {
 					if want == http.StatusNotFound && body != missing {

@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { decodeJourney } from './decode';
 import { browser } from './session';
 import { useJourney, type Transport } from './useJourney';
 
@@ -59,7 +60,7 @@ describe('useJourney', () => {
     await waitFor(() => expect(result.current.status).toBe('live'));
     expect(result.current.journey?.hops).toHaveLength(9);
     const es = FakeSource.last!;
-    expect(es.url).toBe('/api/v1/journeys/daily-revenue-dashboard/live?direction=upstream&depth=5');
+    expect(es.url).toBe('/api/v1/journeys/daily-revenue-dashboard/live?direction=upstream&depth=5&changes=1');
     act(() => es.emit('journey', body));
     expect(result.current.refreshes).toBe(1);
     act(() => es.onerror?.());
@@ -80,7 +81,7 @@ describe('useJourney', () => {
     await waitFor(() => expect(result.current.status).toBe('live'));
     const q = '?direction=upstream&depth=5&through=upstream%3Ateam-a&through=downstream%3Ab%26c';
     expect(asked).toEqual([`/api/v1/journeys/x${q}`]);
-    expect(FakeSource.last!.url).toBe(`/api/v1/journeys/x/live${q}`);
+    expect(FakeSource.last!.url).toBe(`/api/v1/journeys/x/live${q}&changes=1`);
     // The same boxes in a new list ask nothing; another list asks again.
     rerender({ through: ['upstream:team-a', 'downstream:b&c'] });
     expect(asked).toHaveLength(1);
@@ -545,5 +546,45 @@ describe('useJourney, when the session ends', () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
     expect(seen).not.toContain('expired');
     expect(go).not.toHaveBeenCalled();
+  });
+});
+
+describe('changes', () => {
+  const doc = JSON.parse(readFileSync(join(__dirname, '../../../internal/journey/testdata/changes.json'), 'utf8')) as { from: unknown; changes: unknown[]; to: unknown };
+  const open = async () => {
+    const { t, calls } = transport(200);
+    const hook = renderHook(() => useJourney('out', 'upstream', 3, t));
+    await waitFor(() => expect(hook.result.current.status).toBe('live'));
+    return { ...hook, calls, es: FakeSource.last! };
+  };
+  const send = (es: FakeSource, type: string, v: unknown) => act(() => es.emit(type, JSON.stringify(v)));
+
+  it('shows the journey they make, and counts each as a refresh', async () => {
+    const { result, es, calls } = await open();
+    send(es, 'journey', doc.from);
+    for (const c of doc.changes) send(es, 'change', c);
+    expect(result.current.journey).toEqual(decodeJourney(doc.to));
+    expect(result.current.refreshes).toBe(3);
+    expect(calls.n).toBe(1);
+  });
+
+  it.each([
+    ['one was missed', (es: FakeSource) => { send(es, 'journey', doc.from); send(es, 'change', doc.changes[1]); }],
+    ['none can follow yet', (es: FakeSource) => { send(es, 'change', doc.changes[0]); }],
+    ['the connection was another', (es: FakeSource) => { send(es, 'journey', doc.from); act(() => es.onerror?.()); send(es, 'change', doc.changes[0]); }],
+  ])('asks for the journey again when %s', async (_, events) => {
+    const { result, es, calls } = await open();
+    events(es);
+    expect(es.closed).toBe(true);
+    await waitFor(() => expect(calls.n).toBe(2));
+    await waitFor(() => expect(FakeSource.last).not.toBe(es));
+    expect(result.current.journey?.root).toBe('daily-revenue-dashboard');
+  });
+
+  it('fails loudly on one it cannot read', async () => {
+    const { result, es } = await open();
+    send(es, 'journey', doc.from);
+    send(es, 'change', { after: 0 });
+    expect(result.current.status).toBe('failed');
   });
 });

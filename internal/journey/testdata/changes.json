@@ -1,0 +1,180 @@
+{
+  "from": {
+    "root": "out",
+    "direction": "upstream",
+    "depth": 3,
+    "observedAt": "2026-11-05T02:40:00Z",
+    "hops": [
+      {
+        "id": "in",
+        "role": "dataset",
+        "kind": "table",
+        "kindLabel": "X",
+        "name": "in",
+        "team": "team-a",
+        "state": "ok",
+        "figure": {
+          "text": "ok"
+        }
+      },
+      {
+        "id": "job",
+        "role": "job",
+        "kind": "batch",
+        "kindLabel": "X",
+        "name": "job",
+        "team": "team-a",
+        "state": "ok",
+        "figure": {
+          "text": "ok"
+        }
+      },
+      {
+        "id": "out",
+        "role": "dataset",
+        "kind": "table",
+        "kindLabel": "X",
+        "name": "out",
+        "team": "team-a",
+        "state": "ok",
+        "figure": {
+          "text": "ok"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "in\u003ejob",
+        "from": "in",
+        "to": "job",
+        "flow": "idle"
+      },
+      {
+        "id": "job\u003eout",
+        "from": "job",
+        "to": "out",
+        "flow": "idle"
+      }
+    ]
+  },
+  "changes": [
+    {
+      "after": 0,
+      "observedAt": "2026-11-05T02:40:01Z",
+      "hops": [
+        {
+          "id": "job",
+          "role": "job",
+          "kind": "batch",
+          "kindLabel": "X",
+          "name": "job",
+          "team": "team-a",
+          "state": "failed"
+        },
+        {
+          "id": "out",
+          "role": "dataset",
+          "kind": "table",
+          "kindLabel": "X",
+          "name": "out",
+          "team": "team-a",
+          "state": "ok",
+          "figure": {
+            "text": "ok"
+          },
+          "atRisk": {
+            "cause": "job"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "job\u003eout",
+          "from": "job",
+          "to": "out",
+          "flow": "missing"
+        }
+      ]
+    },
+    {
+      "after": 1,
+      "observedAt": "2026-11-05T02:40:16Z",
+      "hops": [
+        {
+          "id": "out",
+          "role": "dataset",
+          "kind": "table",
+          "kindLabel": "X",
+          "name": "out",
+          "team": "team-a",
+          "state": "late",
+          "figure": {
+            "text": "ok"
+          },
+          "atRisk": {
+            "cause": "job"
+          }
+        }
+      ],
+      "edges": []
+    }
+  ],
+  "to": {
+    "root": "out",
+    "direction": "upstream",
+    "depth": 3,
+    "observedAt": "2026-11-05T02:40:16Z",
+    "hops": [
+      {
+        "id": "in",
+        "role": "dataset",
+        "kind": "table",
+        "kindLabel": "X",
+        "name": "in",
+        "team": "team-a",
+        "state": "ok",
+        "figure": {
+          "text": "ok"
+        }
+      },
+      {
+        "id": "job",
+        "role": "job",
+        "kind": "batch",
+        "kindLabel": "X",
+        "name": "job",
+        "team": "team-a",
+        "state": "failed"
+      },
+      {
+        "id": "out",
+        "role": "dataset",
+        "kind": "table",
+        "kindLabel": "X",
+        "name": "out",
+        "team": "team-a",
+        "state": "late",
+        "figure": {
+          "text": "ok"
+        },
+        "atRisk": {
+          "cause": "job"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "in\u003ejob",
+        "from": "in",
+        "to": "job",
+        "flow": "idle"
+      },
+      {
+        "id": "job\u003eout",
+        "from": "job",
+        "to": "out",
+        "flow": "missing"
+      }
+    ]
+  }
+}

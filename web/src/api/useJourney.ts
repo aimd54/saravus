@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useRef, useState } from 'react';
-import { decodeAlive, decodeJourney } from './decode';
+import { applyChange } from './change';
+import { decodeAlive, decodeChange, decodeJourney } from './decode';
 import { ask, type FailureCause } from './fetchJSON';
 import { browser as page, logIn } from './session';
 import type { Direction, Journey } from './types';
@@ -62,6 +63,8 @@ const DEFAULT_ALIVE_S = 10;
  *  that cannot be reached keeps the journey on screen as "unavailable".
  *  When the session ends, the journey stays on screen as "expired" and
  *  nothing more is asked; with no journey yet, the page leaves to log in.
+ *  After the stream's first journey come the changes to it; when one is
+ *  missing, the journey is asked for again.
  *  State is keyed by the request, so a new request reads "loading"
  *  without a reset inside the effect. */
 export function useJourney(id: string, direction: Direction, depth: number, transport: Transport = browser, through: readonly string[] = []): Live {
@@ -150,16 +153,36 @@ export function useJourney(id: string, direction: Direction, depth: number, tran
       set((l) => ({ ...l, status: 'failed', message: e instanceof Error ? e.message : String(e) }));
     };
     const follow = () => {
-      const s = new t.current.EventSource(`${path}/live${q}`);
+      const s = new t.current.EventSource(`${path}/live${q}&changes=1`);
       es = s;
+      // The journey as this connection has told it, and its changes so far.
+      let built: Journey | undefined;
+      let changes = 0;
       heard();
+      const show = (j: Journey) => {
+        built = j;
+        refused = 0;
+        shown = true;
+        heard();
+        set((l) => ({ status: 'live', journey: j, refreshes: l.refreshes + 1, receivedAt: new Date(), serverAt: l.serverAt }));
+      };
       s.addEventListener('journey', (ev) => {
         try {
           const next = decodeJourney(JSON.parse((ev as MessageEvent<string>).data));
-          refused = 0;
-          shown = true;
-          heard();
-          set((l) => ({ status: 'live', journey: next, refreshes: l.refreshes + 1, receivedAt: new Date(), serverAt: l.serverAt }));
+          changes = 0;
+          show(next);
+        } catch (e) {
+          fail(s, e);
+        }
+      });
+      s.addEventListener('change', (ev) => {
+        try {
+          const c = decodeChange(JSON.parse((ev as MessageEvent<string>).data));
+          const next = built && c.after === changes ? applyChange(built, c) : undefined;
+          // One was missed: the whole journey is asked for again.
+          if (!next) return fallBack(false);
+          changes++;
+          show(next);
         } catch (e) {
           fail(s, e);
         }
@@ -176,6 +199,7 @@ export function useJourney(id: string, direction: Direction, depth: number, tran
       });
       s.addEventListener('failed', () => fallBack(false));
       s.onerror = () => {
+        built = undefined;
         if (s.readyState === CLOSED) fallBack(true);
         else set((l) => (l.status === 'live' ? { ...l, status: 'reconnecting' } : l));
       };

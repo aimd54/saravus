@@ -83,6 +83,15 @@
       },
       "optional": {}
     },
+    "Change": {
+      "required": {
+        "after": "int",
+        "edges": "list:object:Edge",
+        "hops": "list:object:Hop",
+        "observedAt": "time"
+      },
+      "optional": {}
+    },
     "Detail": {
       "required": {
         "status": "string"

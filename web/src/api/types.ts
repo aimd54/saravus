@@ -75,6 +75,15 @@ export interface Journey {
   edges: Edge[];
 }
 
+/** What differs in an open journey from what its stream sent before. */
+export interface Change {
+  /** How many changes the stream sent before it, since the whole journey. */
+  after: number;
+  observedAt: Date;
+  hops: Hop[];
+  edges: Edge[];
+}
+
 export interface Summary {
   id: string; role: Role; kind: Kind; kindLabel: string; name: string; team: string; state: State; figure?: Figure;
   /** cause names the late or failed hop upstream of this one. */
