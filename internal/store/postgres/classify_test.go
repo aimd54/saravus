@@ -17,10 +17,10 @@ func TestWhatPostgresSaysOfAnEvent(t *testing.T) {
 	for code, want := range map[string]error{
 		"22021": store.ErrInvalid, "22001": store.ErrInvalid, "54000": store.ErrInvalid,
 		"57P01": store.ErrUnavailable, "53300": store.ErrUnavailable,
-		"53100": nil, "23505": nil, "42P01": nil,
+		"53100": store.ErrNoSpace, "23505": nil, "42P01": nil,
 	} {
 		err := classify(fmt.Errorf("recording: %w", &pgconn.PgError{Code: code}))
-		for _, kind := range []error{store.ErrInvalid, store.ErrUnavailable} {
+		for _, kind := range []error{store.ErrInvalid, store.ErrUnavailable, store.ErrNoSpace} {
 			if errors.Is(err, kind) != errors.Is(want, kind) {
 				t.Errorf("%s: %v, want %v", code, err, want)
 			}

@@ -76,9 +76,12 @@ func classify(err error) error {
 	if unreachable(err) {
 		return fmt.Errorf("%w: %w", store.ErrUnavailable, err)
 	}
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "53100" {
+		return fmt.Errorf("%w: %w", store.ErrNoSpace, err)
+	}
 	// Class 22 is a data exception, and 54 a limit exceeded, such as an
 	// index entry's length.
-	var pg *pgconn.PgError
 	if errors.As(err, &pg) && (strings.HasPrefix(pg.Code, "22") || strings.HasPrefix(pg.Code, "54")) {
 		return fmt.Errorf("%w: %w", store.ErrInvalid, err)
 	}

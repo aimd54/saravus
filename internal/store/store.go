@@ -61,6 +61,8 @@ var (
 	// ErrBusy reports an event that other transactions kept from being saved.
 	// Sent again, it can be.
 	ErrBusy = errors.New("other changes to the store kept the event from being recorded")
+	// ErrNoSpace reports a store whose disk is full.
+	ErrNoSpace = errors.New("the store's disk is full")
 	// ErrPruning reports a store that another process prunes at the moment.
 	ErrPruning = errors.New("another process is pruning the store")
 )

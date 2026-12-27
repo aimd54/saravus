@@ -48,21 +48,27 @@ type entry struct {
 	out *store.Recorded
 }
 
-// save fills in what became of each event. Once the database cannot be
-// reached, it gives the events left that error without trying them.
+// hopeless reports an error that every event would meet at the moment: the
+// database cannot be reached, or its disk is full.
+func hopeless(err error) bool {
+	return errors.Is(err, store.ErrUnavailable) || errors.Is(err, store.ErrNoSpace)
+}
+
+// save fills in what became of each event. After a hopeless error, it gives
+// the events left that error without trying them.
 func (s *Store) save(ctx context.Context, es []entry) error {
 	err := s.group(ctx, es)
 	if err == nil {
 		return nil
 	}
-	if len(es) == 1 || errors.Is(err, store.ErrUnavailable) || ctx.Err() != nil {
+	if len(es) == 1 || hopeless(err) || ctx.Err() != nil {
 		for _, e := range es {
 			*e.out = store.Recorded{Err: err}
 		}
 		return err
 	}
 	first, second := es[:len(es)/2], es[len(es)/2:]
-	if err := s.save(ctx, first); errors.Is(err, store.ErrUnavailable) {
+	if err := s.save(ctx, first); hopeless(err) {
 		for _, e := range second {
 			*e.out = store.Recorded{Err: err}
 		}

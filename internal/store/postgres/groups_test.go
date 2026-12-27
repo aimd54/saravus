@@ -152,6 +152,8 @@ func answers(out []store.Recorded) (got []string) {
 			got = append(got, "unavailable")
 		case errors.Is(o.Err, store.ErrBusy):
 			got = append(got, "busy")
+		case errors.Is(o.Err, store.ErrNoSpace):
+			got = append(got, "no space")
 		case o.Err != nil:
 			got = append(got, o.Err.Error())
 		case o.Stored:
@@ -199,6 +201,29 @@ func TestAnEventKeptOutAtEveryTryIsBusyAlone(t *testing.T) {
 	}
 	exec(t, s.pool, `DROP TRIGGER gone ON edges`)
 	if got := answers(s.RecordAll(context.Background(), group[2:3])); !slices.Equal(got, []string{"stored"}) {
+		t.Errorf("sent again: %v", got)
+	}
+}
+
+// A full disk refuses the whole group at once, which may be sent again.
+func TestAFullDiskRefusesTheWholeGroup(t *testing.T) {
+	s := roomy(t, "")
+	exec(t, s.pool, `CREATE SEQUENCE asked`)
+	exec(t, s.pool, `CREATE FUNCTION full_disk() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('asked'); RAISE EXCEPTION 'could not extend file' USING ERRCODE = '53100'; END $$`)
+	exec(t, s.pool, `CREATE TRIGGER full_disk BEFORE INSERT ON edges FOR EACH STATEMENT EXECUTE FUNCTION full_disk()`)
+	var group []store.Record
+	for i, table := range []string{"a", "b", "c", "d"} {
+		group = append(group, reading(fmt.Sprint("e", i), fmt.Sprint("job", i), storetest.At(1, 0, 0, i), started(i), hop(table)))
+	}
+	if got := answers(s.RecordAll(context.Background(), group)); !slices.Equal(got, []string{"no space", "no space", "no space", "no space"}) {
+		t.Errorf("answers %v", got)
+	}
+	var asked int
+	if err := s.pool.QueryRow(context.Background(), `SELECT last_value FROM asked`).Scan(&asked); err != nil || asked != 1 {
+		t.Errorf("%d transactions on a full disk, %v; want 1", asked, err)
+	}
+	exec(t, s.pool, `DROP TRIGGER full_disk ON edges`)
+	if got := answers(s.RecordAll(context.Background(), group)); !slices.Equal(got, []string{"stored", "stored", "stored", "stored"}) {
 		t.Errorf("sent again: %v", got)
 	}
 }

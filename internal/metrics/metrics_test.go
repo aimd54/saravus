@@ -196,6 +196,7 @@ func TestTheSeriesOfEachRole(t *testing.T) {
 			events + `{outcome="failed",reason="other"}`,
 			events + `{outcome="failed",reason="queue_full"}`,
 			events + `{outcome="failed",reason="store_busy"}`,
+			events + `{outcome="failed",reason="store_disk_full"}`,
 			events + `{outcome="failed",reason="store_unreachable"}`,
 			events + `{outcome="refused",reason="bad_team"}`,
 			events + `{outcome="refused",reason="bad_token"}`,

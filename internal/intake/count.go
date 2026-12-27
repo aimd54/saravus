@@ -56,6 +56,7 @@ var (
 		store.ErrUnavailable.Error(): {Failed, "store_unreachable"},
 		store.ErrFull.Error():        {Failed, "queue_full"},
 		store.ErrBusy.Error():        {Failed, "store_busy"},
+		store.ErrNoSpace.Error():     {Failed, "store_disk_full"},
 		notStored:                    {Failed, "not_stored"},
 		notStarted:                   {Failed, "not_started"},
 	}

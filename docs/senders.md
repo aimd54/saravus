@@ -288,7 +288,7 @@ engine that reports success says nothing about whether they arrived.
 keeps an event to send it later: it retries for a while at most, then
 logs an error, drops the event and goes on. The engine's work succeeds either way.
 Intake answers 503 while it starts, when it cannot reach its store or an
-issuer's keys, and when the store has too much to do to save an event. It
+issuer's keys, and when the store is too busy or too full to save an event. It
 answers 429 when a sender is above its rate. Both come with `Retry-After`;
 5 seconds is what it sends with 503, and what was run here for both.
 

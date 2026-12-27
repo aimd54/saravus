@@ -276,21 +276,26 @@ type down struct{ store.Store }
 func (down) Record(context.Context, store.Record) (bool, error) { return false, store.ErrUnavailable }
 func (down) Ping(context.Context) error                         { return store.ErrUnavailable }
 
-type busy struct{ store.Store }
-
-func (busy) Record(context.Context, store.Record) (bool, error) {
-	return false, fmt.Errorf("%w: a deadlock", store.ErrBusy)
+type failing struct {
+	store.Store
+	err error
 }
 
-func TestAnEventOtherTransactionsKeptOutMayBeSentAgain(t *testing.T) {
-	var c counts
-	r := newRig(t, func(o *intake.Options) { o.Store, o.Count = busy{memory.New()}, c.add })
-	code, h, answer := r.post(t, r.token(t, "team-sales"), body(t, "0007-spark"))
-	if code != http.StatusServiceUnavailable || h.Get("Retry-After") != "5" || !strings.Contains(answer, store.ErrBusy.Error()) || strings.Contains(answer, "deadlock") {
-		t.Fatalf("%d %q %s", code, h.Get("Retry-After"), answer)
-	}
-	if got := c.taken(); !slices.Equal(got, []intake.Result{{Outcome: "failed", Reason: "store_busy"}}) {
-		t.Errorf("counted %+v", got)
+func (f failing) Record(context.Context, store.Record) (bool, error) {
+	return false, fmt.Errorf("%w: what Postgres said", f.err)
+}
+
+func TestAnEventTheStoreHadNoRoomOrTurnForMayBeSentAgain(t *testing.T) {
+	for reason, err := range map[string]error{"store_busy": store.ErrBusy, "store_disk_full": store.ErrNoSpace} {
+		var c counts
+		r := newRig(t, func(o *intake.Options) { o.Store, o.Count = failing{memory.New(), err}, c.add })
+		code, h, answer := r.post(t, r.token(t, "team-sales"), body(t, "0007-spark"))
+		if code != http.StatusServiceUnavailable || h.Get("Retry-After") != "5" || !strings.Contains(answer, err.Error()) || strings.Contains(answer, "Postgres") {
+			t.Errorf("%s: %d %q %s", reason, code, h.Get("Retry-After"), answer)
+		}
+		if got := c.taken(); !slices.Equal(got, []intake.Result{{Outcome: "failed", Reason: reason}}) {
+			t.Errorf("%s: counted %+v", reason, got)
+		}
 	}
 }
 
