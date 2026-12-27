@@ -122,6 +122,16 @@ describe('Canvas', { timeout: 30_000 }, () => {
     expect(drawn).toEqual(j.hops.map((h) => h.id).sort());
   });
 
+  it('shows where two long names differ when both would shorten alike', async () => {
+    const long = ['daily_revenue.append_data.lake_gold_revenue', 'daily_revenue.create_table.gold_revenue'];
+    const jobs = journey.hops.filter((h) => h.role === 'job').slice(0, 2).map((h) => h.id);
+    draw({ j: { ...journey, hops: journey.hops.map((h) => (jobs.includes(h.id) ? { ...h, name: long[jobs.indexOf(h.id)]! } : h)) } });
+    await settled(...jobs);
+    const shown = jobs.map((id) => screen.getByTestId('canvas').querySelector(`[data-hop="${id}"] .sv-compact .sv-name`)!.textContent);
+    expect(shown[0]).toMatch(/^…append/);
+    expect(shown[1]).toMatch(/^…create/);
+  });
+
   it('names what the keyboard stops on, and says a box does not unfold', async () => {
     const { container } = draw({ j: golden('journey-crossing') });
     await settled('team-finance', 'unowned', 'delivery-report');

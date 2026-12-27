@@ -1211,8 +1211,10 @@ rounded rectangle for a dataset, a chevron for a job, a page with a folded
 corner for a dashboard, and a hatched box naming the team for another
 team's part. A job's notch and point flatten as it unfolds, since on a tall
 side they would read as a dent and a bump, so an edge enters an unfolded job
-on its straight side. A long name is shortened in the middle, since an identifier's
-ends tell similar names apart, and the full name stays in its title.
+on its straight side. A long name is shortened in the middle, since an
+identifier's ends tell similar names apart, and the full name stays in its
+title. When two names of a journey would come out the same, the start they
+share is left out.
 
 A box shows its label, its team and "owns this part", or "no team owns this
 part" for `unowned`. It has no state and does not unfold. When it continues,

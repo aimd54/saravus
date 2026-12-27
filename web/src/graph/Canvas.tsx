@@ -8,6 +8,7 @@ import { useMotion } from '../motion/Motion';
 import { useArrivals } from './arrivals';
 import { SharedDefs } from './Defs';
 import { FlowEdge, type FlowEdgeType } from './Edge';
+import { Names } from './fit';
 import { GROUP, UNFOLDED } from './geometry';
 import { countOf, drawing, groupId, groupLabel, useGroups } from './groups';
 import { GroupNode, HopNode, type GroupNodeType, type HopNodeType } from './HopNode';
@@ -135,6 +136,9 @@ export function Canvas(p: CanvasProps) {
   // The hops that opened boxes show, with the side they are shown on.
   const behind = useMemo(() => new Map(journey.hops.flatMap((h) => (h.box ? shownBy(h, journey.edges).map((id) => [id, h.box!.side] as const) : []))),
     [journey.hops, journey.edges]);
+  // The same array while the names are, so that cards do not fit theirs again.
+  const joined = journey.hops.map((h) => h.name).join('\0');
+  const names = useMemo(() => joined.split('\0'), [joined]);
   const boxHelp = useId();
   const boxGoesOn = useId();
   const groupHelp = useId();
@@ -308,11 +312,11 @@ export function Canvas(p: CanvasProps) {
         {failure !== undefined && <p className="sv-banner" role="alert">The journey could not be laid out: {failure}</p>}
       </div>
       {phase !== 'pending' && (
-        <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
+        <Names.Provider value={names}><ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
           onNodeClick={onCardClick} nodesDraggable={false} nodesConnectable={false} elevateEdgesOnSelect={false} ariaLabelConfig={HELP} deleteKeyCode={null}
           {...(startAt ? { defaultViewport: startAt } : { fitView: true })} fitViewOptions={FIT} minZoom={0.2} maxZoom={1.5}>
           <Background variant={BackgroundVariant.Dots} gap={16} size={1} color="var(--sv-grid)" />
-        </ReactFlow>
+        </ReactFlow></Names.Provider>
       )}
     </div>
   );
