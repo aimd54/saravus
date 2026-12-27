@@ -116,12 +116,6 @@ func partMissing(err error) bool {
 	return errors.As(err, &pg) && pg.Code == "23514" && pg.TableName == "raw_events"
 }
 
-// tableMissing reports that a statement names a table there is not.
-func tableMissing(err error) bool {
-	var pg *pgconn.PgError
-	return errors.As(err, &pg) && pg.Code == "42P01"
-}
-
 // dropParts drops the parts of days before from, or all when none is kept, and
 // counts those that held some event. Dropping one waits for the events under way, and new ones wait
 // behind it, so it gives up after lockWait and leaves the rest for later.
@@ -156,37 +150,11 @@ func (w pruning) dropParts(from time.Time, all bool) func(context.Context, *int6
 	}
 }
 
-// eventsBefore reports whether the table events, which a later migration may
-// drop, is there.
-func eventsBefore(ctx context.Context, q querier) (there bool, err error) {
-	return there, q.QueryRow(ctx, "SELECT to_regclass('events') IS NOT NULL").Scan(&there)
-}
-
-// eventsBefore deletes rows of the table events.
-func (w pruning) eventsBefore(from time.Time, all bool) func(context.Context, *int64) error {
-	return func(ctx context.Context, n *int64) error {
-		if there, err := eventsBefore(ctx, w.c); err != nil || !there {
-			return err
-		}
-		if all {
-			from = time.Now().AddDate(100, 0, 0)
-		}
-		return w.all(eventsGone, from, w.pruneRows)(ctx, n)
-	}
-}
-
 // Events reads every part, so it is not for a large store.
 func (s *Store) Events(ctx context.Context, limit int) ([]store.Event, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	const columns = "SELECT key, received_at, event_time, sender, team, raw FROM "
-	from := columns + "raw_events"
-	if there, err := eventsBefore(ctx, s.pool); err != nil {
-		return nil, classify(err)
-	} else if there {
-		from += " UNION ALL " + columns + "events"
-	}
-	rows, err := s.pool.Query(ctx, "SELECT * FROM ("+from+`) e ORDER BY received_at DESC, key COLLATE "C" DESC LIMIT $1`, limit)
+	rows, err := s.pool.Query(ctx, `SELECT key, received_at, event_time, sender, team, raw FROM raw_events ORDER BY received_at DESC, key COLLATE "C" DESC LIMIT $1`, limit)
 	if err != nil {
 		return nil, classify(err)
 	}
@@ -202,32 +170,16 @@ func (s *Store) Events(ctx context.Context, limit int) ([]store.Event, error) {
 	return out, classify(err)
 }
 
-// OldestEvent is when the oldest raw event was received, as the start of its
-// day for one in a part, and zero when there is none.
-func (s *Store) OldestEvent(ctx context.Context) (oldest time.Time, err error) {
+// OldestEvent is the start of the day that the oldest raw event was received
+// on, and zero when there is none.
+func (s *Store) OldestEvent(ctx context.Context) (time.Time, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	there, err := eventsBefore(ctx, s.pool)
-	if err != nil {
-		return oldest, classify(err)
-	}
-	if there {
-		var at *time.Time
-		if err := s.pool.QueryRow(ctx, "SELECT min(received_at) FROM events").Scan(&at); err != nil {
-			return oldest, classify(err)
-		}
-		if at != nil {
-			oldest = utc(*at)
-		}
-	}
 	days, err := daysOf(ctx, s.pool)
 	if err != nil {
 		return time.Time{}, classify(err)
 	}
 	for _, day := range days {
-		if !oldest.IsZero() && !day.Before(oldest) {
-			break
-		}
 		var some bool
 		if err := s.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM "+partOf(day)+")").Scan(&some); err != nil {
 			return time.Time{}, classify(err)
@@ -236,5 +188,5 @@ func (s *Store) OldestEvent(ctx context.Context) (oldest time.Time, err error) {
 			return day, nil
 		}
 	}
-	return oldest, nil
+	return time.Time{}, nil
 }

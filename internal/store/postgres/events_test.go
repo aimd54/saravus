@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/aimd54/saravus/internal/lineage"
 	"github.com/aimd54/saravus/internal/store"
@@ -90,44 +91,23 @@ func TestAnEventIsKeptInTheDayItCame(t *testing.T) {
 	}
 }
 
-// A repeat is found in the table of before, which intake writes to no more and
-// can do without.
-func TestTheTableOfEventsBefore(t *testing.T) {
+// The oldest event is told by the start of the day it came on.
+func TestTheOldestEvent(t *testing.T) {
 	ctx, s := context.Background(), roomy(t, "")
 	at := storetest.At(3, 0, 0, 0)
-	exec(t, s.pool, "INSERT INTO events VALUES ('old', $1, $1, 's', 'team-sales', '{}'), ('older', $2, $2, 's', 'team-sales', '{}')", at, at.Add(-oneDay))
-	if ok, err := s.Record(ctx, store.Record(received("old", at))); ok || err != nil {
-		t.Errorf("a repeat of an event recorded before: stored %v, %v", ok, err)
+	want := func(what string, day time.Time) {
+		t.Helper()
+		if oldest, err := s.OldestEvent(ctx); err != nil || !oldest.Equal(day) {
+			t.Errorf("%s, the oldest is of %v, %v; want %v", what, oldest, err, day)
+		}
 	}
-	mustRecord(t, s, store.Record(received("new", at)))
-	if oldest, err := s.OldestEvent(ctx); err != nil || !oldest.Equal(at.Add(-oneDay)) {
-		t.Errorf("the oldest is of %v, %v", oldest, err)
+	want("without an event", time.Time{})
+	mustRecord(t, s, store.Record(received("old", at.Add(-oneDay+time.Hour))), store.Record(received("new", at.Add(time.Hour))))
+	want("with two days", at.Add(-oneDay))
+	if p, err := s.Prune(ctx, at.Add(storetest.Keep.Events), storetest.Keep); err != nil || p != (store.Pruned{EventDays: 1}) {
+		t.Errorf("pruned %+v, %v", p, err)
 	}
-	evs, err := s.Events(ctx, 10)
-	if err != nil || len(evs) != 3 || evs[2].Key != "older" {
-		t.Errorf("events %+v, %v", evs, err)
-	}
-	p, err := s.Prune(ctx, at.Add(storetest.Keep.Events), storetest.Keep)
-	if want := (store.Pruned{OldEvents: 1}); err != nil || p != want {
-		t.Errorf("pruned %+v, %v; want %+v", p, err, want)
-	}
-
-	// It goes while this process runs.
-	exec(t, s.pool, "DROP TABLE events")
-	mustRecord(t, s, store.Record(received("newer", at)), store.Record(received("old", at)))
-	if evs, err := s.Events(ctx, 10); err != nil || len(evs) != 3 {
-		t.Errorf("events %+v, %v", evs, err)
-	}
-	if oldest, err := s.OldestEvent(ctx); err != nil || !oldest.Equal(at) {
-		t.Errorf("without the table before, the oldest is of %v, %v", oldest, err)
-	}
-	p, err = s.Prune(ctx, at.Add(storetest.Keep.Events+oneDay), storetest.Keep)
-	if want := (store.Pruned{EventDays: 1}); err != nil || p != want {
-		t.Errorf("pruned %+v, %v; want %+v", p, err, want)
-	}
-	if oldest, err := s.OldestEvent(ctx); err != nil || !oldest.IsZero() {
-		t.Errorf("without an event, the oldest is of %v, %v", oldest, err)
-	}
+	want("once the first is gone", at)
 }
 
 // No part was made for the day. The events of two processes, sent together,
@@ -275,12 +255,11 @@ func TestNoRawEventIsKept(t *testing.T) {
 	defer none.Close()
 	none.KeepNoEvents()
 	at := storetest.At(3, 0, 0, 0)
-	exec(t, kept.pool, "INSERT INTO events VALUES ('old', $1, $1, 's', 'team-sales', '{}')", at)
 	mustRecord(t, kept, reading("1", "daily", at, started(1), refs("a", "b")...))
 	keep := storetest.Keep
 	keep.Events = 0
 	p, err := none.Prune(ctx, at, keep)
-	if want := (store.Pruned{EventDays: 1, OldEvents: 1}); err != nil || p != want {
+	if want := (store.Pruned{EventDays: 1}); err != nil || p != want {
 		t.Fatalf("pruned %+v, %v; want %+v", p, err, want)
 	}
 	if err := none.AddParts(ctx, at); err != nil {
@@ -295,7 +274,7 @@ func TestNoRawEventIsKept(t *testing.T) {
 		mustRecord(t, none, reading("1", "daily", at, started(1), refs("a", "b")...))
 	}
 	mustRecord(t, none, reading("2", "weekly", at, started(2), refs("a")...))
-	if n := counted(t, none); n != (store.Pruned{Runs: 2, Edges: 3, Jobs: 2, Datasets: 2}) {
+	if n := counted(t, none); n != (rows{Runs: 2, Edges: 3, Jobs: 2, Datasets: 2}) {
 		t.Errorf("recorded %+v", n)
 	}
 	// Another process, whose file is not changed yet, goes on.
@@ -379,72 +358,89 @@ func TestARepeatIsLookedUpByItsKey(t *testing.T) {
 	}
 }
 
-// A store of the migration before, filled, gets the parts while the intake of
-// that version records, and goes on recording. Nothing is lost, and the table
-// it writes to is emptied in the end.
-func TestRawEventsMoveToPartsWhileTheVersionBeforeRecords(t *testing.T) {
+// The table events goes while the version before records. That version looks
+// for keys in it, and goes on without it once it is told that it is not there.
+func TestTheTableEventsGoesWhileTheVersionBeforeRecords(t *testing.T) {
 	ctx, s := context.Background(), unmigrated(t)
-	migrateTo(t, s, 10)
+	migrateTo(t, s, 11)
 	now := time.Now().UTC()
-	exec(t, s.pool, "INSERT INTO events SELECT 'filled ' || i, $1::timestamptz - i * interval '1 minute', $1, 's', 't', convert_to(repeat('x', 500), 'UTF8') FROM generate_series(1, 50000) i", now)
+	exec(t, s.pool, "INSERT INTO events SELECT 'filled ' || i, $1, $1, 's', 't', '{}' FROM generate_series(1, 1000) i", now)
+	if err := s.AddParts(ctx, now); err != nil {
+		t.Fatal(err)
+	}
 	old := opened(t, s.pool.Config().ConnString())
-	var stop atomic.Bool
-	var sent, longest atomic.Int64
+	var stop, without atomic.Bool
+	var sent, again atomic.Int64
 	var writers sync.WaitGroup
 	for w := range 4 {
 		writers.Go(func() {
-			for i := 0; !stop.Load(); i++ {
-				start := time.Now()
-				if err := pgx.BeginFunc(ctx, old.pool, func(tx pgx.Tx) error {
-					if _, err := tx.Exec(ctx, "INSERT INTO events VALUES ($1, $2, $2, 's', 't', '{}') ON CONFLICT (key) DO NOTHING", fmt.Sprint("sent ", w, " ", i), now); err != nil {
-						return err
+			for i := 0; !stop.Load(); {
+				err := pgx.BeginFunc(ctx, old.pool, func(tx pgx.Tx) error {
+					if !without.Load() {
+						if _, err := tx.Exec(ctx, "SELECT key FROM events WHERE key = ANY($1::text[])", []string{"x"}); err != nil {
+							return err
+						}
 					}
-					_, err := tx.Exec(ctx, `INSERT INTO datasets VALUES ('ns', 'a', 't', false, $1, $1)
-ON CONFLICT (namespace, name) DO UPDATE SET last_seen = greatest(datasets.last_seen, excluded.last_seen)`, now)
+					_, err := tx.Exec(ctx, "INSERT INTO raw_events VALUES ($1, $2, $3, $3, 's', 't', '{}')", fmt.Sprint("sent ", w, " ", i), store.Day(now), now)
 					return err
-				}); err != nil {
+				})
+				var pg *pgconn.PgError
+				switch {
+				case errors.As(err, &pg) && pg.Code == "42P01":
+					without.Store(true)
+					again.Add(1)
+				case err != nil:
 					t.Errorf("the version before: %v", err)
 					return
-				}
-				sent.Add(1)
-				if d := int64(time.Since(start)); d > longest.Load() {
-					longest.Store(d)
+				default:
+					i++
+					sent.Add(1)
 				}
 			}
 		})
 	}
 	time.Sleep(200 * time.Millisecond)
 	before := sent.Load()
-	start := time.Now()
 	if err := s.Migrate(ctx); err != nil {
 		t.Error(err)
 	}
-	took := time.Since(start)
-	if err := s.AddParts(ctx, now); err != nil {
-		t.Error(err)
-	}
-	for i := range 200 {
-		if ok, err := s.Record(ctx, store.Record(received(fmt.Sprint("new ", i), now))); !ok || err != nil {
-			t.Errorf("new %d: stored %v, %v", i, ok, err)
-		}
-	}
+	after := sent.Load()
 	time.Sleep(200 * time.Millisecond)
 	stop.Store(true)
 	writers.Wait()
-	t.Logf("migrated in %v beside %d events, of which the slowest took %v", took, sent.Load(), time.Duration(longest.Load()))
-	if sent.Load() == before {
-		t.Error("the version before recorded nothing beside the migration")
+	if before == 0 || sent.Load() == after || again.Load() == 0 {
+		t.Errorf("%d events before, %d until the end, %d tried again: too few to tell", before, sent.Load(), again.Load())
 	}
-	for _, key := range []string{"filled 7", "sent 0 0"} {
-		if ok, err := s.Record(ctx, store.Record(received(key, now))); ok || err != nil {
-			t.Errorf("%s, sent again: stored %v, %v", key, ok, err)
-		}
+	if ok, err := s.Record(ctx, store.Record(received("sent 0 0", now))); ok || err != nil {
+		t.Errorf("one sent again: stored %v, %v", ok, err)
 	}
-	if n, want := counted(t, s).OldEvents, 50000+sent.Load()+200; n != want {
-		t.Errorf("%d events, want %d", n, want)
+	if n := counted(t, s).Events; n != sent.Load() {
+		t.Errorf("%d events, want %d", n, sent.Load())
 	}
-	p, err := s.Prune(ctx, now.Add(20*oneDay), storetest.Keep)
-	if want := (store.Pruned{EventDays: 1, OldEvents: 50000 + sent.Load()}); err != nil || p != want {
-		t.Errorf("pruned %+v, %v; want %+v", p, err, want)
+	var there bool
+	if err := s.pool.QueryRow(ctx, "SELECT to_regclass('events') IS NOT NULL").Scan(&there); err != nil || there {
+		t.Errorf("the table is there: %v, %v", there, err)
+	}
+}
+
+// A migration that waits for a table makes events wait behind it, so it lets
+// go after a second, and is tried again.
+func TestAMigrationDoesNotHoldEventsUp(t *testing.T) {
+	ctx, s := context.Background(), unmigrated(t)
+	migrateTo(t, s, 11)
+	tx := begin(t, s)
+	exec(t, tx, "LOCK TABLE events IN ACCESS SHARE MODE")
+	start := time.Now()
+	err := s.Migrate(ctx)
+	if took := time.Since(start); !errors.Is(err, store.ErrLocked) || took > 4*time.Second {
+		t.Fatalf("beside a session that reads the table: %v after %v", err, took)
+	}
+	if n := len(versions(t, conn(t, s.pool.Config().ConnString()))); n != 11 {
+		t.Errorf("%d migrations recorded, want 11", n)
+	}
+	exec(t, s.pool, "SELECT FROM events") // nothing waits for it any more
+	commit(t, tx)
+	if err := s.Migrate(ctx); err != nil {
+		t.Errorf("once it is free: %v", err)
 	}
 }

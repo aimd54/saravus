@@ -95,7 +95,7 @@ type removal struct {
 // removed lists each kind of data, how much of it p counts, and how long it
 // is kept.
 func removed(p store.Pruned, keep store.Retention) []removal {
-	return []removal{{"events", p.EventDays + p.OldEvents, keep.Events}, {"runs", p.Runs, keep.Runs},
+	return []removal{{"events", p.EventDays, keep.Events}, {"runs", p.Runs, keep.Runs},
 		{"edges", p.Edges, keep.Hops}, {"jobs", p.Jobs, keep.Hops}, {"datasets", p.Datasets, keep.Hops}}
 }
 

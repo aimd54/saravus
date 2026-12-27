@@ -44,3 +44,4 @@ changes only through a new record superseding it.
 | [0036](0036-the-browser-groups-hops.md) | The browser groups hops that are alike | accepted |
 | [0037](0037-journeys-are-not-compressed.md) | Journeys are not compressed | accepted |
 | [0038](0038-an-open-journey-is-sent-as-changes.md) | An open journey is sent as changes | accepted |
+| [0039](0039-a-migration-lets-go-of-a-table.md) | A migration lets go of a table it cannot have | accepted |

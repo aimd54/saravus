@@ -61,7 +61,6 @@ func (s *Store) Prune(ctx context.Context, now time.Time, keep store.Retention) 
 			}
 			return addPartsAhead(ctx, c, now)
 		}},
-		{"raw events of the table before", &p.OldEvents, w.eventsBefore(from, none)},
 		{"runs", &p.Runs, w.runs(now.Add(-keep.Runs))},
 		{"edges", &p.Edges, w.all(edgesGone, hops, w.pruneRows)},
 		{"jobs", &p.Jobs, w.all(jobsGone, hops, w.pruneJobs)},
@@ -90,10 +89,6 @@ func noting(deletion, hops string) string {
 // the order that write does. A row is judged again once it is locked, since an
 // event may have seen it meanwhile.
 var (
-	eventsGone = `WITH gone AS (DELETE FROM events WHERE key IN (
-  SELECT l.key FROM (SELECT key FROM (SELECT key FROM events WHERE received_at < $1 ORDER BY received_at LIMIT $2) o ORDER BY key COLLATE "C") o
-  CROSS JOIN LATERAL (SELECT key FROM events WHERE key = o.key FOR UPDATE OFFSET 0) l)
-RETURNING 1) SELECT count(*) FROM gone`
 	// openStream says whether a job is a stream whose newest run has no end.
 	openStream = func(namespace, name string) string {
 		return fmt.Sprintf(`EXISTS (SELECT 1 FROM jobs s CROSS JOIN LATERAL (

@@ -339,14 +339,14 @@ func TestEachMigrationLocksOneExistingTableAtMost(t *testing.T) {
 		migrateTo(t, s, i+1)
 	}
 	for sql, want := range map[string]string{
-		"ALTER TABLE jobs ADD COLUMN a text; ALTER TABLE runs ADD COLUMN a text;":                 "locks jobs and runs",
-		"CREATE INDEX a ON edges (last_seen); DELETE FROM datasets;":                              "locks datasets and edges",
-		"UPDATE runs SET error = ''; LOCK TABLE jobs IN SHARE MODE;":                              "locks jobs and runs",
-		"ALTER TABLE changes ADD COLUMN a text; DROP TABLE events;":                               "locks changes and events",
-		"CREATE TABLE a (n text, m text, FOREIGN KEY (n, m) REFERENCES jobs); DROP TABLE events;": "locks events and jobs",
-		"ALTER TABLE changes ADD COLUMN a text;":                                                  "",
-		"UPDATE runs SET error = j.team FROM jobs j;":                                             "",
-		"CREATE TABLE a (n text); CREATE TABLE b (n text); ALTER TABLE jobs ADD COLUMN a text;":   "",
+		"ALTER TABLE jobs ADD COLUMN a text; ALTER TABLE runs ADD COLUMN a text;":                     "locks jobs and runs",
+		"CREATE INDEX a ON edges (last_seen); DELETE FROM datasets;":                                  "locks datasets and edges",
+		"UPDATE runs SET error = ''; LOCK TABLE jobs IN SHARE MODE;":                                  "locks jobs and runs",
+		"ALTER TABLE changes ADD COLUMN a text; DROP TABLE raw_events;":                               "locks changes and raw_events",
+		"CREATE TABLE a (n text, m text, FOREIGN KEY (n, m) REFERENCES jobs); DROP TABLE raw_events;": "locks jobs and raw_events",
+		"ALTER TABLE changes ADD COLUMN a text;":                                                      "",
+		"UPDATE runs SET error = j.team FROM jobs j;":                                                 "",
+		"CREATE TABLE a (n text); CREATE TABLE b (n text); ALTER TABLE jobs ADD COLUMN a text;":       "",
 	} {
 		if got := refusal(t, s, migration{sql: sql}); got != want {
 			t.Errorf("%s: %q, want %q", sql, got, want)

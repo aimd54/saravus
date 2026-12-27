@@ -46,7 +46,7 @@ func exists(t *testing.T, c *pgx.Conn, table string) bool {
 
 // applied is every migration, as schema_migrations lists them.
 var applied = []string{"1 init", "2 job_kind_at", "3 run_engine_id", "4 job_sender", "5 changes", "6 edges_by_dataset", "7 runs_by_parent",
-	"8 run_parent_job", "9 run_parent_job_fill", "10 run_key", "11 raw_events"}
+	"8 run_parent_job", "9 run_parent_job_fill", "10 run_key", "11 raw_events", "12 drop_events"}
 
 func versions(t *testing.T, c *pgx.Conn) []string {
 	t.Helper()
@@ -72,7 +72,7 @@ func TestMigrateTwiceIsANoop(t *testing.T) {
 	if vs := versions(t, c); !slices.Equal(vs, applied) {
 		t.Fatalf("versions %v", vs)
 	}
-	for _, table := range []string{"datasets", "jobs", "edges", "runs", "events", "raw_events"} {
+	for _, table := range []string{"datasets", "jobs", "edges", "runs", "raw_events"} {
 		if !exists(t, c, table) {
 			t.Errorf("table %s is missing", table)
 		}

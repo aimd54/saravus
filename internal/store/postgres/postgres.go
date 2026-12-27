@@ -15,7 +15,6 @@ import (
 	"net"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -33,8 +32,6 @@ type Store struct {
 	pool     *pgxpool.Pool
 	limits   limits
 	noEvents bool
-	// noBefore is set once the table events is known to be gone.
-	noBefore atomic.Bool
 }
 
 // Open prepares a pool for url. It does not wait for the database: Ping

@@ -86,12 +86,11 @@ var errMoved = errors.New("another transaction recorded one of the events or job
 
 // passing reports an error that a new transaction does not meet: errMoved, a
 // deadlock Postgres ended, a job or dataset pruned between the read that
-// found it and the row that names it, or a table or a part of one that group
-// sees to.
+// found it and the row that names it, or a part that group makes.
 func passing(err error) bool {
 	var pg *pgconn.PgError
 	return errors.Is(err, errMoved) || errors.As(err, &pg) && (pg.Code == "40P01" || pg.Code == "23503") ||
-		partMissing(err) || tableMissing(err)
+		partMissing(err)
 }
 
 // group saves the events in one transaction, and says what became of them
@@ -112,9 +111,6 @@ func (s *Store) group(ctx context.Context, es []entry) error {
 		}
 		if try == tries {
 			return fmt.Errorf("%w: %w", store.ErrBusy, err)
-		}
-		if tableMissing(err) {
-			s.noBefore.Store(true)
 		}
 		if partMissing(err) {
 			var days []time.Time
@@ -176,19 +172,13 @@ func (s *Store) before(ctx context.Context, tx pgx.Tx, es []entry, owners map[li
 		}
 	}
 	b := &pgx.Batch{}
-	look := func(table string) {
-		b.Queue("SELECT key FROM "+table+" WHERE key = ANY($1::text[])", keys).Query(func(rows pgx.Rows) error {
+	if !s.noEvents {
+		b.Queue("SET LOCAL enable_seqscan = off")
+		b.Queue("SELECT key FROM raw_events WHERE key = ANY($1::text[])", keys).Query(func(rows pgx.Rows) error {
 			var key string
 			_, err := pgx.ForEachRow(rows, []any{&key}, func() error { known[key] = true; return nil })
 			return err
 		})
-	}
-	if !s.noEvents {
-		b.Queue("SET LOCAL enable_seqscan = off")
-		look("raw_events")
-		if !s.noBefore.Load() {
-			look("events")
-		}
 		b.Queue("SET LOCAL enable_seqscan = DEFAULT")
 	}
 	b.Queue("SELECT namespace, name, team, sender FROM jobs WHERE (namespace, name) IN (SELECT * FROM unnest($1::text[], $2::text[]))",

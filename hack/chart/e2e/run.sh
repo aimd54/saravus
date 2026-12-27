@@ -5,8 +5,8 @@
 # Installs the chart in a kind cluster of its own, beside Postgres, in a
 # namespace that enforces the restricted pod security profile, and checks
 # what only a cluster can show: an event sent with a ServiceAccount's token,
-# its journey, an upgrade while events flow, the network policies, and an
-# outage of Postgres. The cluster's kubeconfig stays in hack/chart/.run, and
+# its journey, an upgrade from the release before while events flow, the
+# network policies, and an outage of Postgres. The cluster's kubeconfig stays in hack/chart/.run, and
 # the cluster is deleted at the end.
 #
 #   hack/chart/e2e/run.sh [--keep]
@@ -102,9 +102,9 @@ upgrade() { helm upgrade --install saravus charts/saravus -n saravus "${settings
 log "the cluster"
 kind create cluster --name "$CLUSTER" --image "$KIND_NODE_IMAGE" --config "$E2E/kind.yaml" >"$RUN/kind.log" 2>&1 ||
   { cat "$RUN/kind.log" >&2; die "creating the cluster"; }
-# The same binary under two tags, the second with a label of its own.
-docker tag "$IMAGE" saravus-chart:one
-printf 'FROM saravus-chart:one\nLABEL chart-e2e=two\n' | docker build -q -t saravus-chart:two - >/dev/null
+# The release before, for this platform alone, and the image to test.
+printf 'FROM %s\n' "$RELEASE_BEFORE" | docker build -q -t saravus-chart:one - >/dev/null || die "pulling $RELEASE_BEFORE"
+docker tag "$IMAGE" saravus-chart:two
 kind load docker-image --name "$CLUSTER" saravus-chart:one saravus-chart:two >>"$RUN/kind.log" 2>&1 || die "loading the images"
 
 for ns in saravus postgres team-sales gateway monitoring stranger; do kc create namespace "$ns" >/dev/null; done
@@ -217,6 +217,8 @@ lost="$(grep -cvE '^[0-9]+ \{"status":"stored"\} 200$' "$RUN/flow" || true)"
 recorded="$(sql "SELECT count(*) FROM raw_events WHERE convert_from(raw, 'UTF8') ~ '\"runId\":\"0000000[12]-'")"
 [[ "$recorded" == "$(wc -l <"$RUN/flow")" ]] || die "$recorded events are recorded of $(wc -l <"$RUN/flow") sent"
 log "$((end - start)) events sent during the upgrade, all $recorded recorded"
+schema() { sql "SELECT count(*) FROM schema_migrations"; }
+[[ "$(schema)" == "$(find internal/store/postgres/migrations -name '*.sql' | wc -l)" ]] || die "the database is at migration $(schema)"
 
 log "the network policies"
 intake_pod="$(pods intake '{.items[0].status.podIP}')"

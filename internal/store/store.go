@@ -58,6 +58,9 @@ var (
 	ErrUnavailable = errors.New("the store cannot be reached")
 	// ErrFull reports an event that found too many others waiting.
 	ErrFull = errors.New("too many events wait to be recorded")
+	// ErrLocked reports a migration that let go of its wait for a table. Tried
+	// again, it can be applied.
+	ErrLocked = errors.New("another session holds a table that a migration changes")
 	// ErrBusy reports an event that other transactions kept from being saved.
 	// Sent again, it can be.
 	ErrBusy = errors.New("other changes to the store kept the event from being recorded")
@@ -402,9 +405,8 @@ type Event struct {
 
 // Pruned counts what Prune removed.
 type Pruned struct {
-	// EventDays counts days of raw events, which go whole. OldEvents counts
-	// single ones, of a store that has some from before it kept them by day.
-	EventDays, OldEvents, Runs, Edges, Jobs, Datasets int64
+	// EventDays counts days of raw events, which go whole.
+	EventDays, Runs, Edges, Jobs, Datasets int64
 }
 
 // Reader reads parts of what is recorded.

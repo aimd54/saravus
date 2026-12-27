@@ -102,6 +102,10 @@ an index takes to build on a large table. A Deployment reports that it is not
 progressing after 10 minutes, and `helm --wait` gives up at its `--timeout`;
 neither stops the migration.
 
+A migration also waits while another session holds the table it changes, such
+as a backup that is still running. It tries again every few seconds, so that
+events go on, and the log of the new pod names it. Let the backup finish.
+
 **From a version without `retention`:** it kept runs for a year. The first
 `intake` that starts with the new one removes runs older than 90 days, but for
 the last 84 of each job. Set `runsDays: 365` in the same upgrade to keep them.

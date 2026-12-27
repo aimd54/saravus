@@ -31,7 +31,7 @@ func serveBeside(ctx context.Context, work, listen func(context.Context) error) 
 }
 
 // bringUp brings the database to this binary's schema, waiting for it to
-// answer. It returns nil too once ctx is done.
+// answer, and for the tables a migration changes. It returns nil too once ctx is done.
 func bringUp(ctx context.Context, st *postgres.Store, log *slog.Logger) error {
 	wait := time.Second
 	for {
@@ -39,11 +39,11 @@ func bringUp(ctx context.Context, st *postgres.Store, log *slog.Logger) error {
 		if err == nil || ctx.Err() != nil {
 			return nil
 		}
-		if !errors.Is(err, store.ErrUnavailable) {
+		if !errors.Is(err, store.ErrUnavailable) && !errors.Is(err, store.ErrLocked) {
 			return fmt.Errorf("migrating the database: %w", err)
 		}
 		if wait == time.Second {
-			log.Warn("the store cannot be reached yet", "err", err)
+			log.Warn("the store is not up to date yet", "err", err)
 		}
 		select {
 		case <-ctx.Done():

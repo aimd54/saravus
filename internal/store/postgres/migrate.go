@@ -18,7 +18,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/aimd54/saravus/internal/store"
 )
 
 //go:embed migrations/*.sql
@@ -30,6 +33,10 @@ const lockKey int64 = 0x7361726176757300
 
 // lockPoll is how often a process waiting to migrate asks for the lock.
 const lockPoll = 250 * time.Millisecond
+
+// tableWait is how long a migration waits for a table. What asks for the table
+// after it, such as an event, waits behind it.
+const tableWait = time.Second
 
 // unstated is the last migration that may leave out what it needs, which is
 // then itself.
@@ -260,7 +267,14 @@ func apply(ctx context.Context, c *pgxpool.Conn, m migration) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	if _, err := tx.Exec(ctx, "SELECT set_config('lock_timeout', $1, true)", fmt.Sprintf("%dms", tableWait.Milliseconds())); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, m.sql); err != nil {
+		var pg *pgconn.PgError
+		if errors.As(err, &pg) && pg.Code == "55P03" {
+			return fmt.Errorf("%w: %w", store.ErrLocked, err)
+		}
 		return err
 	}
 	if _, err := tx.Exec(ctx, recordSQL, m.version, m.name, m.needs); err != nil {

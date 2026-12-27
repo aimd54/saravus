@@ -41,7 +41,7 @@
   checks that against the schemas of Kubernetes. The tools run in containers
   pinned in `hack/chart/pins.env`.
 - `make chart-e2e` builds the image, installs the chart in a kind cluster of
-  its own, and upgrades it while events flow. It needs Docker and takes a few
+  its own with the release before, and upgrades it while events flow. It needs Docker and takes a few
   minutes. CI runs it, and `make check` does not. Run it after changing the
   chart, how a role starts or stops, or a pin in `hack/chart/pins.env`.
 - `make check` also runs `make senders-check`, which builds and tests the
@@ -160,6 +160,8 @@ Then, for each release:
    included.
 3. The release is a draft until every file is attached and signed, and is
    published last.
+4. After the first release of a minor version, and before the next migration,
+   put the digest of its image in `RELEASE_BEFORE` of `hack/chart/pins.env`.
 
 If a release fails after its image was pushed, delete the draft and take a new
 version: a version is never pushed twice. If it stops because it "cannot tell

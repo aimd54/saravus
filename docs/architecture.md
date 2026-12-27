@@ -658,9 +658,8 @@ halves, until the event that holds it fails alone.
 Raw events are in `raw_events`, in a part for each day, in UTC, on which
 `intake` received them
 ([ADR-0035](adr/0035-raw-events-by-day.md)). A save looks for keys in all
-parts, and in the table `events`, which holds those from before `raw_events`
-and gets no more. `intake` makes parts 7 days ahead, and an event whose day has
-none makes it. With `retention.rawEventsDays: 0` none of this is written or
+parts. `intake` makes parts 7 days ahead, and an event whose day has none makes
+it. With `retention.rawEventsDays: 0` none of this is written or
 read, and a repeat is recorded like the first.
 
 Rows are locked in one order, whatever order the events name them in: events
@@ -775,6 +774,10 @@ a migration locks at most one table that was there before it: holding
 one and waiting for another could deadlock with an event. A test applies each
 file to Postgres and refuses one that locks two. Should Postgres still end an
 event's transaction to undo a deadlock, intake tries the event again.
+
+What asks for a table after a migration does waits behind it. So a migration
+that cannot have its table within a second is undone and tried again a little
+later ([ADR-0039](adr/0039-a-migration-lets-go-of-a-table.md)).
 
 Events wait while a plain `CREATE INDEX` reads their table, and get a 503 when
 that takes over 5 seconds. A file marked to run outside a transaction builds
@@ -1166,8 +1169,8 @@ Kubernetes 1.30 and 1.37, the Gateway API and the Prometheus operator. `make
 chart-e2e` installs it in a kind cluster of its own, in a namespace that
 enforces the restricted profile, beside a Postgres with a certificate of a
 private authority. It sends events with a ServiceAccount's token and asks for
-their journey. It upgrades while two senders each send one event after the other,
-and compares what they sent with what is recorded. It checks that
+their journey. It starts from the published image of the minor version before,
+upgrades while two senders each send one event after the other, and compares what they sent with what is recorded. It checks that
 the network policies refuse the namespaces that are not listed, and that the
 same requests pass once the policies are off. Last, it stops Postgres.
 

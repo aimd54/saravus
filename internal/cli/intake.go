@@ -154,7 +154,7 @@ func prune(ctx context.Context, st store.Store, keep store.Retention, log *slog.
 			log.Warn("pruning failed; trying again in an hour", "err", err)
 		}
 		if p != (store.Pruned{}) {
-			log.Info("pruned", "event_days", p.EventDays, "old_events", p.OldEvents, "runs", p.Runs, "edges", p.Edges, "jobs", p.Jobs, "datasets", p.Datasets)
+			log.Info("pruned", "event_days", p.EventDays, "runs", p.Runs, "edges", p.Edges, "jobs", p.Jobs, "datasets", p.Datasets)
 		}
 		select {
 		case <-ctx.Done():
