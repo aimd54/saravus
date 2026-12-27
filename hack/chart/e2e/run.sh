@@ -181,6 +181,15 @@ reached() {
 until_true "intake's pods and Service" 60 reached
 answer="$(unsigned "$INTAKE")" || die "without a token: no answer"
 [[ "$answer" == 401 ]] || die "without a token: the answer is $answer, want 401"
+# kindnet can lose the first packet of a connection while it rewrites its
+# rules, for a few seconds after a pod changes. When that is a DNS packet,
+# intake fails to fetch the issuer's keys and refuses events for 30 seconds.
+rewrites() { kc -n kube-system logs -l app=kindnet --tail=-1 "$@"; }
+settled() {
+  rewrites >"$RUN/kindnet" && grep -q 'Syncing nftables rules' "$RUN/kindnet" || return 1
+  rewrites --since=4s >"$RUN/kindnet" && ! grep -q 'Syncing nftables rules' "$RUN/kindnet"
+}
+until_true "the network's rules at rest" 60 settled
 # flow WRITER: send events until /tmp/stop exists.
 flow() { client team-sales sh -c "rm -f /tmp/stop; sh /tmp/flow.sh $1 $INTAKE/api/v1/lineage"; }
 flow 0 &
