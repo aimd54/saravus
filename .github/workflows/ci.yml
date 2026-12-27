@@ -77,7 +77,7 @@ jobs:
           # branches can read only the caches that main saved. The job Test
           # must have run: a pull request of documentation passes without it.
           # A lookup that fails counts as not tested.
-          keys=$(printf '%s\n' "$files" | grep -xE 'go\.(mod|sum)|web/package-lock\.json|\.github/workflows/ci\.yml' || true)
+          keys=$(printf '%s\n' "$files" | grep -xE 'go\.(mod|sum)|web/package-lock\.json|senders/pins\.env|hack/chart/(pins\.env|check\.sh)|\.github/workflows/ci\.yml' || true)
           if [ "$EVENT" = push ] && [ -z "$keys" ] && git merge-base --is-ancestor "$BASE" "$SHA"; then
             run=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&event=pull_request&status=success" --jq '.workflow_runs[0].id // empty' || true)
             tested=
@@ -226,6 +226,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # check.sh compares the files with the digests in pins.env every time.
+      - name: Keep the Java clients that were downloaded
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: senders/build/deps/*.jar
+          key: senders-jars-${{ hashFiles('senders/pins.env') }}
       # The compiler, Python and the tests run in containers pinned by
       # digest in senders/pins.env.
       - name: Build and test the token providers
@@ -358,6 +364,13 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      # They are read at the commits that pins.env names. One that is not
+      # there yet is downloaded.
+      - name: Keep the schemas that were downloaded
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: hack/chart/.run/schemas
+          key: chart-schemas-${{ hashFiles('hack/chart/pins.env', 'hack/chart/check.sh') }}
       - name: Lint and render the chart
         run: make chart-check
       - name: Install and upgrade it in a cluster

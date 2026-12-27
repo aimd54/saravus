@@ -25,12 +25,16 @@ OUT="$RUN/package" helm package charts/saravus -d /out
 tar -xzf "$RUN/package/saravus-0.0.0.tgz" -C "$RUN/package"
 (cd "$HERE/../.." && PACKAGED="$RUN/package/saravus" go test -count=1 -tags chart ./hack/chart)
 
+# One address for each kind: a schema looked for where it is not would be
+# asked for on every run, since only those found are kept.
+SCHEMAS="https://{{if or (eq .Group \"gateway.networking.k8s.io\") (eq .Group \"monitoring.coreos.com\")}}"
+SCHEMAS+="${CRD_SCHEMAS#https://}/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}{{else}}"
+SCHEMAS+="${KUBERNETES_SCHEMAS#https://}/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}{{end}}.json"
 for values in minimal full; do
   helm template saravus charts/saravus -n saravus -f "hack/chart/values/$values.yaml" >"$RUN/$values.yaml"
   for version in 1.30.0 1.37.0; do
     docker run --rm -i -u "$(id -u):$(id -g)" -v "$RUN/schemas:/schemas" "$KUBECONFORM_IMAGE" \
       -strict -summary -cache /schemas -kubernetes-version "$version" \
-      -schema-location "$KUBERNETES_SCHEMAS/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json" \
-      -schema-location "$CRD_SCHEMAS/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" - <"$RUN/$values.yaml"
+      -schema-location "$SCHEMAS" - <"$RUN/$values.yaml"
   done
 done

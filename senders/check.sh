@@ -33,7 +33,7 @@ fetch() {
   local file
   file="$BUILD/deps/$(basename "$1")"
   if [[ ! -f "$file" ]]; then
-    curl -fsSL --retry 3 -o "$file.part" "$1"
+    curl -fsSL --retry 6 -o "$file.part" "$1"
     command mv -f "$file.part" "$file"
   fi
   echo "$2  $file" | sha256sum -c --quiet - || die "$file: its digest differs from pins.env"
