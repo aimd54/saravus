@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/aimd54/saravus/internal/lineage"
 )
 
 // excerptRunes is the longest an excerpt gets.
@@ -17,14 +19,16 @@ const excerptRunes = 300
 var namesError = regexp.MustCompile(`\w(Exception|Error): `)
 
 // Excerpt is the line of an error message that says most: the first that
-// names an exception or an error, else the first that is not blank. A
-// failed spark-submit's message is its command line and its whole log.
+// names an exception or an error and does not only head a trace, else the
+// first that is not blank. A failed spark-submit's message is its command line
+// and its whole log.
 func Excerpt(message string) string {
+	message = lineage.WithoutArguments(message)
 	var first, named string
 	for line := range strings.Lines(message) {
 		line = strings.TrimSpace(line)
 		first = cmp.Or(first, line)
-		if named == "" && namesError.MatchString(line) {
+		if named == "" && namesError.MatchString(line) && !strings.HasSuffix(line, "(most recent call last):") {
 			named = line
 		}
 	}

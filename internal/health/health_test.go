@@ -443,6 +443,8 @@ func TestExcerpt(t *testing.T) {
 	for message, want := range map[string]string{
 		"": "", "task_failure": "task_failure", "\n  Division by zero\n": "Division by zero",
 		"Cannot execute: spark-submit --master local. Error code is: 1.\nLast output:\npyspark.SparkRuntimeException: deliberate failure\nINFO done": "pyspark.SparkRuntimeException: deliberate failure",
+		"Cannot execute: spark-submit --conf spark.key=k3y app.py. Error code is: 1.":                                                                "Cannot execute: spark-submit (arguments left out). Error code is: 1.",
+		"SparkException: Job aborted: PythonException: Traceback (most recent call last):\n  File \"a.py\"\nValueError: bad amount":                  "ValueError: bad amount",
 		long: strings.Repeat("é", 297) + "...",
 	} {
 		if got := health.Excerpt(message); got != want {

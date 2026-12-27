@@ -1044,7 +1044,11 @@ same job is a part of it. The store climbs at most 10 runs above each one
 for the nearest schedule and, for a failure, the nearest error message. Each
 step up needs the parent's ID and its job, and looks the run up by them in
 one index, whatever the planner expects: many runs of one ID or of one job
-do not make it read more.
+do not make it read more. A run's error is its `errorMessage` facet or, when
+that is blank, the first lines of Spark's `spark.exception`. The arguments of a
+`spark-submit`, `spark-sql` or Python subprocess command that it quotes are left
+out when it is recorded, and again when it is shown. The event itself is kept in
+`raw_events` as it was sent.
 A read of some jobs takes their outermost runs in one query: the
 newest runs of each job, twice as many as it needs, climbed from all at
 once. A job with more parts than that is read again on its own. The

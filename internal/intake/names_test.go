@@ -81,6 +81,50 @@ func TestAnEventTheStoreCannotHoldIsRefused(t *testing.T) {
 	}
 }
 
+// What is stored of a failed task is without its command's arguments, and
+// Spark's failure is its exception.
+func TestWhatIsRecordedOfAFailure(t *testing.T) {
+	for file, want := range map[string]string{
+		"0067-airflow": "Cannot execute: spark-submit (arguments left out). Error code is: 1.",
+		"0064-spark":   "org.apache.spark.SparkRuntimeException: [USER_RAISED_EXCEPTION] deliberate failure",
+	} {
+		r := newRig(t)
+		if code, _, answer := r.post(t, r.token(t, "team-sales"), body(t, file)); code != http.StatusOK {
+			t.Fatalf("%s: %d %s", file, code, answer)
+		}
+		runs, err := r.st.AllJobRuns(context.Background(), 1)
+		if err != nil || len(runs) != 1 {
+			t.Fatalf("%s: %v, %v", file, runs, err)
+		}
+		for _, of := range runs {
+			if got := of[0].Error; !strings.HasPrefix(got, want) || strings.Contains(got, "--conf") {
+				t.Errorf("%s: recorded %.200q", file, got)
+			}
+		}
+	}
+}
+
+// A blank message does not hide what Spark said.
+func TestABlankMessageLeavesSparksException(t *testing.T) {
+	r := newRig(t)
+	b := bytes.Replace(body(t, "0064-spark"), []byte(`"spark.exception":`), []byte(`"errorMessage":{"_producer":"https://example.com","_schemaURL":"https://openlineage.io/spec/facets/1-0-1/ErrorMessageRunFacet.json#/$defs/ErrorMessageRunFacet","message":" ","programmingLanguage":"JAVA"},"spark.exception":`), 1)
+	if !bytes.Contains(b, []byte(`"errorMessage"`)) {
+		t.Fatal("the recording holds no exception where it is expected")
+	}
+	if code, _, answer := r.post(t, r.token(t, "team-sales"), b); code != http.StatusOK {
+		t.Fatalf("%d %s", code, answer)
+	}
+	runs, err := r.st.AllJobRuns(context.Background(), 1)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("%v, %v", runs, err)
+	}
+	for _, of := range runs {
+		if !strings.Contains(of[0].Error, "deliberate failure") {
+			t.Errorf("recorded %q", of[0].Error)
+		}
+	}
+}
+
 // A failure is worth more than the exact text of its message.
 func TestAnErrorMessageWithANULIsKept(t *testing.T) {
 	r := newRig(t)

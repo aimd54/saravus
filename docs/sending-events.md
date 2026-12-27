@@ -113,7 +113,7 @@ A facet is an optional part of an event. These change what saravus shows:
 |---|---|---|
 | `jobType` | the job | `integration` is the word on the job's card, and what an entry of `links` selects jobs by. `processingType` `STREAMING` makes the job a stream, and any other value a batch job. `jobType` `DASHBOARD` makes it a dashboard |
 | `outputStatistics` | `outputFacets` of an output | `rowCount` is shown as the rows written. When several jobs write a table, those that report rows are the ones that say when it was written |
-| `errorMessage` | the run, on `FAIL` | `message` is the reason shown on the failed job and in its history. Without it the card says that the run gave none |
+| `errorMessage` | the run, on `FAIL` | `message` is the reason shown on the failed job and in its history. Without it the card says that the run gave none. The arguments of a `spark-submit` command that Airflow quotes are left out |
 | `parent` | the run | names the run that started this one. A failed run without a message shows its parent's, and a run that Airflow started is judged by Airflow's schedule |
 
 Without `jobType` a job is a batch job, and its card says `BATCH`.

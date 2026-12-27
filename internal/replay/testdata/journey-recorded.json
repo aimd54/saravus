@@ -252,7 +252,7 @@
         {
           "source": "openlineage",
           "observedAt": "2026-12-15T16:03:41.637Z",
-          "summary": "run 01a27a71-fdd8-755d-8d36-dc964b8870ac failed: pyspark.errors.exceptions.captured.SparkRuntimeException: [USER_RAISED_EXCEPTION] deliberate failure SQLSTATE: P0001"
+          "summary": "run 01a27a71-fdd8-755d-8d36-dc964b8870ac failed: org.apache.spark.SparkRuntimeException: [USER_RAISED_EXCEPTION] deliberate failure SQLSTATE: P0001"
         }
       ],
       "atRisk": {
@@ -260,7 +260,7 @@
       },
       "detail": {
         "status": "Failed at 15 Dec 16:03 UTC",
-        "reason": "pyspark.errors.exceptions.captured.SparkRuntimeException: [USER_RAISED_EXCEPTION] deliberate failure SQLSTATE: P0001",
+        "reason": "org.apache.spark.SparkRuntimeException: [USER_RAISED_EXCEPTION] deliberate failure SQLSTATE: P0001",
         "runs": [
           {
             "state": "ok",

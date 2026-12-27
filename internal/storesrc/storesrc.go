@@ -253,7 +253,7 @@ func (s *Source) History(ctx context.Context, v view.Viewer, hopID string) (jour
 		if r.End != nil {
 			end = *r.End
 		}
-		h.Runs = append(h.Runs, journey.HistoryRun{ID: r.ID, Start: start, End: end, State: runState(r.Outcome), Rows: r.Rows, Reason: r.Reason})
+		h.Runs = append(h.Runs, journey.HistoryRun{ID: r.ID, Start: start, End: end, State: runState(r.Outcome), Rows: r.Rows, Reason: lineage.WithoutArguments(r.Reason)})
 	}
 	return h, nil
 }

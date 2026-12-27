@@ -230,14 +230,14 @@ func replayTwice(t *testing.T, st store.Store) {
 		t.Fatalf("edges:\n got %s\nwant %s", strings.Join(edges, "\n     "), strings.Join(want, "\n     "))
 	}
 	// The failed append is red though Spark's application completed, and
-	// its reason comes from the Airflow task above it.
+	// its reason is Spark's own exception.
 	for _, h := range j.Hops {
 		state, reason := journey.StateUnknown, ""
 		switch h.KindLabel + " " + h.Name {
 		case "FLINK ingest-orders", "FLINK ingest-orders-failing":
 			state = journey.StateFailed
 		case "SPARK daily_revenue.append_data.lake_gold_revenue":
-			state, reason = journey.StateFailed, "[USER_RAISED_EXCEPTION] deliberate failure"
+			state, reason = journey.StateFailed, "org.apache.spark.SparkRuntimeException: [USER_RAISED_EXCEPTION] deliberate failure"
 		case "TRINO 20261215_160359_00005_izzmi":
 			state, reason = journey.StateFailed, "Division by zero"
 		case "DASHBOARD revenue":

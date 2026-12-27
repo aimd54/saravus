@@ -139,6 +139,8 @@ type Event struct {
 	// FlinkJobID is the flink_job run facet's jobId, in lower case; empty
 	// without one that can be recorded.
 	FlinkJobID string
+	// Exception is what Spark says of a failure; empty when it says nothing.
+	Exception string
 	// EngineRun is how another engine names the run; zero when the event
 	// does not say.
 	EngineRun EngineRun
@@ -174,6 +176,7 @@ func Parse(body []byte) (Event, error) {
 		e.RunID = strings.ToLower(w.Run.RunID)
 		e.RunFacets = decode[facets.RunFacets](w.Run.Facets, "run", &dropped)
 		e.FlinkJobID = flinkJobID(w.Run.Facets, &dropped)
+		e.Exception = exception(w.Run.Facets, &dropped)
 	case w.Dataset != nil:
 		e.Kind = KindDataset
 		e.Dataset = dataset(*w.Dataset, "dataset", &dropped)

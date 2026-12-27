@@ -140,9 +140,13 @@ func run(e lineage.Event, integration string) *store.RunUpdate {
 			u.ParentJob = job
 		}
 	}
-	if f.ErrorMessageRunFacet != nil && e.Type == lineage.Fail {
+	if e.Type == lineage.Fail {
+		u.Error = e.Exception
+		if f.ErrorMessageRunFacet != nil && strings.TrimSpace(f.ErrorMessageRunFacet.Message) != "" {
+			u.Error = f.ErrorMessageRunFacet.Message
+		}
 		// Postgres holds no NUL.
-		u.Error = strings.ReplaceAll(f.ErrorMessageRunFacet.Message, "\x00", "\ufffd")
+		u.Error = strings.ReplaceAll(lineage.WithoutArguments(u.Error), "\x00", "\ufffd")
 	}
 	if f.NominalTimeRunFacet != nil && integration == "AIRFLOW" {
 		t := f.NominalTimeRunFacet.NominalStartTime
