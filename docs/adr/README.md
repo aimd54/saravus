@@ -43,3 +43,4 @@ changes only through a new record superseding it.
 | [0035](0035-raw-events-by-day.md) | Raw events are kept by day, and go a day at a time | accepted |
 | [0036](0036-the-browser-groups-hops.md) | The browser groups hops that are alike | accepted |
 | [0037](0037-journeys-are-not-compressed.md) | Journeys are not compressed | accepted |
+| [0038](0038-an-open-journey-is-sent-as-changes.md) | An open journey is sent as changes | accepted |

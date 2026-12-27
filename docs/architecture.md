@@ -845,11 +845,14 @@ level with the store, and that is its `observedAt`.
 
 ### Server-Sent Events
 
-`/live` sends a `journey` event on connect, one per refresh, and one after
-a recorded event that changes what the recorded events say in that
-journey. Each carries the whole document. A recorded event that changes
-nothing the viewer sees sends nothing, so the timing of a stream does not
-show when other teams are active. Figures read live and the passing of
+`/live` sends a `journey` event on connect, which carries the whole
+document, then an event per refresh, and one after a recorded event that
+changes what the recorded events say in that journey. A client that adds
+`changes=1` to the address is sent these as `change` events
+([ADR-0038](adr/0038-an-open-journey-is-sent-as-changes.md)), and any other
+as whole journeys. A recorded event that changes nothing the viewer sees
+sends nothing, so the timing of a stream does not show when other teams
+are active. Figures read live and the passing of
 time are not compared: they reach the viewer at the next refresh, or with
 the next change. A journey equal to the last one sent is not sent again.
 People with the same teams who look at the same thing share the recorded part
@@ -862,6 +865,16 @@ request. A dropped stream is the `EventSource`'s to reconnect. When the
 browser gives up because the connect was refused, the client falls back
 to a plain request at once, then after 3 seconds, doubling up to 30
 seconds, until a `journey` event resets the count.
+
+A change looks like this, with each hop and edge that differs from what the
+stream sent last, whole:
+
+    {"after":0,"observedAt":"...","hops":[],"edges":[]}
+
+`after` counts the changes sent since the last `journey` event. When a hop or
+an edge joins, leaves or moves, a `journey` event comes in its place. The page
+builds the whole journey from them. When a count is missing, or a change names
+a hop it does not have, it closes the stream and asks with a plain request.
 
 The stream also sends a named `alive` event every `--alive-every` (10
 seconds by default), carrying the time and the interval in whole seconds:
@@ -878,8 +891,9 @@ plain request, as a refused one is.
 
 The types in `internal/journey` are the wire format. Golden files in
 `internal/demo/testdata` pin the JSON of the journeys, summaries and
-history, and `internal/journey/testdata/wire.json` lists every enum and
-field. The interface's contract test (`web/src/api/contract.test.ts`)
+history, `internal/journey/testdata/changes.json` a journey with changes
+to it and what they make of it, and `internal/journey/testdata/wire.json`
+lists every enum and field. The interface's contract test (`web/src/api/contract.test.ts`)
 reads the same files, and its decoder refuses any field it does not know.
 A change to the document fails on one side of the wire until both agree.
 
