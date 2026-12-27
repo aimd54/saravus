@@ -44,6 +44,15 @@ the second ([ADR-0037](adr/0037-journeys-are-not-compressed.md)). `web` sends
 them uncompressed and with `Cache-Control: no-transform`, which asks proxies to
 leave them so. Not every proxy heeds it, so set it there too.
 
+**Do not let it cut long answers.** An open journey is one request to
+`/api/v1/journeys/<id>/live` that lasts as long as the page, with something
+sent at least every 10 seconds. A gateway that limits how long a request may
+take cuts it each time, and the page says "Connection lost" for a few seconds:
+Envoy Gateway's limit is 15 seconds unless a route says otherwise. The chart's
+HTTPRoute to `web` turns the limit off with `timeouts.request: 0s`, which the
+Gateway API leaves to each gateway to support. Elsewhere, turn it off for that
+path.
+
 The interface's own files, under `/assets/`, are the same for everybody and
 hold nothing recorded, so they are safe to compress. They are nearly all of
 what a first visit loads beside the journeys. Where compression is set by

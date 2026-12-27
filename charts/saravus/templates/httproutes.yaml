@@ -28,5 +28,9 @@ spec:
       backendRefs:
         - name: {{ include "saravus.fullname" $ }}-{{ $role }}
           port: 80
+      {{- if eq $role "web" }}
+      # An open journey is one answer that lasts.
+      timeouts: {request: 0s}
+      {{- end }}
 {{- end }}
 {{- end }}

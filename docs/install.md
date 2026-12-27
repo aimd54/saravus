@@ -136,8 +136,8 @@ metrics:
 - Requests cross the cluster's network in clear between the gateway and the
   pods, with the senders' tokens in them. Use a network that encrypts traffic
   between nodes if others can read it.
-- **The gateway must not compress `web`'s answers under `/api/`**
-  ([operate.md](operate.md#behind-a-proxy-or-a-gateway)).
+- **The gateway must not compress `web`'s answers under `/api/`**, nor cut one
+  that lasts ([operate.md](operate.md#behind-a-proxy-or-a-gateway)).
 - `intake`'s route carries only `POST /api/v1/lineage`. Engines in the same
   cluster can use the Service, `http://saravus-intake.saravus.svc`.
 

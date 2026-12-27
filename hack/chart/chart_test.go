@@ -273,7 +273,7 @@ func TestRoutes(t *testing.T) {
 	want(t, "intake's rules", at(t, find(t, objects, "HTTPRoute", "saravus-intake"), "spec", "rules"),
 		parse(t, `[{matches: [{path: {type: Exact, value: /api/v1/lineage}, method: POST}], backendRefs: [{name: saravus-intake, port: 80}]}]`))
 	want(t, "web's rules", at(t, find(t, objects, "HTTPRoute", "saravus-web"), "spec", "rules"),
-		parse(t, `[{matches: [{path: {type: PathPrefix, value: /}}], backendRefs: [{name: saravus-web, port: 80}]}]`))
+		parse(t, `[{matches: [{path: {type: PathPrefix, value: /}}], backendRefs: [{name: saravus-web, port: 80}], timeouts: {request: 0s}}]`))
 	want(t, "web's hosts", at(t, find(t, objects, "HTTPRoute", "saravus-web"), "spec", "hostnames"), []any{"saravus.internal"})
 }
 
