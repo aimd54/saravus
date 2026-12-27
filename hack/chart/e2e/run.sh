@@ -24,6 +24,9 @@ RUN="$HERE/.run/e2e"
 CLUSTER=saravus-chart-e2e
 INTAKE=http://saravus-intake.saravus.svc
 WEB=http://saravus-web.saravus.svc
+# Seconds to wait for an event's answer: longer than flow.sh gives curl, so
+# that curl's error is written.
+ANSWERED=45
 export KUBECONFIG="$RUN/kubeconfig"
 
 log() { printf 'chart-e2e: %s\n' "$*" >&2; }
@@ -45,11 +48,12 @@ helm() { KUBECONFIG_FILE="$KUBECONFIG" "$HERE/helm.sh" "$@"; }
 cleanup() {
   local code=$?
   if ((code)); then
-    for what in "get pods -A -o wide" "-n saravus describe pods" "-n saravus logs --prefix --tail=50 -l app.kubernetes.io/name=saravus"; do
+    for what in "-n saravus describe pods" "get pods -A -o wide" "-n saravus logs --prefix --tail=50 -l app.kubernetes.io/name=saravus" "-n kube-system logs --prefix --tail=20 -l app=kindnet"; do
       # shellcheck disable=SC2086
       kc $what >>"$RUN/state.log" 2>&1 || true
     done
-    tail -n 200 "$RUN/state.log" >&2 || true
+    sender >>"$RUN/state.log" 2>&1 || true
+    tail -n 300 "$RUN/state.log" >&2 || true
   fi
   if ((keep)); then
     log "cluster left running (--keep); delete it with: $HERE/.run/bin/kind delete cluster --name $CLUSTER"
@@ -76,6 +80,13 @@ client() {
   local pod=client
   if [[ "$1" == team-sales ]]; then pod=engine; fi
   kc -n "$1" exec -i "$pod" -- "${@:2}"
+}
+# sender: what the engine's pod sent, what it is doing, and what is recorded.
+sender() {
+  echo "== the engine's pod"
+  # shellcheck disable=SC2016
+  client team-sales sh -c 'for f in /tmp/flow.[0-9]; do echo "$f: $(wc -l <"$f") lines"; head -n 3 "$f"; echo ...; tail -n 3 "$f"; done; ps; netstat -tn | head -n 20' || true
+  echo "== events recorded: $(sql "SELECT count(*) FROM raw_events")"
 }
 # status NAMESPACE URL: the status that a pod there gets, 000 without an
 # answer.
@@ -173,7 +184,7 @@ answer="$(unsigned "$INTAKE")" || die "without a token: no answer"
 # flow WRITER: send events until /tmp/stop exists.
 flow() { client team-sales sh -c "rm -f /tmp/stop; sh /tmp/flow.sh $1 $INTAKE/api/v1/lineage"; }
 flow 0 &
-until_true "an answer" 30 client team-sales test -s /tmp/flow.0
+until_true "an answer" "$ANSWERED" client team-sales test -s /tmp/flow.0
 client team-sales touch /tmp/stop
 wait $!
 client team-sales cat /tmp/flow.0 >"$RUN/flow.0"
@@ -193,7 +204,7 @@ log "an upgrade while events flow"
 for role in intake web; do pods "$role" '{range .items[*]}{.metadata.name}{"\n"}{end}'; done >"$RUN/before"
 flow 1 & one=$!
 flow 2 & two=$!
-until_true "events" 30 client team-sales sh -c 'test -s /tmp/flow.1 && test -s /tmp/flow.2'
+until_true "events" "$ANSWERED" client team-sales sh -c 'test -s /tmp/flow.1 && test -s /tmp/flow.2'
 sent() { client team-sales sh -c 'cat /tmp/flow.1 /tmp/flow.2' | wc -l; }
 start="$(sent)"
 # A new image and a new configuration.
