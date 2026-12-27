@@ -279,13 +279,13 @@ func (r Rules) table(jobs []Job, w write, log []time.Time, now time.Time) Verdic
 	stream := slices.IndexFunc(jobs, func(j Job) bool { return j.Kind == store.Stream })
 	if len(jobs) == 0 || stream >= 0 && len(log) > 0 {
 		runs := commits(log)
-		c := r.Learn(runs)
+		c := r.learn(runs, stream >= 0)
 		due, ok := r.Expected(c, runs)
 		name := ""
 		if stream >= 0 {
 			name = jobs[stream].Name
 		} else {
-			missing = noWriter + noCadence(len(log))
+			missing = noWriter + r.noCadence(len(log), c)
 		}
 		expect(name, due, ok, c.Tolerance)
 	}

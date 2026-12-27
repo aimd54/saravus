@@ -112,6 +112,13 @@ func TestLearn(t *testing.T) {
 		}
 		return out
 	}
+	inARow := func(from time.Time, gap time.Duration, n int) []store.JobRun {
+		var out []store.JobRun
+		for _, t := range every(from, gap, n) {
+			out = append(out, ran(t, 10*minute))
+		}
+		return out
+	}
 	for _, tc := range []struct {
 		name      string
 		runs      []store.JobRun
@@ -122,6 +129,11 @@ func TestLearn(t *testing.T) {
 		{"daily", nights(every(at(11, 1, 2, 0), day, 14)...), day, true, ""},
 		{"weekly", nights(every(at(9, 1, 2, 0), 7*day, 10)...), 7 * day, true, ""},
 		{"hourly, without a schedule", byHand(every(at(11, 1, 2, 0), time.Hour, 14)), time.Hour, false, ""},
+		{"every 5 minutes", byHand(every(at(11, 1, 2, 0), 5*minute, 14)), 5 * minute, false, ""},
+		{"five in a row by hand", inARow(at(11, 1, 2, 0), 6*time.Second, 5), 0, false, "even pace for more than 10 min"},
+		{"five in a row, twice", append(inARow(at(11, 1, 2, 0), 6*time.Second, 5), inARow(at(11, 1, 9, 0), 6*time.Second, 5)...), 0, false, "even pace for more than 10 min"},
+		{"every 20 seconds for longer", inARow(at(11, 1, 2, 0), 20*time.Second, 37), 20 * time.Second, false, ""},
+		{"every 20 seconds, then a pause", append(inARow(at(11, 1, 2, 0), 20*time.Second, 37), inARow(at(11, 1, 9, 0), 20*time.Second, 5)...), 20 * time.Second, false, ""},
 		{"a missed night", nights(missed...), day, true, ""},
 		{"each night retried once", twice(nights(every(at(11, 1, 2, 0), day, 7)...)), day, true, ""},
 		{"weekdays only", nights(weekdays...), 0, false, "irregular"},

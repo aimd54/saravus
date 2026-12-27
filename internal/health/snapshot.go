@@ -101,10 +101,13 @@ func noWrite(rewrites int) string {
 	return "the catalog keeps no write of it, only " + count(rewrites, "snapshot") + " that rewrote files"
 }
 
-// noCadence says why n writes give no cadence.
-func noCadence(n int) string {
+// noCadence says why n writes give no cadence, c being what they taught.
+func (r Rules) noCadence(n int, c Cadence) string {
 	if n < MinRuns {
 		return fmt.Sprintf("%s kept, and a cadence takes %d", count(n, "write"), MinRuns)
+	}
+	if c.Missing == r.tooShort("runs") {
+		return r.tooShort("writes")
 	}
 	return "its writes are too irregular to expect the next one"
 }

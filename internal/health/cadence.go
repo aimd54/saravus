@@ -118,15 +118,39 @@ func (r Rules) regular(times []time.Time, outliers int) (every, tolerance time.D
 	return every, tolerance, off <= outliers
 }
 
+// lasted reports whether the ends came every so often for longer than the
+// least tolerance: a few runs by hand in a row say nothing about a next one.
+// A gap of up to two intervals does not break a row.
+func (r Rules) lasted(ends []time.Time, every time.Duration) bool {
+	first := 0
+	for i := 1; i < len(ends); i++ {
+		if ends[i].Sub(ends[i-1]) > 2*every {
+			first = i
+		}
+		if ends[i].Sub(ends[first]) > r.MinTolerance {
+			return true
+		}
+	}
+	return false
+}
+
 // Learn reads a job's cadence from its runs, newest first.
-func (r Rules) Learn(runs []store.JobRun) Cadence {
-	var ends, starts []time.Time
+func (r Rules) Learn(runs []store.JobRun) Cadence { return r.learn(runs, false) }
+
+// learn is Learn; steady says that what ran keeps its pace, as a stream does,
+// however short a time it is known for.
+func (r Rules) learn(runs []store.JobRun, steady bool) Cadence {
+	var all, ends, starts []time.Time // all is every end, past the window
 	var lengths, delays []time.Duration
 	for _, run := range runs {
 		if run.Scheduled != nil && len(starts) < Window && !slices.ContainsFunc(starts, run.Scheduled.Equal) {
 			starts = append(starts, *run.Scheduled)
 		}
-		if run.Outcome != store.Completed || run.End == nil || len(ends) == Window {
+		if run.Outcome != store.Completed || run.End == nil {
+			continue
+		}
+		all = append(all, *run.End)
+		if len(ends) == Window {
 			continue
 		}
 		ends = append(ends, *run.End)
@@ -160,6 +184,10 @@ func (r Rules) Learn(runs []store.JobRun) Cadence {
 	}
 	if !ok {
 		return Cadence{Missing: "its runs are too irregular to expect the next one"}
+	}
+	slices.SortFunc(all, time.Time.Compare)
+	if !c.Scheduled && !steady && !r.lasted(all, c.Every) {
+		return Cadence{Missing: r.tooShort("runs")}
 	}
 	c.Tolerance = max(c.Tolerance, r.MinTolerance)
 	if len(lengths) >= MinRuns {

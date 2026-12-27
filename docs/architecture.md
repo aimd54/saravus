@@ -1065,7 +1065,9 @@ climb far above its real cost.
 
 A cadence is learned from the last 14 completed runs. With a schedule,
 which Airflow sends, the expected end is the scheduled start plus the
-median delay; without one it is the last end plus the median interval.
+median delay; without one it is the last end plus the median interval,
+once the runs have come at such an interval for longer than
+`health.minTolerance`: a few by hand in a row expect no other.
 Past it by more than three median absolute deviations, and at least 10
 minutes, is late. Intervals of whole days are counted in
 `health.timeZone`, so a nightly job keeps its hour when the clocks
@@ -1082,7 +1084,7 @@ A table the catalog knows is judged by its last write: the write's time
 and rows replace those of the runs, and its writer is the job whose run
 carries the write's Flink job ID. A table written by a stream, or by no
 known job, is due again by the cadence of its write times, learned as for
-a job without a schedule. A snapshot that only rewrote files, which
+a job without a schedule; a stream's need not have lasted that long. A snapshot that only rewrote files, which
 Iceberg calls `replace`, neither counts as a write nor teaches the
 cadence ([ADR-0017](adr/0017-maintenance-snapshots.md)), so a table whose
 writer stopped turns late while compaction goes on. A table whose kept

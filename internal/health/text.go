@@ -46,6 +46,11 @@ func count(n int, what string) string {
 	return fmt.Sprintf("%d %ss", n, what)
 }
 
+// tooShort says why runs or writes at even intervals give no cadence.
+func (r Rules) tooShort(what string) string {
+	return fmt.Sprintf("its %s have not come at an even pace for more than %s", what, span(r.MinTolerance))
+}
+
 // span writes a duration in its two largest units.
 func span(d time.Duration) string {
 	s := int64(d.Round(time.Second) / time.Second)

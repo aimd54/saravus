@@ -169,6 +169,8 @@ func TestSnapshotWithNoKnownWriter(t *testing.T) {
 			journey.StateUnknown, "", "Written at 9 Nov 02:00 UTC by spark, 3 rows added", "no job has been seen writing it: 4 writes kept, and a cadence takes 5"},
 		{"one write", nightly[8:], last.Add(30 * day),
 			journey.StateUnknown, "", "Written at 9 Nov 02:00 UTC by spark, 3 rows added", "no job has been seen writing it: 1 write kept, and a cadence takes 5"},
+		{"writes in a row", every(last.Add(-4*time.Minute), time.Minute, 5), last.Add(30 * day),
+			journey.StateUnknown, "", "Written at 9 Nov 02:00 UTC by spark, 3 rows added", "no job has been seen writing it: its writes have not come at an even pace for more than 10 min"},
 		{"irregular writes", []time.Time{at(11, 1, 2, 0), at(11, 1, 3, 0), at(11, 4, 9, 0), at(11, 4, 9, 30), at(11, 8, 1, 0), last}, last.Add(30 * day),
 			journey.StateUnknown, "", "Written at 9 Nov 02:00 UTC by spark, 3 rows added", "no job has been seen writing it: its writes are too irregular to expect the next one"},
 	} {
@@ -218,5 +220,19 @@ func TestNeighbour(t *testing.T) {
 				t.Fatalf("got %+v", v)
 			}
 		})
+	}
+}
+
+// A stream's writes keep their pace, so that few of them are enough.
+func TestAStreamsWritesAreExpectedAtOnce(t *testing.T) {
+	r := health.Defaults()
+	writes := every(at(11, 10, 9, 0), 20*time.Second, 5)
+	last := writes[len(writes)-1]
+	s := health.Snapshots{Asked: true, Found: true, Last: &last, Log: writes}
+	stream := []health.Job{r.NewJob("ingest-orders", store.Stream, []store.JobRun{ran(at(11, 10, 8, 59), 0, running)})}
+	for now, want := range map[time.Time]journey.State{last.Add(minute): journey.StateOK, last.Add(time.Hour): journey.StateLate} {
+		if got := r.Snapshot(s, stream, now); got.State != want {
+			t.Errorf("at %v: %+v, want %s", now, got, want)
+		}
 	}
 }
