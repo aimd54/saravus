@@ -5,8 +5,8 @@
 # Installs the chart in a kind cluster of its own, beside Postgres, in a
 # namespace that enforces the restricted pod security profile, and checks
 # what only a cluster can show: an event sent with a ServiceAccount's token,
-# its journey, an upgrade from the release before while events flow, the
-# network policies, and an outage of Postgres. The cluster's kubeconfig stays in hack/chart/.run, and
+# its journey, an upgrade from the release before while events flow, a lost DNS
+# packet while intake starts, the network policies, and an outage of Postgres. The cluster's kubeconfig stays in hack/chart/.run, and
 # the cluster is deleted at the end.
 #
 #   hack/chart/e2e/run.sh [--keep]
@@ -182,8 +182,8 @@ until_true "intake's pods and Service" 60 reached
 answer="$(unsigned "$INTAKE")" || die "without a token: no answer"
 [[ "$answer" == 401 ]] || die "without a token: the answer is $answer, want 401"
 # kindnet can lose the first packet of a connection while it rewrites its
-# rules, for a few seconds after a pod changes. When that is a DNS packet,
-# intake fails to fetch the issuer's keys and refuses events for 30 seconds.
+# rules, for a few seconds after a pod changes. Events are sent once only here,
+# so one whose packet is lost is lost too.
 rewrites() { kc -n kube-system logs -l app=kindnet --tail=-1 "$@"; }
 settled() {
   rewrites >"$RUN/kindnet" && grep -q 'Syncing nftables rules' "$RUN/kindnet" || return 1
@@ -233,12 +233,46 @@ pods intake '{range .items[*]}{.spec.containers[0].image}{"\n"}{end}' | sort -u 
 ((end - start > 100)) || die "only $((end - start)) events were sent during the upgrade, too few to tell"
 client team-sales sh -c 'cat /tmp/flow.1 /tmp/flow.2' >"$RUN/flow"
 lost="$(grep -cvE '^[0-9]+ \{"status":"stored"\} 200$' "$RUN/flow" || true)"
-[[ "$lost" == 0 ]] || { grep -vE '\} 200$' "$RUN/flow" | head >&2; die "$lost of $(wc -l <"$RUN/flow") events were not stored at the first try"; }
+[[ "$lost" == 0 ]] || { grep -m 10 -vE '\} 200$' "$RUN/flow" >&2; die "$lost of $(wc -l <"$RUN/flow") events were not stored at the first try"; }
 recorded="$(sql "SELECT count(*) FROM raw_events WHERE convert_from(raw, 'UTF8') ~ '\"runId\":\"0000000[12]-'")"
 [[ "$recorded" == "$(wc -l <"$RUN/flow")" ]] || die "$recorded events are recorded of $(wc -l <"$RUN/flow") sent"
 log "$((end - start)) events sent during the upgrade, all $recorded recorded"
 schema() { sql "SELECT count(*) FROM schema_migrations"; }
 [[ "$(schema)" == "$(find internal/store/postgres/migrations -name '*.sql' | wc -l)" ]] || die "the database is at migration $(schema)"
+
+log "a lost DNS packet while intake starts"
+# Each node drops the first query it sees for a name that begins with the
+# label "kubernetes", as the issuer's does, and no other packet.
+mapfile -t node_names < <(kind get nodes --name "$CLUSTER")
+for node in "${node_names[@]}"; do
+  docker exec -i "$node" nft -f - <<'EOF' || die "the rule that drops a query on $node"
+table inet lost {
+  chain first {
+    type filter hook prerouting priority raw;
+    udp dport 53 @th,160,88 0x0a6b756265726e65746573 limit rate 1/day burst 1 packets counter drop
+  }
+}
+EOF
+done
+flow 4 & four=$!
+until_true "events" "$ANSWERED" client team-sales test -s /tmp/flow.4
+kc -n saravus rollout restart deployment/saravus-intake >/dev/null
+kc -n saravus rollout status deployment/saravus-intake --timeout=180s >/dev/null || die "intake is not ready after a lost query"
+# Events go on for longer than a failure would last.
+sleep 10
+client team-sales touch /tmp/stop
+wait "$four"
+dropped=0
+for node in "${node_names[@]}"; do
+  n="$(docker exec "$node" nft list table inet lost | grep -oE 'counter packets [0-9]+' | cut -d' ' -f3)"
+  dropped=$((dropped + n))
+  docker exec "$node" nft delete table inet lost
+done
+((dropped > 0)) || die "no query was dropped, so nothing was tested"
+client team-sales cat /tmp/flow.4 >"$RUN/flow.4"
+lost="$(grep -cvE '^[0-9]+ \{"status":"stored"\} 200$' "$RUN/flow.4" || true)"
+[[ "$lost" == 0 ]] || { grep -m 10 -vE '\} 200$' "$RUN/flow.4" >&2; die "$lost of $(wc -l <"$RUN/flow.4") events were not stored at the first try after $dropped lost queries"; }
+log "$dropped queries dropped, all $(wc -l <"$RUN/flow.4") events stored"
 
 log "the network policies"
 intake_pod="$(pods intake '{.items[0].status.podIP}')"
