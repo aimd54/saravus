@@ -6,8 +6,9 @@
 # namespace that enforces the restricted pod security profile, and checks
 # what only a cluster can show: an event sent with a ServiceAccount's token,
 # its journey, an upgrade from the release before while events flow, a lost DNS
-# packet while intake starts, the network policies, and an outage of Postgres. The cluster's kubeconfig stays in hack/chart/.run, and
-# the cluster is deleted at the end.
+# packet while intake starts, lost DNS packets of the sender, the network
+# policies, and an outage of Postgres. The cluster's kubeconfig stays in
+# hack/chart/.run, and the cluster is deleted at the end.
 #
 #   hack/chart/e2e/run.sh [--keep]
 #
@@ -24,8 +25,8 @@ RUN="$HERE/.run/e2e"
 CLUSTER=saravus-chart-e2e
 INTAKE=http://saravus-intake.saravus.svc
 WEB=http://saravus-web.saravus.svc
-# Seconds to wait for an event's answer: longer than flow.sh gives curl, so
-# that curl's error is written.
+# Seconds to wait for an event's answer: longer than flow.sh gives two lookups
+# and curl, so that curl's error is written.
 ANSWERED=45
 export KUBECONFIG="$RUN/kubeconfig"
 
@@ -85,7 +86,7 @@ client() {
 sender() {
   echo "== the engine's pod"
   # shellcheck disable=SC2016
-  client team-sales sh -c 'for f in /tmp/flow.[0-9]; do echo "$f: $(wc -l <"$f") lines"; head -n 3 "$f"; echo ...; tail -n 3 "$f"; done; ps; netstat -tn | head -n 20' || true
+  client team-sales sh -c 'for f in /tmp/flow.[0-9]; do echo "$f: $(wc -l <"$f") lines"; head -n 3 "$f"; echo ...; tail -n 3 "$f"; done; tail -n 5 /tmp/lookups.*; ps; netstat -tn | head -n 20' || true
   echo "== events recorded: $(sql "SELECT count(*) FROM raw_events")"
 }
 # status NAMESPACE URL: the status that a pod there gets, 000 without an
@@ -172,14 +173,15 @@ client team-sales sh -c 'cat >/tmp/flow.sh' <"$E2E/flow.sh"
 # unsigned URL: the answer to an event without a token.
 unsigned() { client team-sales curl -s -o /dev/null --connect-timeout 2 -m 5 -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' "$1/api/v1/lineage"; }
 # A pod is ready a moment before each node lets connections through to it.
+# The Service is asked last, and its answer is kept in answer.
 reached() {
   local url
   for url in $(pods intake '{range .items[*]}http://{.status.podIP}:8081{"\n"}{end}') "$INTAKE"; do
-    [[ "$(unsigned "$url")" =~ ^[1-5] ]] || return 1
+    answer="$(unsigned "$url")"
+    [[ "$answer" =~ ^[1-5] ]] || return 1
   done
 }
 until_true "intake's pods and Service" 60 reached
-answer="$(unsigned "$INTAKE")" || die "without a token: no answer"
 [[ "$answer" == 401 ]] || die "without a token: the answer is $answer, want 401"
 # kindnet can lose the first packet of a connection while it rewrites its
 # rules, for a few seconds after a pod changes. Events are sent once only here,
@@ -192,10 +194,19 @@ settled() {
 until_true "the network's rules at rest" 60 settled
 # flow WRITER: send events until /tmp/stop exists.
 flow() { client team-sales sh -c "rm -f /tmp/stop; sh /tmp/flow.sh $1 $INTAKE/api/v1/lineage"; }
+# lookups WRITER...: print the lookups that flow.sh made once more.
+lookups() {
+  local writer line
+  for writer; do
+    client team-sales cat "/tmp/lookups.$writer" >"$RUN/lookups.$writer"
+    while read -r line; do log "writer $writer, $line"; done <"$RUN/lookups.$writer"
+  done
+}
 flow 0 &
 until_true "an answer" "$ANSWERED" client team-sales test -s /tmp/flow.0
 client team-sales touch /tmp/stop
 wait $!
+lookups 0
 client team-sales cat /tmp/flow.0 >"$RUN/flow.0"
 [[ "$(head -n1 "$RUN/flow.0")" == '1 {"status":"stored"} 200' ]] || die "the first event: $(head -n1 "$RUN/flow.0")"
 
@@ -228,6 +239,7 @@ until_true "the old pods gone" 60 old_gone
 end="$(sent)"
 client team-sales touch /tmp/stop
 wait "$one" "$two"
+lookups 1 2
 pods intake '{range .items[*]}{.spec.containers[0].image}{"\n"}{end}' | sort -u >"$RUN/images"
 [[ "$(cat "$RUN/images")" == saravus-chart:two ]] || die "after the upgrade intake runs $(cat "$RUN/images")"
 ((end - start > 100)) || die "only $((end - start)) events were sent during the upgrade, too few to tell"
@@ -269,10 +281,39 @@ for node in "${node_names[@]}"; do
   docker exec "$node" nft delete table inet lost
 done
 ((dropped > 0)) || die "no query was dropped, so nothing was tested"
+lookups 4
 client team-sales cat /tmp/flow.4 >"$RUN/flow.4"
 lost="$(grep -cvE '^[0-9]+ \{"status":"stored"\} 200$' "$RUN/flow.4" || true)"
 [[ "$lost" == 0 ]] || { grep -m 10 -vE '\} 200$' "$RUN/flow.4" >&2; die "$lost of $(wc -l <"$RUN/flow.4") events were not stored at the first try after $dropped lost queries"; }
 log "$dropped queries dropped, all $(wc -l <"$RUN/flow.4") events stored"
+
+log "lost DNS packets of the sender"
+# The engine's node drops the pod's first query and the resolver's second try.
+engine() { kc -n team-sales get pod engine -o jsonpath="$1"; }
+node="$(engine '{.spec.nodeName}')"
+docker exec -i "$node" nft -f - <<EOF || die "the rule that drops the sender's queries on $node"
+table inet lost {
+  chain first {
+    type filter hook prerouting priority raw;
+    ip saddr $(engine '{.status.podIP}') udp dport 53 limit rate 1/day burst 2 packets counter drop
+  }
+}
+EOF
+flow 5 &
+until_true "events" "$ANSWERED" client team-sales test -s /tmp/flow.5
+client team-sales touch /tmp/stop
+wait $!
+dropped="$(docker exec "$node" nft list table inet lost | grep -oE 'counter packets [0-9]+' | cut -d' ' -f3)"
+docker exec "$node" nft delete table inet lost
+[[ "$dropped" == 2 ]] || die "$dropped of the sender's queries were dropped, want 2"
+lookups 5
+grep -q '^event 1: no DNS answer' "$RUN/lookups.5" || die "the sender did not write that it asked once more"
+client team-sales cat /tmp/flow.5 >"$RUN/flow.5"
+lost="$(grep -cvE '^[0-9]+ \{"status":"stored"\} 200$' "$RUN/flow.5" || true)"
+[[ "$lost" == 0 ]] || { grep -m 10 -vE '\} 200$' "$RUN/flow.5" >&2; die "$lost of $(wc -l <"$RUN/flow.5") events were not stored after the sender's lost queries"; }
+recorded="$(sql "SELECT count(*) FROM raw_events WHERE convert_from(raw, 'UTF8') ~ '\"runId\":\"00000005-'")"
+[[ "$recorded" == "$(wc -l <"$RUN/flow.5")" ]] || die "$recorded events are recorded of $(wc -l <"$RUN/flow.5") sent"
+log "$dropped queries dropped, all $recorded events recorded"
 
 log "the network policies"
 intake_pod="$(pods intake '{.items[0].status.podIP}')"
