@@ -344,7 +344,9 @@ jobs:
       - name: Build and check the image for amd64
         run: make image image-check PLATFORM=linux/amd64
       - name: Let the runner start arm64 binaries
-        run: docker run --rm --privileged "$BINFMT_IMAGE" --install arm64
+        run: |
+          hack/pull.sh "$BINFMT_IMAGE"
+          docker run --rm --privileged "$BINFMT_IMAGE" --install arm64
       - name: Build and check the image for arm64
         run: make image image-check PLATFORM=linux/arm64 IMAGE=saravus:dev-arm64
 

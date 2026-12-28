@@ -109,11 +109,13 @@ PROMTOOL         := docker run --rm --network none -v "$(CURDIR)/alerts":/alerts
 
 .PHONY: alerts-check
 alerts-check: ## Check and test the alert rules with promtool, in a container
+	hack/pull.sh $(PROMETHEUS_IMAGE)
 	$(PROMTOOL) check rules --lint=all --lint-fatal saravus.rules.yaml
 	$(PROMTOOL) test rules saravus.rules_test.yaml
 
 .PHONY: chart-check
 chart-check: ## Lint the Helm chart, test what it renders and check it against the schemas, in containers
+	. hack/chart/pins.env && hack/pull.sh "$$HELM_IMAGE" "$$KUBECONFORM_IMAGE"
 	hack/chart/check.sh
 
 .PHONY: chart-e2e
@@ -122,6 +124,7 @@ chart-e2e: image ## Install and upgrade the chart in a kind cluster of its own (
 
 .PHONY: senders-check
 senders-check: ## Build the token providers into senders/build/dist and test them, in containers
+	. senders/pins.env && hack/pull.sh "$$JDK_IMAGE" "$$PYTHON_IMAGE"
 	senders/check.sh
 
 .PHONY: characterize
