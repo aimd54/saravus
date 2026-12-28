@@ -30,6 +30,11 @@ an outage `intake` goes on answering 503 with `Retry-After`, which has senders
 try again, and `web` shows what it last read. The alert SaravusStoreUnreachable
 tells of it.
 
+**A ready `intake` may lack an issuer's keys.** It waits for them for 30
+seconds at most ([ADR-0040](adr/0040-keys-before-the-first-event.md)). Then it
+logs `ready without the keys of every issuer` with their names, answers 503 to
+those issuers' senders, and goes on trying.
+
 Logs go to standard error, one JSON object per line but for the lines that
 name the addresses at start and a fatal error. With a login, `web`'s lines
 with `"msg":"view"` say who looked at what, so they name people: keep them as

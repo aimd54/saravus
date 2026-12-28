@@ -50,7 +50,8 @@ default, like the other serving commands. Each serving command answers
 until the role has started, then `ok` until the process stops, whether or
 not Postgres answers ([ADR-0026](adr/0026-upgrades-one-release-at-a-time.md)).
 `intake` has started once the schema is up to date, and `web` once it has
-also read the whole store. `relay` answers both with `ok`, on loopback like
+also read the whole store. `intake` answers 503 there until it has fetched its
+issuers' keys too, for 30 seconds at most. `relay` answers both with `ok`, on loopback like
 the rest of it.
 
 `intake` and `web` listen before they have reached the database, and try
@@ -229,9 +230,11 @@ Every sender presents a bearer token from a configured issuer, for
 saravus's audience ([ADR-0006](adr/0006-senders-and-ownership.md)).
 `internal/sender` verifies it offline: the signature against the
 issuer's published keys, RS256 or ES256 only, then the issuer, the
-audience and the times. Keys are fetched once and again only when a
-token names a key not yet known, at most every 30 seconds whether the
-fetch succeeds or fails, or read from a file. A token whose key is
+audience and the times. Keys are read from a file, or fetched when
+`intake` starts and again only when a token names a key not yet known.
+The next fetch waits 30 seconds after one that succeeded, and 1, 2, 4,
+then 5 seconds after failures in a row
+([ADR-0040](adr/0040-keys-before-the-first-event.md)). A token whose key is
 already known never waits for a fetch. When an issuer's keys cannot be
 fetched, intake answers 503 rather than 401, which OpenLineage's clients
 send again after `Retry-After`. They give up within seconds and drop the

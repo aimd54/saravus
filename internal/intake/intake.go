@@ -45,7 +45,10 @@ type Options struct {
 	Store   store.Store
 	// Started reports whether Store can be used; nil means that it always
 	// can. Until then /readyz and an event that would be recorded get a 503.
-	Started  func() bool
+	Started func() bool
+	// Keyed reports whether the issuers' keys were fetched, or waited for long
+	// enough; nil means that they were. Only /readyz asks.
+	Keyed    func() bool
 	Log      *slog.Logger
 	MaxBytes int64
 	// Rate and Burst limit each sender that is not listed.
@@ -82,6 +85,9 @@ func (o Options) withDefaults() Options {
 	if o.Started == nil {
 		o.Started = func() bool { return true }
 	}
+	if o.Keyed == nil {
+		o.Keyed = func() bool { return true }
+	}
 	if o.BodyTimeout == 0 {
 		o.BodyTimeout = 30 * time.Second
 	}
@@ -89,6 +95,9 @@ func (o Options) withDefaults() Options {
 }
 
 const retryAfter = "5"
+
+// notKeyed is what /readyz alone says: an event is handled meanwhile.
+const notKeyed = "intake is still fetching its issuers' keys"
 
 func text(w http.ResponseWriter, status int, s string) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -108,11 +117,16 @@ func refuse(w http.ResponseWriter, status int, msg string) {
 	answer(w, status, map[string]string{"error": msg})
 }
 
-// ready does not follow the store once intake has started: senders get
-// intake's own 503 during an outage, and send again after Retry-After.
+// ready follows neither the store nor the issuers once it has said ok:
+// senders get intake's own 503 during an outage, and send again after
+// Retry-After.
 func (h *handler) ready(w http.ResponseWriter, _ *http.Request) {
 	if !h.o.Started() {
 		text(w, http.StatusServiceUnavailable, notStarted)
+		return
+	}
+	if !h.o.Keyed() {
+		text(w, http.StatusServiceUnavailable, notKeyed)
 		return
 	}
 	text(w, http.StatusOK, "ok")

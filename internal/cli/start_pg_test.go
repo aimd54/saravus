@@ -345,3 +345,25 @@ func TestWhatNoWaitingMendsEndsTheProcess(t *testing.T) {
 		}
 	}
 }
+
+// With its store up to date, intake is ready only once it holds the keys.
+func TestIntakeWaitsForItsIssuersKeys(t *testing.T) {
+	t.Setenv("SARAVUS_DATABASE_URL", pgtest.NewDB(t))
+	iss := sendertest.NewIssuer(t)
+	iss.Down(true)
+	url := start(t, "intake", "--config", salesConfig(t, iss), "--addr", "127.0.0.1:0")
+	var code int
+	var said string
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(said, "issuers' keys") && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		code, said = fetch(t, url+"/readyz")
+	}
+	if code != http.StatusServiceUnavailable || !strings.Contains(said, "issuers' keys") {
+		t.Fatalf("readyz without the keys: %d %q", code, said)
+	}
+	iss.Down(false)
+	ready(t, url)
+	asked := iss.Hits()
+	if code, _, body := sparkEvent(t, iss, url)(); code != http.StatusOK || iss.Hits() != asked {
+		t.Errorf("the first event: %d %s, after %d more requests to the issuer", code, body, iss.Hits()-asked)
+	}
+}

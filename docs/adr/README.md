@@ -11,7 +11,7 @@ changes only through a new record superseding it.
 | [0003](0003-journey-api.md) | The journey API, JSON with Server-Sent Events | accepted, extended by 0008 and 0020 |
 | [0004](0004-openlineage-intake.md) | OpenLineage intake | accepted, superseded in part by 0023 |
 | [0005](0005-the-store.md) | The store, in Postgres and in memory | accepted, superseded in part by 0010, 0021, 0023, 0026 and 0028, extended by 0018, 0027, 0034 and 0035 |
-| [0006](0006-senders-and-ownership.md) | Senders' tokens and ownership | accepted, extended by 0019 |
+| [0006](0006-senders-and-ownership.md) | Senders' tokens and ownership | accepted, superseded in part by 0040, extended by 0019 |
 | [0007](0007-configuration.md) | Configuration in one file, the database URL apart | accepted |
 | [0008](0008-a-quiet-stream-and-an-absent-store.md) | A quiet stream, and a store that cannot be reached | accepted, superseded in part by 0022 and 0026 |
 | [0009](0009-recorded-fixtures.md) | Recorded events from a harness, tied to their pins | accepted |
@@ -31,7 +31,7 @@ changes only through a new record superseding it.
 | [0023](0023-a-run-is-its-job-and-its-id.md) | A run is its job and its ID | accepted |
 | [0024](0024-the-image-and-releases.md) | One small image, and releases that can be checked | accepted |
 | [0025](0025-metrics-that-name-nobody.md) | Metrics on an address of their own, naming nobody | accepted |
-| [0026](0026-upgrades-one-release-at-a-time.md) | Ready means started, and upgrades go one release at a time | accepted |
+| [0026](0026-upgrades-one-release-at-a-time.md) | Ready means started, and upgrades go one release at a time | accepted, extended by 0040 |
 | [0027](0027-dates-to-the-minute.md) | Jobs and datasets are dated to the minute | accepted |
 | [0028](0028-events-saved-in-groups.md) | Intake saves events in groups | accepted |
 | [0029](0029-the-first-load-does-not-wait.md) | The first load does not wait for hops that cannot be read | accepted |
@@ -45,3 +45,4 @@ changes only through a new record superseding it.
 | [0037](0037-journeys-are-not-compressed.md) | Journeys are not compressed | accepted |
 | [0038](0038-an-open-journey-is-sent-as-changes.md) | An open journey is sent as changes | accepted |
 | [0039](0039-a-migration-lets-go-of-a-table.md) | A migration lets go of a table it cannot have | accepted |
+| [0040](0040-keys-before-the-first-event.md) | Intake fetches the issuers' keys before its first event | accepted |

@@ -564,3 +564,23 @@ func TestTheTokenForTheKeysIsNeitherLoggedNorAnswered(t *testing.T) {
 		t.Fatalf("the token is in the log or the answer: %s %s %v", r.logs, answer, h)
 	}
 }
+
+// Without the issuers' keys intake is not ready, and handles the events that
+// reach it all the same.
+func TestBeforeTheKeysAreFetched(t *testing.T) {
+	var keyed atomic.Bool
+	r := newRig(t, func(o *intake.Options) { o.Keyed = keyed.Load })
+	if code, _, said := r.get(t, "/readyz"); code != http.StatusServiceUnavailable || said != "intake is still fetching its issuers' keys\n" {
+		t.Errorf("readyz: %d %q", code, said)
+	}
+	if code, _, _ := r.get(t, "/healthz"); code != http.StatusOK {
+		t.Errorf("healthz: %d", code)
+	}
+	if code, _, said := r.post(t, r.token(t, "team-sales"), body(t, "0007-spark")); code != http.StatusOK {
+		t.Errorf("event: %d %s", code, said)
+	}
+	keyed.Store(true)
+	if code, _, said := r.get(t, "/readyz"); code != http.StatusOK || said != "ok\n" {
+		t.Errorf("readyz with the keys: %d %q", code, said)
+	}
+}

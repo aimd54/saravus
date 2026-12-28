@@ -83,9 +83,15 @@ func newIntakeCmd() *cobra.Command {
 			rec := recorder.New(st)
 			defer rec.Close()
 			kept := m.Recording(ctx, grouped{st, rec})
-			var started atomic.Bool
+			var started, keyed atomic.Bool
+			// Requests still being answered after a signal can wait for a fetch.
+			fetching, stopFetching := context.WithCancel(context.WithoutCancel(ctx))
+			var keys sync.WaitGroup
+			keys.Go(func() { holdKeys(fetching, v, keysWithin, func() { keyed.Store(true) }, log) })
+			defer keys.Wait()
+			defer stopFetching()
 			h := intake.New(intake.Options{
-				Verifier: v, Owners: rules, Listed: owner.List(cfg.Senders), Aliases: aliases, Store: kept, Started: started.Load, Log: log,
+				Verifier: v, Owners: rules, Listed: owner.List(cfg.Senders), Aliases: aliases, Store: kept, Started: started.Load, Keyed: keyed.Load, Log: log,
 				MaxBytes: cfg.Intake.MaxEventBytes, Rate: rate.Limit(cfg.Intake.Rate.PerSecond), Burst: cfg.Intake.Rate.Burst, Count: m.Intake(),
 			})
 			return serveBeside(ctx, func(ctx context.Context) error {
