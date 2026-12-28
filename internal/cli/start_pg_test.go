@@ -43,7 +43,7 @@ func throughCable(t *testing.T, db string) (*cable, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &cable{addr: freeAddr(t), server: u.Host, conns: map[net.Conn]bool{}}
+	c := &cable{addr: reservedAddr(t), server: u.Host, conns: map[net.Conn]bool{}}
 	t.Cleanup(c.cut)
 	u.Host = c.addr
 	return c, u.String()
@@ -151,8 +151,7 @@ func TestIntakeAnswersThroughOutages(t *testing.T) {
 	c, through := throughCable(t, db)
 	t.Setenv("SARAVUS_DATABASE_URL", through)
 	iss := sendertest.NewIssuer(t)
-	own := freeAddr(t)
-	url := start(t, "intake", "--config", salesConfig(t, iss), "--addr", "127.0.0.1:0", "--metrics-addr", own)
+	url, own := startMeasured(t, "intake", "--config", salesConfig(t, iss), "--addr", "127.0.0.1:0", "--metrics-addr", "127.0.0.1:0")
 	send := sparkEvent(t, iss, url)
 	probe := func(when, path string, status int) {
 		t.Helper()

@@ -39,7 +39,7 @@ func TestMetricsNameNobody(t *testing.T) {
 	const runID, orphan = "01a27a71-1313-7b01-87bb-ca9a47000001", "01a27a71-1313-7b01-87bb-ca9a47000002"
 	iss, people, provider := sendertest.NewIssuer(t), sendertest.NewIssuer(t), oidctest.New(t)
 	provider.Set(func(b *oidctest.Behaviour) { b.Groups = []string{"/team-canary"} })
-	inMetrics, webMetrics, relayMetrics, webAddr := freeAddr(t), freeAddr(t), freeAddr(t), freeAddr(t)
+	webAddr := reservedAddr(t) // the login names it before web runs
 	login := provider.Login(t, "http://"+webAddr)
 	token := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(token, []byte(iss.Workload(t, "canary-trino", "saravus")), 0o600); err != nil {
@@ -62,7 +62,7 @@ login: {issuer: %q, clientID: saravus, publicURL: %q, assertionFile: %q}
 relay: {target: %q, tokenFile: %q, jobNamespace: canary-queries, datasetNamespace: 'trino://canary.internal:8080'}
 `, iss.URL, people.URL, login.Issuer, login.PublicURL, login.AssertionFile, target, token))
 	}
-	in := start(t, "intake", "--config", cfg("https://intake.internal"), "--addr", "127.0.0.1:0", "--metrics-addr", inMetrics)
+	in, inMetrics := startMeasured(t, "intake", "--config", cfg("https://intake.internal"), "--addr", "127.0.0.1:0", "--metrics-addr", "127.0.0.1:0")
 	ready(t, in)
 
 	job := lineage.Ref{Namespace: "team-canary", Name: "canary_job"}
@@ -113,7 +113,7 @@ relay: {target: %q, tokenFile: %q, jobNamespace: canary-queries, datasetNamespac
 		}
 	}
 
-	rel := start(t, "relay", "--config", cfg(in), "--addr", "127.0.0.1:0", "--metrics-addr", relayMetrics)
+	rel, relayMetrics := startMeasured(t, "relay", "--config", cfg(in), "--addr", "127.0.0.1:0", "--metrics-addr", "127.0.0.1:0")
 	query, err := os.ReadFile("../fixtures/listener/http/insert-one-team/0012-trino.json")
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +127,7 @@ relay: {target: %q, tokenFile: %q, jobNamespace: canary-queries, datasetNamespac
 		_ = res.Body.Close()
 	}
 
-	web := start(t, "web", "--config", cfg("https://intake.internal"), "--addr", webAddr, "--metrics-addr", webMetrics)
+	web, webMetrics := startMeasured(t, "web", "--config", cfg("https://intake.internal"), "--addr", webAddr, "--metrics-addr", "127.0.0.1:0")
 	ready(t, web)
 	jar, err := cookiejar.New(nil)
 	if err != nil {
@@ -259,18 +259,17 @@ func TestMetricsSayThatARoleWaitsForTheSchema(t *testing.T) {
 		if _, err := c.Exec(ctx, "SELECT pg_advisory_lock($1)", int64(0x7361726176757300)); err != nil {
 			t.Fatal(err)
 		}
-		own := freeAddr(t)
 		run, stop := context.WithCancel(ctx)
 		var errb syncBuf
 		done := make(chan int, 1)
 		go func() {
-			done <- Execute(run, append(args, "--addr", "127.0.0.1:0", "--metrics-addr", own), &bytes.Buffer{}, &errb)
+			done <- Execute(run, append(args, "--addr", "127.0.0.1:0", "--metrics-addr", "127.0.0.1:0"), &bytes.Buffer{}, &errb)
 		}()
 		started := func(want float64) {
 			t.Helper()
 			var got float64 = -1
 			for deadline := time.Now().Add(10 * time.Second); got != want && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-				if res, err := http.Get("http://" + own + "/metrics"); err == nil {
+				if res, err := http.Get("http://" + toldAddr(metricsLine, errb.String()) + "/metrics"); err == nil {
 					b, _ := io.ReadAll(res.Body)
 					_ = res.Body.Close()
 					got = value(t, string(b), "saravus_started")

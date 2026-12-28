@@ -37,8 +37,16 @@ type syncBuf struct {
 func (s *syncBuf) Write(p []byte) (int, error) { s.mu.Lock(); defer s.mu.Unlock(); return s.b.Write(p) }
 func (s *syncBuf) String() string              { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
 
-// start runs a command until the test ends and returns its address.
+// start runs a command until the test ends and returns its URL.
 func start(t *testing.T, args ...string) string {
+	t.Helper()
+	url, _ := startMeasured(t, args...)
+	return url
+}
+
+// startMeasured is start for a command with --metrics-addr. It returns the
+// address of the metrics too.
+func startMeasured(t *testing.T, args ...string) (url, metrics string) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	var errb syncBuf
@@ -50,11 +58,10 @@ func start(t *testing.T, args ...string) string {
 			t.Errorf("%v exited %d: %s", args, code, errb.String())
 		}
 	})
-	re := regexp.MustCompile(`saravus \w+: (http://\S+)`)
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
-		if m := re.FindStringSubmatch(errb.String()); m != nil {
-			return m[1]
+		if log := errb.String(); toldAddr(roleLine, log) != "" {
+			return "http://" + toldAddr(roleLine, log), toldAddr(metricsLine, log)
 		}
 		select {
 		case code := <-done:
@@ -64,7 +71,7 @@ func start(t *testing.T, args ...string) string {
 		}
 	}
 	t.Fatalf("%v did not start: %s", args, errb.String())
-	return ""
+	return "", ""
 }
 
 // openStore opens db and brings its schema up to date.

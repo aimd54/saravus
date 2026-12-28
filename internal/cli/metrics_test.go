@@ -11,25 +11,52 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 )
 
-// freeAddr is a loopback address nobody listens on.
-func freeAddr(t *testing.T) string {
+// reservedAddr is a loopback address that refuses connections until the test
+// listens on it. An accepted connection stays open on its port until the test
+// ends, so the system gives the port to nobody who asks for any free one.
+func reservedAddr(t *testing.T) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = ln.Close() }()
+	near, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = near.Close() })
+	far, err := ln.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = far.Close() })
 	return ln.Addr().String()
 }
 
-// relayUntil runs the relay with args, waits until its log holds told, calls
-// up, and stops it. It gives the exit code and the log.
-func relayUntil(t *testing.T, told string, up func(), args ...string) (int, string) {
+var (
+	roleLine    = regexp.MustCompile(`saravus \w+: http://(\S+)\n`)
+	metricsLine = regexp.MustCompile(`saravus \w+ metrics: http://(\S+)/metrics\n`)
+)
+
+// toldAddr is the address that line finds in a log, empty without one.
+func toldAddr(line *regexp.Regexp, log string) string {
+	if m := line.FindStringSubmatch(log); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// relayUntil runs the relay with args, waits until its log tells its address,
+// calls up with that and the one of its metrics, and stops it. It gives the
+// exit code and the log.
+func relayUntil(t *testing.T, up func(addr, own string), args ...string) (int, string) {
 	t.Helper()
 	ctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
 	defer stop()
@@ -42,8 +69,8 @@ func relayUntil(t *testing.T, told string, up func(), args ...string) (int, stri
 			return code, errb.String()
 		case <-time.After(10 * time.Millisecond):
 		}
-		if strings.Contains(errb.String(), told) {
-			up()
+		if log := errb.String(); toldAddr(roleLine, log) != "" {
+			up(toldAddr(roleLine, log), toldAddr(metricsLine, log))
 			stop()
 			return <-done, errb.String()
 		}
@@ -53,7 +80,8 @@ func relayUntil(t *testing.T, told string, up func(), args ...string) (int, stri
 // The page has an address of its own: none unless asked for, and never that
 // of the role, where another handler answers.
 func TestMetricsAreServedOnlyOnTheirOwnAddress(t *testing.T) {
-	cfg, addr, own := relayConfig(t, "https://intake.internal"), freeAddr(t), freeAddr(t)
+	const anyPort = "127.0.0.1:0"
+	cfg := relayConfig(t, "https://intake.internal")
 	status := func(url string) int {
 		res, err := http.Get(url)
 		if err != nil {
@@ -62,34 +90,39 @@ func TestMetricsAreServedOnlyOnTheirOwnAddress(t *testing.T) {
 		_ = res.Body.Close()
 		return res.StatusCode
 	}
-	code, log := relayUntil(t, "saravus relay: http", func() {
-		if got := []int{status("http://" + addr + "/status"), status("http://" + addr + "/metrics"), status("http://" + own + "/metrics"), status("http://" + own + "/status")}; got[0] != 200 || got[1] != 404 || got[2] != 200 || got[3] != 404 {
+	var page string
+	code, log := relayUntil(t, func(addr, own string) {
+		page = "http://" + own + "/metrics"
+		if got := []int{status("http://" + addr + "/status"), status("http://" + addr + "/metrics"), status(page), status("http://" + own + "/status")}; got[0] != 200 || got[1] != 404 || got[2] != 200 || got[3] != 404 {
 			t.Errorf("with metrics: %v, want 200, 404, 200, 404", got)
 		}
-	}, "relay", "--config", cfg, "--addr", addr, "--metrics-addr", own)
-	if code != 0 || !strings.Contains(log, "saravus relay metrics: http://"+own+"/metrics\n") {
+	}, "relay", "--config", cfg, "--addr", anyPort, "--metrics-addr", anyPort)
+	if code != 0 || page == "" {
 		t.Errorf("exit %d: %s", code, log)
 	}
-	if got := status("http://" + own + "/metrics"); got != 0 {
+	if got := status(page); got != 0 {
 		t.Errorf("the page answers %d after the relay stopped", got)
 	}
-	code, log = relayUntil(t, "saravus relay: http", func() {
+	served := false
+	code, log = relayUntil(t, func(addr, _ string) {
+		served = true
 		if got := status("http://" + addr + "/metrics"); got != 404 {
 			t.Errorf("without metrics: %d, want 404", got)
 		}
-	}, "relay", "--config", cfg, "--addr", addr)
-	if code != 0 || strings.Contains(log, "metrics") {
+	}, "relay", "--config", cfg, "--addr", anyPort)
+	if code != 0 || !served || strings.Contains(log, "metrics") {
 		t.Errorf("without metrics, exit %d: %s", code, log)
 	}
-	taken, err := net.Listen("tcp", own)
+	taken, err := net.Listen("tcp", anyPort)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = taken.Close() }()
-	if code, log = relayUntil(t, "saravus relay: http", func() {}, "relay", "--config", cfg, "--addr", addr, "--metrics-addr", own); code != 1 || !strings.Contains(log, "--metrics-addr: listen") {
+	if code, log = relayUntil(t, func(_, _ string) {}, "relay", "--config", cfg, "--addr", anyPort, "--metrics-addr", taken.Addr().String()); code != 1 || !strings.Contains(log, "--metrics-addr: listen") {
 		t.Errorf("a metrics address in use: exit %d: %s", code, log)
 	}
-	if code, log = relayUntil(t, "saravus relay: http", func() {}, "relay", "--config", cfg, "--addr", addr, "--metrics-addr", addr); code != 1 || !strings.Contains(log, "address already in use") {
+	both := reservedAddr(t)
+	if code, log = relayUntil(t, func(_, _ string) {}, "relay", "--config", cfg, "--addr", both, "--metrics-addr", both); code != 1 || toldAddr(metricsLine, log) != both || !strings.Contains(log, "address already in use") {
 		t.Errorf("one address for both: exit %d: %s", code, log)
 	}
 }
@@ -164,8 +197,7 @@ func TestTheMetricsAddressIsNotHeldOpen(t *testing.T) {
 
 // The limits hold on the address the command opens.
 func TestTheCommandBoundsItsMetricsAddress(t *testing.T) {
-	addr, own := freeAddr(t), freeAddr(t)
-	code, log := relayUntil(t, "saravus relay: http", func() {
+	code, log := relayUntil(t, func(_, own string) {
 		var refused int
 		for range defaultMetricsLimits.connections + 4 {
 			c, err := net.Dial("tcp", own)
@@ -182,7 +214,7 @@ func TestTheCommandBoundsItsMetricsAddress(t *testing.T) {
 		if refused != 4 {
 			t.Errorf("%d connections refused, want 4", refused)
 		}
-	}, "relay", "--config", relayConfig(t, "https://intake.internal"), "--addr", addr, "--metrics-addr", own)
+	}, "relay", "--config", relayConfig(t, "https://intake.internal"), "--addr", "127.0.0.1:0", "--metrics-addr", "127.0.0.1:0")
 	if code != 0 {
 		t.Errorf("exit %d: %s", code, log)
 	}
