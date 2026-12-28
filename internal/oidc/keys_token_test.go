@@ -39,6 +39,7 @@ func withToken(t *testing.T, i *sendertest.Issuer, content string) (v *oidc.Issu
 		t.Fatal(err)
 	}
 	v.SetRefetch(0)
+	v.SetRetry(0)
 	return v, file
 }
 

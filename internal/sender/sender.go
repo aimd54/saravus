@@ -13,7 +13,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/aimd54/saravus/internal/config"
 	"github.com/aimd54/saravus/internal/oidc"
@@ -58,7 +60,7 @@ type Verifier struct {
 }
 
 // New prepares a verifier. It reads key, token and CA files now and
-// fetches nothing until the first token.
+// fetches nothing until Hold or the first token.
 func New(cfgs []config.Sender) (*Verifier, error) {
 	v := &Verifier{issuers: map[string]*issuer{}}
 	for _, c := range cfgs {
@@ -70,6 +72,29 @@ func New(cfgs []config.Sender) (*Verifier, error) {
 		v.issuers[c.Issuer] = &issuer{cfg: c, Issuer: i}
 	}
 	return v, nil
+}
+
+// Hold fetches the keys of all issuers at once, until it has those of each or
+// ctx ends. failed is told of each failure and its issuer, from several
+// goroutines.
+func (v *Verifier) Hold(ctx context.Context, failed func(issuer string, err error)) {
+	var all sync.WaitGroup
+	for url, i := range v.issuers {
+		all.Go(func() { i.Hold(ctx, func(err error) { failed(url, err) }) })
+	}
+	all.Wait()
+}
+
+// Missing lists the issuers whose keys were never fetched, in order.
+func (v *Verifier) Missing() []string {
+	var missing []string
+	for url, i := range v.issuers {
+		if !i.Held() {
+			missing = append(missing, url)
+		}
+	}
+	slices.Sort(missing)
+	return missing
 }
 
 // Verify checks raw and says who sent it. Errors wrap ErrToken or ErrKeys.

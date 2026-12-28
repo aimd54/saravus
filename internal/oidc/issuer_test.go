@@ -30,7 +30,7 @@ func issuer(t *testing.T, i *sendertest.Issuer) *oidc.Issuer {
 func TestUnreachableKeysAreNotABadToken(t *testing.T) {
 	i := sendertest.NewIssuer(t)
 	v := issuer(t, i)
-	v.SetRefetch(0)
+	v.SetRetry(0)
 	i.Down(true)
 	if _, err := v.Verify(ctx, i.Workload(t, "team-sales", "saravus")); !errors.Is(err, oidc.ErrKeys) || errors.Is(err, oidc.ErrToken) {
 		t.Fatalf("err %v, want ErrKeys only", err)
@@ -150,6 +150,33 @@ func TestTokensThatArriveTogetherShareOneFetch(t *testing.T) {
 	}
 	if got := i.Hits(); got != 2 {
 		t.Fatalf("%d requests to the issuer, want 2: discovery and keys", got)
+	}
+}
+
+// The wait counts from the end of a fetch: one shorter than the fetch itself
+// does not have each waiting token fetch in turn.
+func TestTokensThatWaitedForAFailedFetchShareIt(t *testing.T) {
+	i := sendertest.NewIssuer(t)
+	v := issuer(t, i)
+	v.SetRetry(500 * time.Millisecond)
+	raw := i.Workload(t, "team-sales", "saravus")
+	i.Down(true)
+	asked, release := i.Hang(t)
+	const tokens = 8
+	verified := make(chan error, tokens)
+	for range tokens {
+		go func() { _, err := v.Verify(ctx, raw); verified <- err }()
+	}
+	<-asked
+	time.Sleep(700 * time.Millisecond)
+	release()
+	for range tokens {
+		if err := <-verified; !errors.Is(err, oidc.ErrKeys) {
+			t.Errorf("err %v, want ErrKeys", err)
+		}
+	}
+	if got := i.Hits(); got != 1 {
+		t.Fatalf("%d requests to the issuer, want 1", got)
 	}
 }
 

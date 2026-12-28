@@ -151,3 +151,46 @@ func jsonString(v any) (string, error) {
 	b, err := json.Marshal(v)
 	return string(b), err
 }
+
+// One issuer that is away does not keep the keys of another from being
+// fetched, and keys read from a file are never missing.
+func TestKeysAreHeldIssuerByIssuer(t *testing.T) {
+	up, away, file := sendertest.NewIssuer(t), sendertest.NewIssuer(t), sendertest.NewIssuer(t)
+	away.Down(true)
+	path := filepath.Join(t.TempDir(), "jwks.json")
+	if err := os.WriteFile(path, file.JWKS(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fromFile := workload(file)
+	fromFile.JWKSFile = path
+	v := verifier(t, workload(up), workload(away), fromFile)
+	want := []string{up.URL, away.URL}
+	slices.Sort(want)
+	if got := v.Missing(); !slices.Equal(got, want) {
+		t.Errorf("missing at first %v, want %v", got, want)
+	}
+	failed := make(chan error, 100)
+	done := make(chan struct{})
+	go func() { v.Hold(ctx, func(_ string, err error) { failed <- err }); close(done) }()
+	if err := <-failed; !errors.Is(err, sender.ErrKeys) || !strings.Contains(err.Error(), away.URL) {
+		t.Errorf("failure %v, want ErrKeys naming %s", err, away.URL)
+	}
+	for deadline := time.Now().Add(5 * time.Second); len(v.Missing()) > 1 && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := v.Missing(); !slices.Equal(got, []string{away.URL}) {
+		t.Errorf("missing with one away %v, want %s", got, away.URL)
+	}
+	away.Down(false)
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("still fetching 10 s after the issuer returned")
+	}
+	if got := v.Missing(); len(got) != 0 {
+		t.Errorf("missing at last %v", got)
+	}
+	if file.Hits() != 0 {
+		t.Error("the issuer whose keys are in a file was asked for them")
+	}
+}

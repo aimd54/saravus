@@ -31,7 +31,12 @@ var (
 	ErrKeys = errors.New("the issuer's keys cannot be fetched")
 )
 
-const timeout = 5 * time.Second
+const (
+	timeout = 5 * time.Second
+	// refetch and retry are a keySet's.
+	refetch = 30 * time.Second
+	retry   = time.Second
+)
 
 // IssuerOptions says whose tokens to accept, for which audience, and where
 // the keys are when discovery does not say.
@@ -51,7 +56,7 @@ type Issuer struct {
 }
 
 // NewIssuer reads the key, token and CA files now and fetches nothing until
-// the first token. The token file is read again before each fetch.
+// Hold or the first token. The token file is read again before each fetch.
 func NewIssuer(o IssuerOptions) (*Issuer, error) {
 	client := &http.Client{Timeout: timeout, CheckRedirect: secureRedirects}
 	if o.CAFile != "" {
@@ -65,7 +70,7 @@ func NewIssuer(o IssuerOptions) (*Issuer, error) {
 		}
 		client.Transport = &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}
 	}
-	ks := &keySet{client: client, token: token.None, refetch: 30 * time.Second, jwksURL: func(ctx context.Context) (string, error) {
+	ks := &keySet{client: client, token: token.None, refetch: refetch, retry: retry, jwksURL: func(ctx context.Context) (string, error) {
 		if o.JWKSURL != "" {
 			return o.JWKSURL, nil
 		}
@@ -127,6 +132,16 @@ func (i *Issuer) Verify(ctx context.Context, raw string) (*goidc.IDToken, error)
 	}
 	return tok, nil
 }
+
+// Hold fetches the issuer's keys until it has them once or ctx ends, so that
+// the first token need not. failed is told of each failure, which wraps
+// ErrKeys. Keys read from a file are held already.
+func (i *Issuer) Hold(ctx context.Context, failed func(error)) {
+	i.keys.hold(ctx, func(err error) { failed(fmt.Errorf("%w: %s: %w", ErrKeys, i.url, err)) })
+}
+
+// Held says whether the issuer's keys were fetched once or read from a file.
+func (i *Issuer) Held() bool { return i.keys.static || i.keys.held.Load() }
 
 // Groups reads a claim holding a list of strings; a token without it names
 // no group.

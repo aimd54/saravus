@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -26,21 +27,26 @@ import (
 var algs = []jose.SignatureAlgorithm{jose.RS256, jose.ES256}
 
 // keySet verifies signatures with an issuer's published keys, fetched
-// once and again only when a token names a key it does not hold, at most
-// once per refetch interval whether the fetch succeeds or fails. It is
-// go-oidc's KeySet, so go-oidc checks the claims.
+// once and again only when a token names a key it does not hold. The next
+// fetch waits for refetch after one that succeeded, and for less after one
+// that failed, whoever asks. It is go-oidc's KeySet, so go-oidc checks the
+// claims.
 type keySet struct {
 	client  *http.Client
 	jwksURL func(ctx context.Context) (string, error)
 	token   token.Source // sent to jwksURL
 	static  bool
 	refetch time.Duration
+	retry   time.Duration // the wait after a first failure
 
 	// fetching is held for a whole fetch, mu only to read or replace
 	// keys, so a key already held is found while a fetch is running.
 	fetching sync.Mutex
-	tried    time.Time // guarded by fetching
+	ended    time.Time // when the last fetch did; guarded by fetching
+	failures int       // in a row; guarded by fetching
 	err      error     // the last fetch's, answered until the next; guarded by fetching
+
+	held atomic.Bool // whether a fetch has succeeded
 
 	mu   sync.RWMutex
 	keys jose.JSONWebKeySet
@@ -86,15 +92,72 @@ func (k *keySet) lookup(ctx context.Context, kid string) ([]jose.JSONWebKey, err
 	if found := k.find(kid); len(found) > 0 {
 		return found, nil
 	}
-	if !k.tried.IsZero() && time.Since(k.tried) < k.refetch {
-		return nil, k.err
+	if k.wait() <= 0 {
+		// A request that goes away does not make the issuer's keys unreachable.
+		k.try(context.WithoutCancel(ctx))
 	}
-	// A request that goes away does not make the issuer's keys unreachable.
-	k.tried, k.err = time.Now(), k.fetch(context.WithoutCancel(ctx))
 	if k.err != nil {
 		return nil, k.err
 	}
 	return k.find(kid), nil
+}
+
+// wait is how long the next fetch has to wait: refetch after a success, and
+// 1, 2, 4, then 5 times retry after failures in a row. It counts from the end
+// of the last fetch, so those who waited for that one share its result.
+// The caller holds fetching.
+func (k *keySet) wait() time.Duration {
+	if k.ended.IsZero() {
+		return 0
+	}
+	wait := k.refetch
+	if k.failures > 0 {
+		wait = min(k.retry<<min(k.failures-1, 3), 5*k.retry)
+	}
+	return wait - time.Since(k.ended)
+}
+
+// try fetches the keys and notes how that ended. The caller holds fetching.
+func (k *keySet) try(ctx context.Context) {
+	k.err = k.fetch(ctx)
+	k.ended = time.Now()
+	if k.err != nil {
+		k.failures++
+		return
+	}
+	k.failures = 0
+	k.held.Store(true)
+}
+
+// hold fetches the keys until a fetch has succeeded, its own or a token's, or
+// ctx ends. failed is told of each of its own that failed.
+func (k *keySet) hold(ctx context.Context, failed func(error)) {
+	for !k.static && !k.held.Load() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(k.first(ctx, failed)):
+		}
+	}
+}
+
+// first fetches the keys if none has succeeded yet and one may run, and
+// says how long to wait before the next.
+func (k *keySet) first(ctx context.Context, failed func(error)) time.Duration {
+	k.fetching.Lock()
+	defer k.fetching.Unlock()
+	if k.held.Load() {
+		return 0
+	}
+	if k.wait() <= 0 {
+		if k.try(ctx); k.err == nil {
+			return 0
+		}
+		if ctx.Err() == nil {
+			failed(k.err)
+		}
+	}
+	return k.wait()
 }
 
 func (k *keySet) find(kid string) []jose.JSONWebKey {
@@ -120,6 +183,9 @@ func (k *keySet) fetch(ctx context.Context) error {
 	var set jose.JSONWebKeySet
 	if err := get(ctx, k.client, u, bearer, &set); err != nil {
 		return err
+	}
+	if len(set.Keys) == 0 {
+		return errors.New("the issuer publishes no key")
 	}
 	k.mu.Lock()
 	k.keys = set
