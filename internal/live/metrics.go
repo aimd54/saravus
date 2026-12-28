@@ -41,7 +41,7 @@ func (m *Metrics) ask(ctx context.Context, as view.Credential, t config.Template
 	}
 	samples, err := m.query(ctx, as, t.Expand(job, team))
 	if err != nil {
-		return health.Answer{Asked: true, Err: err}
+		return health.Answer{Asked: true, Err: err, Miss: miss(err)}
 	}
 	a := health.Answer{Asked: true, Series: make([]health.Series, 0, len(samples))}
 	for _, s := range samples {
@@ -66,7 +66,8 @@ func (m *Metrics) Stream(ctx context.Context, as view.Credential, job, team stri
 	}
 	var numbers []journey.Number
 	for _, q := range m.cfg.Streams.Numbers {
-		numbers = append(numbers, journey.Number{Label: q.Label, Value: number(m.ask(ctx, as, q.Query, job, team))})
+		n := m.ask(ctx, as, q.Query, job, team)
+		numbers = append(numbers, journey.Number{Label: q.Label, Value: number(n), Refused: n.Miss == health.Refused, Failed: n.Miss == health.Failed})
 	}
 	return a, numbers
 }

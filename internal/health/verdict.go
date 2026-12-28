@@ -22,6 +22,8 @@ type Verdict struct {
 	State          journey.State
 	Figure         journey.Figure
 	Status, Reason string
+	// NoAnswer are the live reads that have no answer.
+	NoAnswer []journey.NoAnswer
 }
 
 // Job is a job with its cadence and what is known of its outermost runs.

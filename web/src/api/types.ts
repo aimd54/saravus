@@ -30,7 +30,10 @@ export const SUMMARY_ROLES = ['dataset', 'dashboard'] as const satisfies readonl
 export interface Figure { text: string; since?: Date }
 export interface Evidence { source: string; observedAt: Date; summary: string }
 export interface Run { state: State; durationSeconds: number }
-export interface KeyNumber { label: string; value: string; machine: boolean }
+/** refused, failed: its value says why its read has no answer. */
+export interface KeyNumber { label: string; value: string; machine: boolean; refused?: boolean; failed?: boolean }
+/** A live read of a hop that has no answer: refused, or failed otherwise. */
+export interface NoAnswer { from: string; refused: boolean }
 export interface Link { label: string; url: string }
 
 export interface Detail {
@@ -42,6 +45,7 @@ export interface Detail {
   inputs: string[];
   outputs: string[];
   links: Link[];
+  noAnswer?: NoAnswer[];
 }
 
 export interface Hop {

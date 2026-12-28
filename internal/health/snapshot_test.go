@@ -5,6 +5,7 @@ package health_test
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -137,7 +138,7 @@ func TestSnapshotWithoutTheCatalog(t *testing.T) {
 			t.Fatalf("at %v the runs say %+v", now, want)
 		}
 		for _, s := range []health.Snapshots{{}, {Asked: true}, {Asked: true, Err: errors.New("boom")}} {
-			if got := r.Snapshot(s, writers, now); got != want {
+			if got := r.Snapshot(s, writers, now); !reflect.DeepEqual(got, want) {
 				t.Errorf("%+v at %v: %+v, want %+v", s, now, got, want)
 			}
 		}

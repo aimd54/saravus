@@ -868,3 +868,33 @@ func TestTheServersTimeIsToldByItsClock(t *testing.T) {
 		t.Errorf("an alive event says %q", b)
 	}
 }
+
+// A client that does not ask for the marks of a read without an answer is
+// sent none, by either route, and the source's own journey keeps them.
+func TestMarksAreSentToThoseWhoAsk(t *testing.T) {
+	j := oneHop()
+	j.Hops[0].Detail = &journey.Detail{Status: "Unknown", NoAnswer: []journey.NoAnswer{{From: "catalog", Refused: true}},
+		Numbers: []journey.Number{{Label: "restarts", Value: "unavailable", Refused: true, Failed: true}}}
+	const every = "[{catalog true}] {restarts unavailable false true true}"
+	marked := func(j journey.Journey) string {
+		d := j.Hops[0].Detail
+		return fmt.Sprint(d.NoAnswer, d.Numbers[0])
+	}
+	for q, want := range map[string]string{"": "[] {restarts unavailable false false false}", "marks=1": every} {
+		f := liveFake(j)
+		s := serve(t, f, ui)
+		_, body := get(t, s.URL+"/api/v1/journeys/dash?"+q)
+		var plain journey.Journey
+		if err := json.Unmarshal([]byte(body), &plain); err != nil {
+			t.Fatal(err)
+		}
+		in := lines(openLive(t, s.URL+"/api/v1/journeys/dash/live?"+q).Body)
+		block(t, in, "the retry hint")
+		if got, live := marked(plain), marked(journeyEvent(t, in, "on connect")); got != want || live != want {
+			t.Errorf("%q: %s, and %s by the stream; want %s", q, got, live, want)
+		}
+		if got := marked(j); got != every {
+			t.Errorf("%q: the source's journey is now %s", q, got)
+		}
+	}
+}

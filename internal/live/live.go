@@ -16,6 +16,7 @@ import (
 	"github.com/aimd54/saravus/internal/iceberg"
 	"github.com/aimd54/saravus/internal/journey"
 	"github.com/aimd54/saravus/internal/lineage"
+	"github.com/aimd54/saravus/internal/oidc"
 	"github.com/aimd54/saravus/internal/prom"
 	"github.com/aimd54/saravus/internal/token"
 	"github.com/aimd54/saravus/internal/view"
@@ -28,6 +29,18 @@ var (
 	// ErrNobody is a question, beside a login, that names nobody to ask as.
 	ErrNobody = errors.New("nobody is logged in to ask as")
 )
+
+// miss says why a question that failed with err has no answer. One that
+// nobody could be asked is neither a failure nor a refusal.
+func miss(err error) health.Miss {
+	switch {
+	case errors.Is(err, prom.ErrRefused), errors.Is(err, iceberg.ErrRefused), errors.Is(err, oidc.ErrRefused):
+		return health.Refused
+	case errors.Is(err, ErrNoAudience), errors.Is(err, ErrNobody):
+		return health.Unsaid
+	}
+	return health.Failed
+}
 
 // Options are what a Reader asks and how long an answer is reused. A nil
 // Prom asks no metrics; a nil Catalog reads no table.
@@ -197,21 +210,21 @@ func (r *Reader) Table(ctx context.Context, as view.Credential, d lineage.Ref) h
 	}
 	who, err := r.as(as, r.exchange)
 	if err != nil {
-		return health.Snapshots{Asked: true, Err: err}
+		return health.Snapshots{Asked: true, Err: err, Miss: miss(err)}
 	}
 	v, err := r.once(ctx, who.key+"\x00catalog\x00"+strings.Join(namespace, "\x1f")+"\x00"+name, func(ctx context.Context) any {
 		t, err := r.catalog.TableAs(ctx, who.tok, namespace, name)
 		return table{t, err}
 	})
 	if err != nil {
-		return health.Snapshots{Asked: true, Err: err}
+		return health.Snapshots{Asked: true, Err: err, Miss: miss(err)}
 	}
 	t := v.(table)
 	if errors.Is(t.err, iceberg.ErrNoTable) {
 		return health.Snapshots{Asked: true}
 	}
 	if t.err != nil {
-		return health.Snapshots{Asked: true, Err: t.err}
+		return health.Snapshots{Asked: true, Err: t.err, Miss: miss(t.err)}
 	}
 	tb := t.table
 	s := health.Snapshots{Asked: true, Found: tb.Found, Log: tb.Writes, Rewrites: len(tb.Log) - len(tb.Writes)}

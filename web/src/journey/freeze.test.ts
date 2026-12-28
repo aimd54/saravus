@@ -79,13 +79,28 @@ describe('missingFrom', () => {
     expect(missingFrom(crossing(), change(crossing(), 'team-finance', (h) => { h.box!.continues = false; }))).toBe('part');
   });
 
+  it('finds that a number was refused among those of its label', () => {
+    const numbers = (...refused: boolean[]) => change(incident(), 'daily-revenue', (h) => {
+      h.detail!.numbers = refused.map((r) => ({ label: 'restarts', value: r ? 'unavailable' : '0', machine: false, refused: r }));
+    });
+    expect(missingFrom(numbers(false, true), numbers(true, true))).toBe('refused');
+    expect(missingFrom(numbers(false, true), numbers(false, true))).toBeUndefined();
+    expect(missingFrom(numbers(true, true), numbers(false, false))).toBeUndefined();
+  });
+
+  it('finds that another read of the hop is refused than the one that had no answer', () => {
+    const lost = (from: string, refused = true) => change(incident(), 'daily-revenue', (h) => { h.detail!.noAnswer = [{ from, refused }]; });
+    expect(missingFrom(lost('alerts'), lost('checkpoints'))).toBe('refused');
+    expect(missingFrom(lost('alerts', false), lost('alerts'))).toBeUndefined();
+  });
+
   it('lets a job recover, its values change and hops arrive', () => {
     const j = change(incident(), 'daily-revenue', (h) => {
       h.state = 'ok';
       h.figure = { text: 'done' };
       delete h.detail!.reason;
       h.detail!.status = 'Completed';
-      h.detail!.numbers = [{ label: 'last run', value: 'r-2', machine: true }];
+      h.detail!.numbers = [{ label: 'last run', value: 'r-2', machine: true, refused: false }];
       h.detail!.inputs.push('silver.returns');
     });
     for (const h of j.hops) delete h.atRisk;

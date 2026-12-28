@@ -21,12 +21,51 @@ type Series struct {
 	Value float64
 }
 
+// Miss says why a question has no answer, as far as the viewer may be told.
+type Miss int
+
+const (
+	// Unsaid is every other case, a job the viewer may not see among them.
+	Unsaid Miss = iota
+	// Failed is an API that could not be reached, or gave no usable answer.
+	Failed
+	// Refused is an API, or a token exchange for it, that said no.
+	Refused
+)
+
+// The live reads a verdict can lack, as a journey names them.
+const (
+	fromCheckpoints = "checkpoints"
+	fromAlerts      = "alerts"
+	fromLag         = "lag"
+	fromCatalog     = "catalog"
+)
+
+// read is a live read of a hop, and why it has no answer.
+type read struct {
+	from string
+	miss Miss
+}
+
+// unanswered marks each read that was refused, and with failures each that
+// failed too.
+func unanswered(failures bool, reads ...read) []journey.NoAnswer {
+	var out []journey.NoAnswer
+	for _, r := range reads {
+		if r.miss == Refused || r.miss == Failed && failures {
+			out = append(out, journey.NoAnswer{From: r.from, Refused: r.miss == Refused})
+		}
+	}
+	return out
+}
+
 // Answer is what an adapter gave for one question about a hop. Asked is
 // false when nothing is configured to ask; Series is empty, not nil, when
 // the adapter answered without data.
 type Answer struct {
 	Asked  bool
 	Err    error
+	Miss   Miss
 	Series []Series
 }
 
@@ -66,11 +105,20 @@ func (a Answer) firing() []string {
 
 // Stream judges a stream by its runs, its checkpoints and its alerts. A
 // failure recorded in its runs stands; a firing alert fails it; a running
-// stream is ok while its last checkpoint is younger than CheckpointLate.
+// stream is ok while its last checkpoint is younger than CheckpointLate. A
+// refused read is marked whatever decides, and one that failed only when the
+// reason is a read without an answer.
 func (r Rules) Stream(j Job, a StreamAnswers, now time.Time) Verdict {
+	v, missing := r.stream(j, a, now)
+	v.NoAnswer = unanswered(missing, read{fromCheckpoints, a.CheckpointAge.Miss}, read{fromAlerts, a.Alerts.Miss})
+	return v
+}
+
+// stream also reports whether the verdict's reason is a read without an answer.
+func (r Rules) stream(j Job, a StreamAnswers, now time.Time) (v Verdict, missing bool) {
 	base := r.Job(j, now)
 	if base.State == journey.StateFailed {
-		return base
+		return base, false
 	}
 	if names := a.Alerts.firing(); len(names) > 0 {
 		word := "Alert firing: "
@@ -78,28 +126,28 @@ func (r Rules) Stream(j Job, a StreamAnswers, now time.Time) Verdict {
 			word = "Alerts firing: "
 		}
 		return Verdict{State: journey.StateFailed, Figure: journey.Figure{Text: "alert"}, Status: word + strings.Join(names, ", "),
-			Reason: "an alert's labels name this job"}
+			Reason: "an alert's labels name this job"}, false
 	}
 	if !j.streaming() || !a.CheckpointAge.Asked {
-		return base
+		return base, false
 	}
 	if reason, bad := a.CheckpointAge.unusable(""); bad {
-		return unknown("", base.Status, reason)
+		return unknown("", base.Status, reason), a.CheckpointAge.Err != nil
 	}
 	var age float64
 	for _, s := range a.CheckpointAge.Series {
 		age = max(age, s.Value)
 	}
 	last := now.Add(-time.Duration(age * float64(time.Second))).Truncate(time.Second)
-	v := Verdict{State: journey.StateOK, Figure: journey.Figure{Since: &last}, Status: "Checkpointed at " + r.stamp(last)}
+	v = Verdict{State: journey.StateOK, Figure: journey.Figure{Since: &last}, Status: "Checkpointed at " + r.stamp(last)}
 	if now.Sub(last) > r.CheckpointLate {
 		v.State, v.Status, v.Reason = journey.StateLate, "Late: last checkpoint at "+r.stamp(last),
 			"a checkpoint older than "+span(r.CheckpointLate)+" counts as late"
 	}
 	if a.Alerts.Err != nil && v.State == journey.StateOK {
-		return unknown("", v.Status, "alerts unavailable: "+a.Alerts.Err.Error())
+		return unknown("", v.Status, "alerts unavailable: "+a.Alerts.Err.Error()), true
 	}
-	return v
+	return v, false
 }
 
 // Lag judges a topic by the lag of the streams reading it, consumers and
@@ -112,7 +160,13 @@ func Lag(consumers []string, lags []Answer) Verdict {
 	var each []string
 	for i, a := range lags {
 		if reason, bad := a.unusable(consumers[i]); bad {
-			return unknown("", "Unknown", reason)
+			v := unknown("", "Unknown", reason)
+			why := a.Miss
+			if slices.ContainsFunc(lags, func(a Answer) bool { return a.Miss == Refused }) {
+				why = Refused
+			}
+			v.NoAnswer = unanswered(true, read{fromLag, why})
+			return v
 		}
 		var sum float64
 		for _, s := range a.Series {

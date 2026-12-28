@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { decodeHistory, decodeJourney, decodeSummaries, FIELDS } from './decode';
+import { decodeChange, decodeHistory, decodeJourney, decodeSummaries, FIELDS } from './decode';
 import { DIRECTIONS, FLOWS, KINDS, KINDS_BY_ROLE, ROLES, SIDES, STATES, SUMMARY_ROLES } from './types';
 
 // The Go side's golden files: the contract between the two halves.
@@ -123,9 +123,14 @@ describe('the golden files decode', () => {
       if (/^journey-.+\.json$/.test(name)) kept(raw, decodeJourney(raw), name);
       else if (name === 'summaries.json') kept(raw, decodeSummaries(raw), name);
       else if (/^history-.+\.json$/.test(name)) kept(raw, decodeHistory(raw), name);
-      else expect.fail(`${name}: no decoder is chosen for this golden file`);
+      else if (name === 'live-unanswered.json') {
+        for (const [what, { journey, changes }] of Object.entries(raw as Record<string, { journey: unknown; changes: Record<string, unknown> }>)) {
+          kept(journey, decodeJourney(journey), `${name} ${what}`);
+          for (const [how, c] of Object.entries(changes)) kept(c, decodeChange(c), `${name} ${what} ${how}`);
+        }
+      } else expect.fail(`${name}: no decoder is chosen for this golden file`);
     }
-    expect(files.length).toBe(4);
+    expect(files.length).toBe(5);
   });
 
   it('the wire values only the other journeys carry', () => {

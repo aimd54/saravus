@@ -18,6 +18,7 @@ import (
 type Snapshots struct {
 	Asked bool
 	Err   error
+	Miss  Miss
 	Found bool
 	// Last is the time of the last write, nil when the catalog keeps
 	// none; Added the rows it added, when the catalog counts them.
@@ -46,6 +47,7 @@ func (r Rules) Snapshot(s Snapshots, writers []Job, now time.Time) Verdict {
 		if v.State == journey.StateUnknown {
 			v.Reason = strings.TrimPrefix(v.Reason+"; catalog unavailable: "+s.Err.Error(), "; ")
 		}
+		v.NoAnswer = unanswered(true, read{fromCatalog, s.Miss})
 		return v
 	}
 	if s.Last == nil {
@@ -63,7 +65,9 @@ func (r Rules) Neighbour(s Snapshots, own []Job, now time.Time) Verdict {
 	case !s.Asked:
 		return unknown("", "Unknown", "another team's table is judged by the catalog alone, and it was not read")
 	case s.Err != nil:
-		return unknown("", "Unknown", "another team's table is judged by the catalog alone; catalog unavailable: "+s.Err.Error())
+		v := unknown("", "Unknown", "another team's table is judged by the catalog alone; catalog unavailable: "+s.Err.Error())
+		v.NoAnswer = unanswered(true, read{fromCatalog, s.Miss})
+		return v
 	case !s.Found:
 		return unknown("", "Unknown", "another team's table is judged by the catalog alone, which has no such table")
 	case s.Last == nil:

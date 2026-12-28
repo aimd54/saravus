@@ -7,7 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -27,6 +27,7 @@ import (
 	"github.com/aimd54/saravus/internal/journey"
 	"github.com/aimd54/saravus/internal/lineage"
 	"github.com/aimd54/saravus/internal/live"
+	"github.com/aimd54/saravus/internal/oidc"
 	"github.com/aimd54/saravus/internal/prom"
 	"github.com/aimd54/saravus/internal/store"
 	"github.com/aimd54/saravus/internal/store/memory"
@@ -182,7 +183,10 @@ func (a *adapters) reader(t *testing.T) *live.Reader {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tables, err := config.CompileTables([]config.TableMap{{Match: `iceberg://polaris\.internal/\w+/(\w+)\.(\w+)`, Namespace: "$1", Table: "$2"}})
+	tables, err := config.CompileTables([]config.TableMap{
+		{Match: `iceberg://polaris\.internal/\w+/(\w+)\.(\w+)`, Namespace: "$1", Table: "$2"},
+		{Match: `iceberg://lake/(\w+)\.(\w+)`, Namespace: "$1", Table: "$2"},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -461,7 +465,7 @@ type alice struct{ refuse bool }
 func (alice) Key() string { return "https://sso.internal\x00alice" }
 func (a alice) Token(_ context.Context, audience, _ string) (string, error) {
 	if a.refuse {
-		return "", errors.New("no token for " + audience + `: the provider refused with 400 "invalid_scope"`)
+		return "", fmt.Errorf("no token for %s: %w with 400 %q", audience, oidc.ErrRefused, "invalid_scope")
 	}
 	return "token-for-" + audience, nil
 }

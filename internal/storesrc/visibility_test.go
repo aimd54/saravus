@@ -16,6 +16,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -527,6 +528,19 @@ func TestLiveAnswersAboutOtherTeams(t *testing.T) {
 	_, hop = see(t, s, a, storesrc.DatasetID(tableRef("a.events")))
 	if e := hop["a.events"]; e.Detail.Reason != "metrics unavailable for a job of team-b: the metrics API gave no answer" {
 		t.Errorf("a.events: %+v", e.Detail)
+	}
+	// Whether the read about a hidden job was refused is not said, in words
+	// or by a mark.
+	said := func(m health.Miss) journey.Hop {
+		_, hop := see(t, live(answering{lag: health.Answer{Asked: true, Err: io.ErrUnexpectedEOF, Miss: m}}), a, storesrc.DatasetID(tableRef("a.events")))
+		return hop["a.events"]
+	}
+	refused, failed := said(health.Refused), said(health.Failed)
+	if refused.Name != "a.events" {
+		t.Fatalf("a.events is not in its own journey: %+v", refused)
+	}
+	if !reflect.DeepEqual(refused, failed) || refused.Detail.NoAnswer != nil {
+		t.Errorf("a.events: %+v when refused, %+v when failed", refused.Detail, failed.Detail)
 	}
 }
 

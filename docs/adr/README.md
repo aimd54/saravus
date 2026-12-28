@@ -8,7 +8,7 @@ changes only through a new record superseding it.
 |---|---|---|
 | [0001](0001-one-go-binary.md) | One Go binary with the interface embedded | accepted |
 | [0002](0002-interface-stack.md) | The interface stack | accepted |
-| [0003](0003-journey-api.md) | The journey API, JSON with Server-Sent Events | accepted, extended by 0008 and 0020 |
+| [0003](0003-journey-api.md) | The journey API, JSON with Server-Sent Events | accepted, extended by 0008, 0020 and 0041 |
 | [0004](0004-openlineage-intake.md) | OpenLineage intake | accepted, superseded in part by 0023 |
 | [0005](0005-the-store.md) | The store, in Postgres and in memory | accepted, superseded in part by 0010, 0021, 0023, 0026 and 0028, extended by 0018, 0027, 0034 and 0035 |
 | [0006](0006-senders-and-ownership.md) | Senders' tokens and ownership | accepted, superseded in part by 0040, extended by 0019 |
@@ -21,7 +21,7 @@ changes only through a new record superseding it.
 | [0013](0013-live-state-read-on-view.md) | Live state is read while a journey is viewed | accepted, superseded in part by 0016 and 0017 |
 | [0014](0014-login-and-sessions.md) | Login through OpenID Connect, sessions in memory | accepted |
 | [0015](0015-what-a-viewer-sees.md) | What a viewer sees of other teams | accepted, superseded in part by 0020 |
-| [0016](0016-live-state-read-as-the-viewer.md) | Live state is read as the person viewing | accepted |
+| [0016](0016-live-state-read-as-the-viewer.md) | Live state is read as the person viewing | accepted, extended by 0041 |
 | [0017](0017-maintenance-snapshots.md) | A table's writes are told from its rewrites by the snapshot's operation | accepted |
 | [0018](0018-tied-events.md) | Events with one time are settled by what they say | accepted, superseded in part by 0023, extended by 0027 |
 | [0019](0019-senders-for-many-teams.md) | Senders that act for many teams, and renewed tokens | accepted |
@@ -46,3 +46,4 @@ changes only through a new record superseding it.
 | [0038](0038-an-open-journey-is-sent-as-changes.md) | An open journey is sent as changes | accepted |
 | [0039](0039-a-migration-lets-go-of-a-table.md) | A migration lets go of a table it cannot have | accepted |
 | [0040](0040-keys-before-the-first-event.md) | Intake fetches the issuers' keys before its first event | accepted |
+| [0041](0041-a-refused-read-ends-a-freeze.md) | A refused read ends a freeze | accepted |

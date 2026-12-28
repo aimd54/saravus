@@ -47,6 +47,9 @@ func (s *server) live(w http.ResponseWriter, r *http.Request, v view.Viewer) {
 	changes := r.URL.Query().Get("changes") == "1"
 	var sent journey.Sent
 	send := func(j journey.Journey) error {
+		if !q.marks {
+			j = j.Unmarked()
+		}
 		c, whole, err := sent.Next(j)
 		if err != nil || (c == nil && !whole) {
 			return err

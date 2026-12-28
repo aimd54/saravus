@@ -170,11 +170,22 @@ type Run struct {
 }
 
 // Number is one of the unfolded card's key numbers. Machine marks text a
-// machine wrote, such as a run ID, set in the monospaced face.
+// machine wrote, such as a run ID, set in the monospaced face. Refused is
+// true when Value says that its read was refused, and Failed when it says
+// that the read failed otherwise.
 type Number struct {
 	Label   string `json:"label"`
 	Value   string `json:"value"`
 	Machine bool   `json:"machine,omitempty"`
+	Refused bool   `json:"refused,omitempty"`
+	Failed  bool   `json:"failed,omitempty"`
+}
+
+// NoAnswer names a live read of a hop that has no answer. Refused is true
+// when the read was refused, and false when it failed otherwise.
+type NoAnswer struct {
+	From    string `json:"from"`
+	Refused bool   `json:"refused"`
 }
 
 // Link points out to another tool.
@@ -194,6 +205,8 @@ type Detail struct {
 	Inputs  []string `json:"inputs,omitempty"`
 	Outputs []string `json:"outputs,omitempty"`
 	Links   []Link   `json:"links,omitempty"`
+	// NoAnswer is sent only to a client that asks for it.
+	NoAnswer []NoAnswer `json:"noAnswer,omitempty"`
 }
 
 // Box is what a collapsed box says of its place: the side of the root it is
@@ -240,6 +253,25 @@ type Journey struct {
 	ObservedAt time.Time `json:"observedAt"`
 	Hops       []Hop     `json:"hops"`
 	Edges      []Edge    `json:"edges"`
+}
+
+// Unmarked is j without NoAnswer, Refused and Failed, for a client that does
+// not know them. The hops of j, which other viewers may share, stay as they are.
+func (j Journey) Unmarked() Journey {
+	marked := func(n Number) bool { return n.Refused || n.Failed }
+	j.Hops = slices.Clone(j.Hops)
+	for i, h := range j.Hops {
+		if h.Detail == nil || h.Detail.NoAnswer == nil && !slices.ContainsFunc(h.Detail.Numbers, marked) {
+			continue
+		}
+		d := *h.Detail
+		d.NoAnswer, d.Numbers = nil, slices.Clone(d.Numbers)
+		for k := range d.Numbers {
+			d.Numbers[k].Refused, d.Numbers[k].Failed = false, false
+		}
+		j.Hops[i].Detail = &d
+	}
+	return j
 }
 
 // Graph is every hop and edge a source knows, in a stable order. A hop

@@ -352,7 +352,7 @@ func (s Reference) read(ctx context.Context, b *built, hops []journey.Hop) {
 					if lags[k].Err != nil && b.job(c.Ref) != view.Full {
 						// The API's own message can quote the question, and
 						// the job's name with it.
-						lags[k].Err = errNoLag
+						lags[k].Err, lags[k].Miss = errNoLag, health.Unsaid
 					}
 				}
 				got[i] = reading{asked: true, verdict: health.Lag(names, lags)}

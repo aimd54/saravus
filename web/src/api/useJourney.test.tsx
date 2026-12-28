@@ -60,7 +60,7 @@ describe('useJourney', () => {
     await waitFor(() => expect(result.current.status).toBe('live'));
     expect(result.current.journey?.hops).toHaveLength(9);
     const es = FakeSource.last!;
-    expect(es.url).toBe('/api/v1/journeys/daily-revenue-dashboard/live?direction=upstream&depth=5&changes=1');
+    expect(es.url).toBe('/api/v1/journeys/daily-revenue-dashboard/live?direction=upstream&depth=5&changes=1&marks=1');
     act(() => es.emit('journey', body));
     expect(result.current.refreshes).toBe(1);
     act(() => es.onerror?.());
@@ -80,14 +80,14 @@ describe('useJourney', () => {
     const { result, rerender } = renderHook(({ through }) => useJourney('x', 'upstream', 5, over, through), { initialProps: { through: ['upstream:team-a', 'downstream:b&c'] } });
     await waitFor(() => expect(result.current.status).toBe('live'));
     const q = '?direction=upstream&depth=5&through=upstream%3Ateam-a&through=downstream%3Ab%26c';
-    expect(asked).toEqual([`/api/v1/journeys/x${q}`]);
-    expect(FakeSource.last!.url).toBe(`/api/v1/journeys/x/live${q}&changes=1`);
+    expect(asked).toEqual([`/api/v1/journeys/x${q}&marks=1`]);
+    expect(FakeSource.last!.url).toBe(`/api/v1/journeys/x/live${q}&changes=1&marks=1`);
     // The same boxes in a new list ask nothing; another list asks again.
     rerender({ through: ['upstream:team-a', 'downstream:b&c'] });
     expect(asked).toHaveLength(1);
     rerender({ through: [] });
     expect(result.current.status).toBe('loading');
-    await waitFor(() => expect(asked).toEqual([`/api/v1/journeys/x${q}`, '/api/v1/journeys/x?direction=upstream&depth=5']));
+    await waitFor(() => expect(asked).toEqual([`/api/v1/journeys/x${q}&marks=1`, '/api/v1/journeys/x?direction=upstream&depth=5&marks=1']));
   });
 
   it('reports a missing hop', async () => {

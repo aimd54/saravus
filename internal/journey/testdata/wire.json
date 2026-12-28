@@ -100,6 +100,7 @@
         "cadence": "string",
         "inputs": "list:string",
         "links": "list:object:Link",
+        "noAnswer": "list:object:NoAnswer",
         "numbers": "list:object:Number",
         "outputs": "list:string",
         "reason": "string",
@@ -188,13 +189,22 @@
       },
       "optional": {}
     },
+    "NoAnswer": {
+      "required": {
+        "from": "string",
+        "refused": "bool"
+      },
+      "optional": {}
+    },
     "Number": {
       "required": {
         "label": "string",
         "value": "string"
       },
       "optional": {
-        "machine": "bool"
+        "failed": "bool",
+        "machine": "bool",
+        "refused": "bool"
       }
     },
     "Run": {

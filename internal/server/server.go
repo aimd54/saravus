@@ -188,6 +188,9 @@ type query struct {
 	dir     journey.Direction
 	depth   int
 	through []journey.Through
+	// marks is true for a client that knows the marks of a read without an
+	// answer; any other is sent the journey without them.
+	marks bool
 }
 
 func parse(r *http.Request) (query, error) {
@@ -197,6 +200,7 @@ func parse(r *http.Request) (query, error) {
 		return q, err
 	}
 	q.dir = dir
+	q.marks = r.URL.Query().Get("marks") == "1"
 	if v := r.URL.Query().Get("depth"); v != "" {
 		d, err := strconv.Atoi(v)
 		if err != nil || d < 1 || d > maxDepth {
@@ -257,6 +261,9 @@ func (s *server) journey(w http.ResponseWriter, r *http.Request, v view.Viewer) 
 	if status != http.StatusOK {
 		writeError(w, status, msg)
 		return
+	}
+	if !q.marks {
+		j = j.Unmarked()
 	}
 	writeJSON(w, http.StatusOK, j)
 }

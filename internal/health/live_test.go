@@ -5,6 +5,7 @@ package health_test
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -112,6 +113,52 @@ func TestCompactFigures(t *testing.T) {
 	for v, want := range map[float64]string{0: "0", 999: "999", 1234: "1.2k", 12_345: "12k", 999_999: "1M", 5_600_000: "5.6M", 2.4e9: "2.4G"} {
 		if got := health.Compact(v); got != want {
 			t.Errorf("Compact(%v) = %q; want %q", v, got, want)
+		}
+	}
+}
+
+// Every read that was refused is named, whatever decides the state. One that
+// failed is named only where the reason is a read without an answer.
+func TestAVerdictNamesTheReadsWithoutAnAnswer(t *testing.T) {
+	r, now := health.Defaults(), time.Now()
+	at := now.Add(-time.Hour)
+	up := r.NewJob("s", store.Stream, []store.JobRun{ran(at, 0, running)})
+	fell := r.NewJob("s", store.Stream, []store.JobRun{ran(at, time.Minute, func(run *store.JobRun) { run.Outcome = store.Failed })})
+	lost := func(m health.Miss) health.Answer { return health.Answer{Asked: true, Err: errors.New("no"), Miss: m} }
+	failed, refused, unsaid := lost(health.Failed), lost(health.Refused), lost(health.Unsaid)
+	firing := health.Answer{Asked: true, Series: []health.Series{{Name: "Down"}}}
+	stream := func(j health.Job, age, alerts health.Answer) health.Verdict {
+		return r.Stream(j, health.StreamAnswers{CheckpointAge: age, Alerts: alerts}, now)
+	}
+	lag := func(lags ...health.Answer) health.Verdict { return health.Lag(make([]string, len(lags)), lags) }
+	for name, tc := range map[string]struct {
+		got  health.Verdict
+		want string
+	}{
+		"both answer":                            {stream(up, read(1), read()), "[]"},
+		"no series":                              {stream(up, read(), read()), "[]"},
+		"no series, alerts failed":               {stream(up, read(), failed), "[]"},
+		"no series, alerts refused":              {stream(up, read(), refused), "[{alerts true}]"},
+		"checkpoints refused, alerts failed":     {stream(up, refused, failed), "[{checkpoints true} {alerts false}]"},
+		"checkpoints failed, alerts refused":     {stream(up, failed, refused), "[{checkpoints false} {alerts true}]"},
+		"alerts refused":                         {stream(up, read(1), refused), "[{alerts true}]"},
+		"alerts failed":                          {stream(up, read(1), failed), "[{alerts false}]"},
+		"a late checkpoint, alerts refused":      {stream(up, read(3000), refused), "[{alerts true}]"},
+		"a late checkpoint, alerts failed":       {stream(up, read(3000), failed), "[]"},
+		"a failed run, both refused":             {stream(fell, refused, refused), "[{checkpoints true} {alerts true}]"},
+		"a failed run, both failed":              {stream(fell, failed, failed), "[]"},
+		"an alert firing, checkpoints refused":   {stream(up, refused, firing), "[{checkpoints true}]"},
+		"one lag failed":                         {lag(read(1), failed), "[{lag false}]"},
+		"a lag refused after one failed":         {lag(failed, refused), "[{lag true}]"},
+		"a lag failed after one refused":         {lag(refused, failed), "[{lag true}]"},
+		"a lag refused after one without series": {lag(read(), refused), "[{lag true}]"},
+		"a lag failed after one without series":  {lag(read(), failed), "[]"},
+		"a hidden job's lag":                     {lag(unsaid), "[]"},
+		"a hidden job's lag, before one failed":  {lag(unsaid, failed), "[]"},
+		"a hidden job's lag, after one failed":   {lag(failed, unsaid), "[{lag false}]"},
+	} {
+		if got := fmt.Sprint(tc.got.NoAnswer); got != tc.want {
+			t.Errorf("%s: %s, want %s", name, got, tc.want)
 		}
 	}
 }

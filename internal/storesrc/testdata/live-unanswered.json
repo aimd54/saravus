@@ -1,0 +1,2042 @@
+{
+  "late": {
+    "journey": {
+      "root": "j-9bcdcb91593caf251a48e647828b7597",
+      "direction": "upstream",
+      "depth": 5,
+      "observedAt": "2026-11-05T00:00:00Z",
+      "hops": [
+        {
+          "id": "d-da3b0e2f92820b519707ae5638c19130",
+          "role": "dataset",
+          "kind": "table",
+          "kindLabel": "ICEBERG TABLE",
+          "name": "ingest.orders",
+          "team": "team-ingest",
+          "state": "ok",
+          "figure": {
+            "text": "written",
+            "since": "2026-11-04T23:59:59.296Z"
+          },
+          "evidence": [
+            {
+              "source": "openlineage",
+              "observedAt": "2026-11-03T12:00:00Z",
+              "summary": "written by ingest-orders"
+            }
+          ],
+          "atRisk": {
+            "cause": "j-2900353b9f04131a29c31103aac7edf1"
+          },
+          "detail": {
+            "status": "Written at 4 Nov 23:59 UTC by ingest-orders, 1 row added",
+            "inputs": [
+              "ingest-orders"
+            ],
+            "outputs": [
+              "gold-revenue-daily"
+            ]
+          }
+        },
+        {
+          "id": "d-eda1a59e636f3e5511cd63758eeb2667",
+          "role": "dataset",
+          "kind": "topic",
+          "kindLabel": "KAFKA TOPIC",
+          "name": "ingest.orders",
+          "team": "team-ingest",
+          "state": "ok",
+          "figure": {
+            "text": "lag 0"
+          },
+          "evidence": [
+            {
+              "source": "openlineage",
+              "observedAt": "2026-11-03T12:00:00Z",
+              "summary": "read by ingest-orders"
+            }
+          ],
+          "detail": {
+            "status": "Lag 0 records: ingest-orders 0",
+            "outputs": [
+              "ingest-orders"
+            ]
+          }
+        },
+        {
+          "id": "j-2900353b9f04131a29c31103aac7edf1",
+          "role": "job",
+          "kind": "stream",
+          "kindLabel": "FLINK",
+          "name": "ingest-orders",
+          "team": "team-ingest",
+          "state": "late",
+          "figure": {
+            "text": "",
+            "since": "2026-11-04T23:10:00Z"
+          },
+          "evidence": [
+            {
+              "source": "openlineage",
+              "observedAt": "2026-11-01T00:00:00Z",
+              "summary": "run 01970000-0000-7000-8000-000000000001 started"
+            }
+          ],
+          "detail": {
+            "status": "Late: last checkpoint at 4 Nov 23:10 UTC",
+            "reason": "a checkpoint older than 10 min counts as late",
+            "runs": [
+              {
+                "state": "unknown",
+                "durationSeconds": 0
+              }
+            ],
+            "numbers": [
+              {
+                "label": "last run",
+                "value": "01970000-0000-7000-8000-000000000001",
+                "machine": true
+              },
+              {
+                "label": "restarts",
+                "value": "0"
+              }
+            ],
+            "inputs": [
+              "ingest.orders"
+            ],
+            "outputs": [
+              "ingest.orders"
+            ]
+          }
+        },
+        {
+          "id": "d-ce17680ca030445bcb10ad4826330a0e",
+          "role": "dataset",
+          "kind": "table",
+          "kindLabel": "ICEBERG TABLE",
+          "name": "gold.revenue",
+          "team": "team-sales",
+          "state": "unknown",
+          "figure": {
+            "text": "",
+            "since": "2026-11-04T02:11:00Z"
+          },
+          "evidence": [
+            {
+              "source": "openlineage",
+              "observedAt": "2026-11-04T02:11:00Z",
+              "summary": "written by gold-revenue-daily"
+            }
+          ],
+          "atRisk": {
+            "cause": "j-2900353b9f04131a29c31103aac7edf1"
+          },
+          "detail": {
+            "status": "Written at 4 Nov 02:11 UTC by gold-revenue-daily",
+            "reason": "no job writing it has a cadence, so nothing says when the next write is due",
+            "inputs": [
+              "gold-revenue-daily"
+            ],
+            "outputs": [
+              "revenue"
+            ]
+          }
+        },
+        {
+          "id": "j-a395bf391372d9025b86be81ee10e29a",
+          "role": "job",
+          "kind": "batch",
+          "kindLabel": "SPARK",
+          "name": "gold-revenue-daily",
+          "team": "team-sales",
+          "state": "unknown",
+          "evidence": [
+            {
+              "source": "openlineage",
+              "observedAt": "2026-11-04T02:11:00Z",
+              "summary": "run 01970000-0000-7000-8000-000000000004 completed"
+            }
+          ],
+          "atRisk": {
+            "cause": "j-2900353b9f04131a29c31103aac7edf1"
+          },
+          "detail": {
+            "status": "Completed at 4 Nov 02:11 UTC",
+            "reason": "2 runs completed, and a cadence takes 5",
+            "runs": [
+              {
+                "state": "ok",
+                "durationSeconds": 720
+              },
+              {
+                "state": "failed",
+                "durationSeconds": 570
+              },
+              {
+                "state": "ok",
+                "durationSeconds": 660
+              }
+            ],
+            "cadence": "no cadence: 2 runs completed, and a cadence takes 5",
+            "numbers": [
+              {
+                "label": "last run",
+                "value": "01970000-0000-7000-8000-000000000004",
+                "machine": true
+              },
+              {
+                "label": "rows written",
+                "value": "48877"
+              }
+            ],
+            "inputs": [
+              "ingest.orders"
+            ],
+            "outputs": [
+              "gold.revenue"
+            ]
+          }
+        },
+        {
+          "id": "j-9bcdcb91593caf251a48e647828b7597",
+          "role": "dashboard",
+          "kind": "dashboard",
+          "kindLabel": "DASHBOARD",
+          "name": "revenue",
+          "team": "team-sales",
+          "state": "ok",
+          "figure": {
+            "text": "viewed",
+            "since": "2026-11-04T08:30:00Z"
+          },
+          "evidence": [
+            {
+              "source": "openlineage",
+              "observedAt": "2026-11-04T08:30:00Z",
+              "summary": "run 01970000-0000-7000-8000-000000000005 completed"
+            }
+          ],
+          "atRisk": {
+            "cause": "j-2900353b9f04131a29c31103aac7edf1"
+          },
+          "detail": {
+            "status": "Viewed at 4 Nov 08:30 UTC",
+            "runs": [
+              {
+                "state": "ok",
+                "durationSeconds": 0
+              }
+            ],
+            "numbers": [
+              {
+                "label": "last run",
+                "value": "01970000-0000-7000-8000-000000000005",
+                "machine": true
+              }
+            ],
+            "inputs": [
+              "gold.revenue"
+            ]
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "j-2900353b9f04131a29c31103aac7edf1\u003ed-da3b0e2f92820b519707ae5638c19130",
+          "from": "j-2900353b9f04131a29c31103aac7edf1",
+          "to": "d-da3b0e2f92820b519707ae5638c19130",
+          "flow": "idle"
+        },
+        {
+          "id": "d-eda1a59e636f3e5511cd63758eeb2667\u003ej-2900353b9f04131a29c31103aac7edf1",
+          "from": "d-eda1a59e636f3e5511cd63758eeb2667",
+          "to": "j-2900353b9f04131a29c31103aac7edf1",
+          "flow": "idle"
+        },
+        {
+          "id": "d-da3b0e2f92820b519707ae5638c19130\u003ej-a395bf391372d9025b86be81ee10e29a",
+          "from": "d-da3b0e2f92820b519707ae5638c19130",
+          "to": "j-a395bf391372d9025b86be81ee10e29a",
+          "flow": "idle"
+        },
+        {
+          "id": "j-a395bf391372d9025b86be81ee10e29a\u003ed-ce17680ca030445bcb10ad4826330a0e",
+          "from": "j-a395bf391372d9025b86be81ee10e29a",
+          "to": "d-ce17680ca030445bcb10ad4826330a0e",
+          "flow": "idle"
+        },
+        {
+          "id": "d-ce17680ca030445bcb10ad4826330a0e\u003ej-9bcdcb91593caf251a48e647828b7597",
+          "from": "d-ce17680ca030445bcb10ad4826330a0e",
+          "to": "j-9bcdcb91593caf251a48e647828b7597",
+          "flow": "idle"
+        }
+      ]
+    },
+    "changes": {
+      "alerts refused": {
+        "after": 0,
+        "observedAt": "2026-11-05T00:00:00Z",
+        "hops": [
+          {
+            "id": "j-2900353b9f04131a29c31103aac7edf1",
+            "role": "job",
+            "kind": "stream",
+            "kindLabel": "FLINK",
+            "name": "ingest-orders",
+            "team": "team-ingest",
+            "state": "late",
+            "figure": {
+              "text": "",
+              "since": "2026-11-04T23:10:00Z"
+            },
+            "evidence": [
+              {
+                "source": "openlineage",
+                "observedAt": "2026-11-01T00:00:00Z",
+                "summary": "run 01970000-0000-7000-8000-000000000001 started"
+              }
+            ],
+            "detail": {
+              "status": "Late: last checkpoint at 4 Nov 23:10 UTC",
+              "reason": "a checkpoint older than 10 min counts as late",
+              "runs": [
+                {
+                  "state": "unknown",
+                  "durationSeconds": 0
+                }
+              ],
+              "numbers": [
+                {
+                  "label": "last run",
+                  "value": "01970000-0000-7000-8000-000000000001",
+                  "machine": true
+                },
+                {
+                  "label": "restarts",
+                  "value": "0"
+                }
+              ],
+              "inputs": [
+                "ingest.orders"
+              ],
+              "outputs": [
+                "ingest.orders"
+              ],
+              "noAnswer": [
+                {
+                  "from": "alerts",
+                  "refused": true
+                }
+              ]
+            }
+          }
+        ],
+        "edges": []
+      }
+    }
+  },
+  "mixed": {
+    "journey": {
+      "root": "d-d275fc1af97a6386ec56c9d65acfe07b",
+      "direction": "both",
+      "depth": 10,
+      "observedAt": "2026-11-05T12:00:00Z",
+      "hops": [
+        {
+          "id": "d-c9b004c3a12c102f91dc9c67bd2ce158",
+          "role": "dataset",
+          "kind": "table",
+          "kindLabel": "ICEBERG TABLE",
+          "name": "a.hourly",
+          "team": "team-a",
+          "state": "ok",
+          "figure": {
+            "text": "written",
+            "since": "2026-11-04T23:59:59.296Z"
+          },
+          "evidence": [
+            {
+              "source": "openlineage",
+              "observedAt": "2026-11-05T11:59:00Z",
+              "summary": "written by hourly"
+            }
+          ],
+          "detail": {
+            "status": "Written at 4 Nov 23:59 UTC by flink, 1 row added",
+            "inputs": [
+              "hourly"
+            ],
+            "outputs": [
+              "flow"
+            ]
+          }
+        },
+        {
+          "id": "j-35b6c26dd6662d288492e514d0fac707",
+          "role": "job",
+          "kind": "batch",
+          "kindLabel": "SPARK",
+          "name": "hourly",
+          "team": "team-a",
+          "state": "ok",
+          "figure": {
+            "text": "ended",
+            "since": "2026-11-05T11:59:00Z"
+          },
+          "evidence": [
+            {
+              "source": "openlineage",
+              "observedAt": "2026-11-05T11:59:00Z",
+              "summary": "run 01970000-0000-7000-8000-000000000028 completed"
+            }
+          ],
+          "detail": {
+            "status": "Completed at 5 Nov 11:59 UTC",
+            "runs": [
+              {
+                "state": "ok",
+                "durationSeconds": 0
+              },
+              {
+                "state": "ok",
+                "durationSeconds": 0
+              },
+              {
+                "state": "ok",
+                "durationSeconds": 0
+              },
+              {
+                "state": "ok",
+                "durationSeconds": 0
+              },
+              {
+                "state": "ok",
+                "durationSeconds": 0
+              },
+              {
+                "state": "ok",
+                "durationSeconds": 0
+              },
+              {
+                "state": "ok",
+                "durationSeconds": 0
+              },
+              {
+                "state": "ok",
+                "durationSeconds": 0
+              },
+              {
+                "state": "ok",
+                "durationSeconds": 0
+              }
+            ],
+            "cadence": "usually ends every 1 h; late after 10 min more",
+            "numbers": [
+              {
+                "label": "last run",
+                "value": "01970000-0000-7000-8000-000000000028",
+                "machine": true
+              },
+              {
+                "label": "rows written",
+                "value": "7654321"
+              }
+            ],
+            "outputs": [
+              "a.hourly"
+            ]
+          }
+        },
+        {
+          "id": "d-d275fc1af97a6386ec56c9d65acfe07b",
+          "role": "dataset",
+          "kind": "table",
+          "kindLabel": "ICEBERG TABLE",
+          "name": "a.out",
+          "team": "team-a",
+          "state": "late",
+          "figure": {
+            "text": "due 00:00"
+          },
+          "evidence": [
+            {
+              "source": "openlineage",
+              "observedAt": "2026-11-05T11:00:00Z",
+              "summary": "written by flow"
+            }
+          ],
+          "atRisk": {
+            "cause": "j-32134fa2982c7cf07e4c0449f9c67306"
+          },
+          "detail": {
+            "status": "Late: expected by 5 Nov 00:00 UTC from flow",
+            "reason": "Written at 4 Nov 23:59 UTC by flink, 1 row added",
+            "inputs": [
+              "flow"
+            ]
+          }
+        },
+        {
+          "id": "d-fe5168bf76bfa81b65ea145e0d21d188",
+          "role": "dataset",
+          "kind": "topic",
+          "kindLabel": "ICEBERG TOPIC",
+          "name": "a.topic",
+          "team": "team-a",
+          "state": "ok",
+          "figure": {
+            "text": "lag 0"
+          },
+          "evidence": [
+            {
+              "source": "openlineage",
+              "observedAt": "2026-11-05T11:00:00Z",
+              "summary": "read by flow"
+            }
+          ],
+          "detail": {
+            "status": "Lag 0 records: flow 0, meter 0",
+            "outputs": [
+              "flow",
+              "meter"
+            ]
+          }
+        },
+        {
+          "id": "d-c5746ddbc4a8b4045eb389515f2bbbbd",
+          "role": "dataset",
+          "kind": "table",
+          "kindLabel": "ICEBERG TABLE",
+          "name": "b.fed",
+          "team": "team-b",
+          "state": "unknown",
+          "figure": {
+            "text": "",
+            "since": "2026-11-04T23:59:59.296Z"
+          },
+          "evidence": [
+            {
+              "source": "openlineage",
+              "observedAt": "2026-11-05T11:00:00Z",
+              "summary": "written by a job of team-c"
+            }
+          ],
+          "detail": {
+            "status": "Written at 4 Nov 23:59 UTC by flink, 1 row added",
+            "reason": "no job writing it has a cadence, so nothing says when the next write is due",
+            "inputs": [
+              "a job of team-c"
+            ],
+            "outputs": [
+              "flow"
+            ]
+          }
+        },
+        {
+          "id": "j-32134fa2982c7cf07e4c0449f9c67306",
+          "role": "job",
+          "kind": "stream",
+          "kindLabel": "SPARK",
+          "name": "flow",
+          "team": "team-a",
+          "state": "failed",
+          "figure": {
+            "text": "11:00"
+          },
+          "evidence": [
+            {
+              "source": "openlineage",
+              "observedAt": "2026-11-05T11:00:00Z",
+              "summary": "run 01970000-0000-7000-8000-000000000002 failed: flow-reason"
+            }
+          ],
+          "detail": {
+            "status": "Failed at 5 Nov 11:00 UTC",
+            "reason": "flow-reason",
+            "runs": [
+              {
+                "state": "failed",
+                "durationSeconds": 0
+              }
+            ],
+            "numbers": [
+              {
+                "label": "last run",
+                "value": "01970000-0000-7000-8000-000000000002",
+                "machine": true
+              },
+              {
+                "label": "rows written",
+                "value": "7654321"
+              },
+              {
+                "label": "restarts",
+                "value": "0"
+              }
+            ],
+            "inputs": [
+              "a.hourly",
+              "a.topic",
+              "b.fed"
+            ],
+            "outputs": [
+              "a.out"
+            ]
+          }
+        },
+        {
+          "id": "b-upstream-team-c",
+          "role": "collapsed",
+          "kind": "team",
+          "kindLabel": "OTHER TEAM",
+          "name": "team-c",
+          "team": "team-c",
+          "box": {
+            "side": "upstream",
+            "continues": false
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "j-35b6c26dd6662d288492e514d0fac707\u003ed-c9b004c3a12c102f91dc9c67bd2ce158",
+          "from": "j-35b6c26dd6662d288492e514d0fac707",
+          "to": "d-c9b004c3a12c102f91dc9c67bd2ce158",
+          "flow": "flowing"
+        },
+        {
+          "id": "d-c9b004c3a12c102f91dc9c67bd2ce158\u003ej-32134fa2982c7cf07e4c0449f9c67306",
+          "from": "d-c9b004c3a12c102f91dc9c67bd2ce158",
+          "to": "j-32134fa2982c7cf07e4c0449f9c67306",
+          "flow": "idle"
+        },
+        {
+          "id": "j-32134fa2982c7cf07e4c0449f9c67306\u003ed-d275fc1af97a6386ec56c9d65acfe07b",
+          "from": "j-32134fa2982c7cf07e4c0449f9c67306",
+          "to": "d-d275fc1af97a6386ec56c9d65acfe07b",
+          "flow": "missing"
+        },
+        {
+          "id": "d-fe5168bf76bfa81b65ea145e0d21d188\u003ej-32134fa2982c7cf07e4c0449f9c67306",
+          "from": "d-fe5168bf76bfa81b65ea145e0d21d188",
+          "to": "j-32134fa2982c7cf07e4c0449f9c67306",
+          "flow": "idle"
+        },
+        {
+          "id": "d-c5746ddbc4a8b4045eb389515f2bbbbd\u003ej-32134fa2982c7cf07e4c0449f9c67306",
+          "from": "d-c5746ddbc4a8b4045eb389515f2bbbbd",
+          "to": "j-32134fa2982c7cf07e4c0449f9c67306",
+          "flow": "idle"
+        },
+        {
+          "id": "b-upstream-team-c\u003ed-c5746ddbc4a8b4045eb389515f2bbbbd",
+          "from": "b-upstream-team-c",
+          "to": "d-c5746ddbc4a8b4045eb389515f2bbbbd",
+          "flow": "idle"
+        }
+      ]
+    },
+    "changes": {
+      "a lag refused, another down": {
+        "after": 0,
+        "observedAt": "2026-11-05T12:00:00Z",
+        "hops": [
+          {
+            "id": "d-fe5168bf76bfa81b65ea145e0d21d188",
+            "role": "dataset",
+            "kind": "topic",
+            "kindLabel": "ICEBERG TOPIC",
+            "name": "a.topic",
+            "team": "team-a",
+            "state": "unknown",
+            "evidence": [
+              {
+                "source": "openlineage",
+                "observedAt": "2026-11-05T11:00:00Z",
+                "summary": "read by flow"
+              }
+            ],
+            "detail": {
+              "status": "Unknown",
+              "reason": "metrics unavailable for flow: the metrics API answered 500: ",
+              "outputs": [
+                "flow",
+                "meter"
+              ],
+              "noAnswer": [
+                {
+                  "from": "lag",
+                  "refused": true
+                }
+              ]
+            }
+          }
+        ],
+        "edges": []
+      },
+      "alerts refused": {
+        "after": 0,
+        "observedAt": "2026-11-05T12:00:00Z",
+        "hops": [
+          {
+            "id": "j-32134fa2982c7cf07e4c0449f9c67306",
+            "role": "job",
+            "kind": "stream",
+            "kindLabel": "SPARK",
+            "name": "flow",
+            "team": "team-a",
+            "state": "failed",
+            "figure": {
+              "text": "11:00"
+            },
+            "evidence": [
+              {
+                "source": "openlineage",
+                "observedAt": "2026-11-05T11:00:00Z",
+                "summary": "run 01970000-0000-7000-8000-000000000002 failed: flow-reason"
+              }
+            ],
+            "detail": {
+              "status": "Failed at 5 Nov 11:00 UTC",
+              "reason": "flow-reason",
+              "runs": [
+                {
+                  "state": "failed",
+                  "durationSeconds": 0
+                }
+              ],
+              "numbers": [
+                {
+                  "label": "last run",
+                  "value": "01970000-0000-7000-8000-000000000002",
+                  "machine": true
+                },
+                {
+                  "label": "rows written",
+                  "value": "7654321"
+                },
+                {
+                  "label": "restarts",
+                  "value": "0"
+                }
+              ],
+              "inputs": [
+                "a.hourly",
+                "a.topic",
+                "b.fed"
+              ],
+              "outputs": [
+                "a.out"
+              ],
+              "noAnswer": [
+                {
+                  "from": "alerts",
+                  "refused": true
+                }
+              ]
+            }
+          }
+        ],
+        "edges": []
+      },
+      "table refused": {
+        "after": 0,
+        "observedAt": "2026-11-05T12:00:00Z",
+        "hops": [
+          {
+            "id": "d-c9b004c3a12c102f91dc9c67bd2ce158",
+            "role": "dataset",
+            "kind": "table",
+            "kindLabel": "ICEBERG TABLE",
+            "name": "a.hourly",
+            "team": "team-a",
+            "state": "ok",
+            "figure": {
+              "text": "written",
+              "since": "2026-11-05T11:59:00Z"
+            },
+            "evidence": [
+              {
+                "source": "openlineage",
+                "observedAt": "2026-11-05T11:59:00Z",
+                "summary": "written by hourly"
+              }
+            ],
+            "detail": {
+              "status": "Written at 5 Nov 11:59 UTC by hourly",
+              "inputs": [
+                "hourly"
+              ],
+              "outputs": [
+                "flow"
+              ],
+              "noAnswer": [
+                {
+                  "from": "catalog",
+                  "refused": true
+                }
+              ]
+            }
+          }
+        ],
+        "edges": []
+      },
+      "team left, catalog down": {
+        "after": 0,
+        "observedAt": "2026-11-05T12:00:00Z",
+        "hops": [
+          {
+            "id": "d-c9b004c3a12c102f91dc9c67bd2ce158",
+            "role": "dataset",
+            "kind": "table",
+            "kindLabel": "ICEBERG TABLE",
+            "name": "a.hourly",
+            "team": "team-a",
+            "state": "ok",
+            "figure": {
+              "text": "written",
+              "since": "2026-11-05T11:59:00Z"
+            },
+            "evidence": [
+              {
+                "source": "openlineage",
+                "observedAt": "2026-11-05T11:59:00Z",
+                "summary": "written by hourly"
+              }
+            ],
+            "detail": {
+              "status": "Written at 5 Nov 11:59 UTC by hourly",
+              "inputs": [
+                "hourly"
+              ],
+              "outputs": [
+                "flow"
+              ],
+              "noAnswer": [
+                {
+                  "from": "catalog",
+                  "refused": false
+                }
+              ]
+            }
+          },
+          {
+            "id": "d-d275fc1af97a6386ec56c9d65acfe07b",
+            "role": "dataset",
+            "kind": "table",
+            "kindLabel": "ICEBERG TABLE",
+            "name": "a.out",
+            "team": "team-a",
+            "state": "unknown",
+            "figure": {
+              "text": "no write"
+            },
+            "evidence": [
+              {
+                "source": "openlineage",
+                "observedAt": "2026-11-05T11:00:00Z",
+                "summary": "written by flow"
+              }
+            ],
+            "atRisk": {
+              "cause": "j-32134fa2982c7cf07e4c0449f9c67306"
+            },
+            "detail": {
+              "status": "Unknown",
+              "reason": "no run that writes it has completed; catalog unavailable: the catalog answered 500: Internal Server Error",
+              "inputs": [
+                "flow"
+              ],
+              "noAnswer": [
+                {
+                  "from": "catalog",
+                  "refused": false
+                }
+              ]
+            }
+          },
+          {
+            "id": "d-c5746ddbc4a8b4045eb389515f2bbbbd",
+            "role": "dataset",
+            "kind": "table",
+            "kindLabel": "ICEBERG TABLE",
+            "name": "b.fed",
+            "team": "team-b",
+            "state": "unknown",
+            "evidence": [
+              {
+                "source": "openlineage",
+                "observedAt": "2026-11-05T11:00:00Z",
+                "summary": "read by flow"
+              }
+            ],
+            "detail": {
+              "status": "Unknown",
+              "reason": "another team's table is judged by the catalog alone; catalog unavailable: the catalog answered 500: Internal Server Error",
+              "outputs": [
+                "flow"
+              ],
+              "noAnswer": [
+                {
+                  "from": "catalog",
+                  "refused": false
+                }
+              ]
+            }
+          }
+        ],
+        "edges": []
+      }
+    }
+  },
+  "neighbour": {
+    "journey": {
+      "root": "d-996bb8fda0294b15a6b9fb64ca2d1c3a",
+      "direction": "both",
+      "depth": 10,
+      "observedAt": "2026-11-05T12:00:00Z",
+      "hops": [
+        {
+          "id": "d-996bb8fda0294b15a6b9fb64ca2d1c3a",
+          "role": "dataset",
+          "kind": "table",
+          "kindLabel": "ICEBERG TABLE",
+          "name": "a.daily",
+          "team": "team-a",
+          "state": "unknown",
+          "figure": {
+            "text": "",
+            "since": "2026-11-04T23:59:59.296Z"
+          },
+          "evidence": [
+            {
+              "source": "openlineage",
+              "observedAt": "2026-11-05T11:02:00Z",
+              "summary": "written by a job of team-b"
+            }
+          ],
+          "atRisk": {
+            "cause": "j-a24764287a44f950790146441604dff9"
+          },
+          "detail": {
+            "status": "Written at 4 Nov 23:59 UTC by flink, 1 row added",
+            "reason": "no job writing it has a cadence, so nothing says when the next write is due",
+            "inputs": [
+              "build",
+              "a job of team-b"
+            ],
+            "outputs": [
+              "a job of team-c",
+              "a job of team-b"
+            ]
+          }
+        },
+        {
+          "id": "d-920088bc93e275fbaa0d74de725dc3fa",
+          "role": "dataset",
+          "kind": "table",
+          "kindLabel": "ICEBERG TABLE",
+          "name": "b.shared",
+          "team": "team-b",
+          "state": "unknown",
+          "figure": {
+            "text": "",
+            "since": "2026-11-04T23:59:59.296Z"
+          },
+          "evidence": [
+            {
+              "source": "openlineage",
+              "observedAt": "2026-11-05T11:00:00Z",
+              "summary": "read by build"
+            }
+          ],
+          "detail": {
+            "status": "Written at 4 Nov 23:59 UTC by flink, 1 row added",
+            "reason": "its writes have not come at an even pace for more than 10 min",
+            "outputs": [
+              "build"
+            ]
+          }
+        },
+        {
+          "id": "d-f4f9fd34bf07210be3de072a3f08a2e5",
+          "role": "dataset",
+          "kind": "table",
+          "kindLabel": "ICEBERG TABLE",
+          "name": "free",
+          "team": "unowned",
+          "state": "unknown",
+          "evidence": [
+            {
+              "source": "openlineage",
+              "observedAt": "2026-11-05T11:00:00Z",
+              "summary": "read by build"
+            }
+          ],
+          "detail": {
+            "status": "Unknown",
+            "reason": "another team's table is judged by the catalog alone, and it was not read",
+            "outputs": [
+              "build"
+            ]
+          }
+        },
+        {
+          "id": "j-a24764287a44f950790146441604dff9",
+          "role": "job",
+          "kind": "batch",
+          "kindLabel": "SPARK",
+          "name": "build",
+          "team": "team-a",
+          "state": "failed",
+          "figure": {
+            "text": "11:00"
+          },
+          "evidence": [
+            {
+              "source": "openlineage",
+              "observedAt": "2026-11-05T11:00:00Z",
+              "summary": "run 01970000-0000-7000-8000-000000000004 failed"
+            }
+          ],
+          "detail": {
+            "status": "Failed at 5 Nov 11:00 UTC",
+            "reason": "its run gave no error message",
+            "runs": [
+              {
+                "state": "failed",
+                "durationSeconds": 0
+              }
+            ],
+            "cadence": "no cadence: 0 runs completed, and a cadence takes 5",
+            "numbers": [
+              {
+                "label": "last run",
+                "value": "01970000-0000-7000-8000-000000000004",
+                "machine": true
+              },
+              {
+                "label": "rows written",
+                "value": "7654321"
+              }
+            ],
+            "inputs": [
+              "b.shared",
+              "free"
+            ],
+            "outputs": [
+              "a.daily"
+            ]
+          }
+        },
+        {
+          "id": "b-upstream-team-b",
+          "role": "collapsed",
+          "kind": "team",
+          "kindLabel": "OTHER TEAM",
+          "name": "team-b",
+          "team": "team-b",
+          "box": {
+            "side": "upstream",
+            "continues": false
+          }
+        },
+        {
+          "id": "b-downstream-team-b",
+          "role": "collapsed",
+          "kind": "team",
+          "kindLabel": "OTHER TEAM",
+          "name": "team-b",
+          "team": "team-b",
+          "box": {
+            "side": "downstream",
+            "continues": false
+          }
+        },
+        {
+          "id": "b-downstream-team-c",
+          "role": "collapsed",
+          "kind": "team",
+          "kindLabel": "OTHER TEAM",
+          "name": "team-c",
+          "team": "team-c",
+          "box": {
+            "side": "downstream",
+            "continues": false
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "j-a24764287a44f950790146441604dff9\u003ed-996bb8fda0294b15a6b9fb64ca2d1c3a",
+          "from": "j-a24764287a44f950790146441604dff9",
+          "to": "d-996bb8fda0294b15a6b9fb64ca2d1c3a",
+          "flow": "missing"
+        },
+        {
+          "id": "d-920088bc93e275fbaa0d74de725dc3fa\u003ej-a24764287a44f950790146441604dff9",
+          "from": "d-920088bc93e275fbaa0d74de725dc3fa",
+          "to": "j-a24764287a44f950790146441604dff9",
+          "flow": "idle"
+        },
+        {
+          "id": "d-f4f9fd34bf07210be3de072a3f08a2e5\u003ej-a24764287a44f950790146441604dff9",
+          "from": "d-f4f9fd34bf07210be3de072a3f08a2e5",
+          "to": "j-a24764287a44f950790146441604dff9",
+          "flow": "idle"
+        },
+        {
+          "id": "b-upstream-team-b\u003ed-996bb8fda0294b15a6b9fb64ca2d1c3a",
+          "from": "b-upstream-team-b",
+          "to": "d-996bb8fda0294b15a6b9fb64ca2d1c3a",
+          "flow": "idle"
+        },
+        {
+          "id": "b-upstream-team-b\u003ed-920088bc93e275fbaa0d74de725dc3fa",
+          "from": "b-upstream-team-b",
+          "to": "d-920088bc93e275fbaa0d74de725dc3fa",
+          "flow": "idle"
+        },
+        {
+          "id": "d-996bb8fda0294b15a6b9fb64ca2d1c3a\u003eb-downstream-team-b",
+          "from": "d-996bb8fda0294b15a6b9fb64ca2d1c3a",
+          "to": "b-downstream-team-b",
+          "flow": "idle"
+        },
+        {
+          "id": "d-996bb8fda0294b15a6b9fb64ca2d1c3a\u003eb-downstream-team-c",
+          "from": "d-996bb8fda0294b15a6b9fb64ca2d1c3a",
+          "to": "b-downstream-team-c",
+          "flow": "idle"
+        }
+      ]
+    },
+    "changes": {
+      "catalog down": {
+        "after": 0,
+        "observedAt": "2026-11-05T12:00:00Z",
+        "hops": [
+          {
+            "id": "d-996bb8fda0294b15a6b9fb64ca2d1c3a",
+            "role": "dataset",
+            "kind": "table",
+            "kindLabel": "ICEBERG TABLE",
+            "name": "a.daily",
+            "team": "team-a",
+            "state": "unknown",
+            "figure": {
+              "text": "",
+              "since": "2026-11-05T11:01:00Z"
+            },
+            "evidence": [
+              {
+                "source": "openlineage",
+                "observedAt": "2026-11-05T11:02:00Z",
+                "summary": "written by a job of team-b"
+              }
+            ],
+            "atRisk": {
+              "cause": "j-a24764287a44f950790146441604dff9"
+            },
+            "detail": {
+              "status": "Written at 5 Nov 11:01 UTC by a job of team-b",
+              "reason": "no job writing it has a cadence, so nothing says when the next write is due; catalog unavailable: the catalog answered 500: Internal Server Error",
+              "inputs": [
+                "build",
+                "a job of team-b"
+              ],
+              "outputs": [
+                "a job of team-c",
+                "a job of team-b"
+              ],
+              "noAnswer": [
+                {
+                  "from": "catalog",
+                  "refused": false
+                }
+              ]
+            }
+          },
+          {
+            "id": "d-920088bc93e275fbaa0d74de725dc3fa",
+            "role": "dataset",
+            "kind": "table",
+            "kindLabel": "ICEBERG TABLE",
+            "name": "b.shared",
+            "team": "team-b",
+            "state": "unknown",
+            "evidence": [
+              {
+                "source": "openlineage",
+                "observedAt": "2026-11-05T11:00:00Z",
+                "summary": "read by build"
+              }
+            ],
+            "detail": {
+              "status": "Unknown",
+              "reason": "another team's table is judged by the catalog alone; catalog unavailable: the catalog answered 500: Internal Server Error",
+              "outputs": [
+                "build"
+              ],
+              "noAnswer": [
+                {
+                  "from": "catalog",
+                  "refused": false
+                }
+              ]
+            }
+          }
+        ],
+        "edges": []
+      },
+      "catalog refused": {
+        "after": 0,
+        "observedAt": "2026-11-05T12:00:00Z",
+        "hops": [
+          {
+            "id": "d-996bb8fda0294b15a6b9fb64ca2d1c3a",
+            "role": "dataset",
+            "kind": "table",
+            "kindLabel": "ICEBERG TABLE",
+            "name": "a.daily",
+            "team": "team-a",
+            "state": "unknown",
+            "figure": {
+              "text": "",
+              "since": "2026-11-05T11:01:00Z"
+            },
+            "evidence": [
+              {
+                "source": "openlineage",
+                "observedAt": "2026-11-05T11:02:00Z",
+                "summary": "written by a job of team-b"
+              }
+            ],
+            "atRisk": {
+              "cause": "j-a24764287a44f950790146441604dff9"
+            },
+            "detail": {
+              "status": "Written at 5 Nov 11:01 UTC by a job of team-b",
+              "reason": "no job writing it has a cadence, so nothing says when the next write is due; catalog unavailable: the catalog refused the request (401)",
+              "inputs": [
+                "build",
+                "a job of team-b"
+              ],
+              "outputs": [
+                "a job of team-c",
+                "a job of team-b"
+              ],
+              "noAnswer": [
+                {
+                  "from": "catalog",
+                  "refused": true
+                }
+              ]
+            }
+          },
+          {
+            "id": "d-920088bc93e275fbaa0d74de725dc3fa",
+            "role": "dataset",
+            "kind": "table",
+            "kindLabel": "ICEBERG TABLE",
+            "name": "b.shared",
+            "team": "team-b",
+            "state": "unknown",
+            "evidence": [
+              {
+                "source": "openlineage",
+                "observedAt": "2026-11-05T11:00:00Z",
+                "summary": "read by build"
+              }
+            ],
+            "detail": {
+              "status": "Unknown",
+              "reason": "another team's table is judged by the catalog alone; catalog unavailable: the catalog refused the request (401)",
+              "outputs": [
+                "build"
+              ],
+              "noAnswer": [
+                {
+                  "from": "catalog",
+                  "refused": true
+                }
+              ]
+            }
+          }
+        ],
+        "edges": []
+      }
+    }
+  },
+  "own": {
+    "journey": {
+      "root": "j-9bcdcb91593caf251a48e647828b7597",
+      "direction": "upstream",
+      "depth": 5,
+      "observedAt": "2026-11-05T00:00:00Z",
+      "hops": [
+        {
+          "id": "d-da3b0e2f92820b519707ae5638c19130",
+          "role": "dataset",
+          "kind": "table",
+          "kindLabel": "ICEBERG TABLE",
+          "name": "ingest.orders",
+          "team": "team-ingest",
+          "state": "ok",
+          "figure": {
+            "text": "written",
+            "since": "2026-11-04T23:59:59.296Z"
+          },
+          "evidence": [
+            {
+              "source": "openlineage",
+              "observedAt": "2026-11-03T12:00:00Z",
+              "summary": "written by ingest-orders"
+            }
+          ],
+          "detail": {
+            "status": "Written at 4 Nov 23:59 UTC by ingest-orders, 1 row added",
+            "inputs": [
+              "ingest-orders"
+            ],
+            "outputs": [
+              "gold-revenue-daily"
+            ]
+          }
+        },
+        {
+          "id": "d-eda1a59e636f3e5511cd63758eeb2667",
+          "role": "dataset",
+          "kind": "topic",
+          "kindLabel": "KAFKA TOPIC",
+          "name": "ingest.orders",
+          "team": "team-ingest",
+          "state": "ok",
+          "figure": {
+            "text": "lag 0"
+          },
+          "evidence": [
+            {
+              "source": "openlineage",
+              "observedAt": "2026-11-03T12:00:00Z",
+              "summary": "read by ingest-orders"
+            }
+          ],
+          "detail": {
+            "status": "Lag 0 records: ingest-orders 0",
+            "outputs": [
+              "ingest-orders"
+            ]
+          }
+        },
+        {
+          "id": "j-2900353b9f04131a29c31103aac7edf1",
+          "role": "job",
+          "kind": "stream",
+          "kindLabel": "FLINK",
+          "name": "ingest-orders",
+          "team": "team-ingest",
+          "state": "ok",
+          "figure": {
+            "text": "",
+            "since": "2026-11-04T23:59:49Z"
+          },
+          "evidence": [
+            {
+              "source": "openlineage",
+              "observedAt": "2026-11-01T00:00:00Z",
+              "summary": "run 01970000-0000-7000-8000-000000000001 started"
+            }
+          ],
+          "detail": {
+            "status": "Checkpointed at 4 Nov 23:59 UTC",
+            "runs": [
+              {
+                "state": "unknown",
+                "durationSeconds": 0
+              }
+            ],
+            "numbers": [
+              {
+                "label": "last run",
+                "value": "01970000-0000-7000-8000-000000000001",
+                "machine": true
+              },
+              {
+                "label": "restarts",
+                "value": "0"
+              }
+            ],
+            "inputs": [
+              "ingest.orders"
+            ],
+            "outputs": [
+              "ingest.orders"
+            ]
+          }
+        },
+        {
+          "id": "d-ce17680ca030445bcb10ad4826330a0e",
+          "role": "dataset",
+          "kind": "table",
+          "kindLabel": "ICEBERG TABLE",
+          "name": "gold.revenue",
+          "team": "team-sales",
+          "state": "unknown",
+          "figure": {
+            "text": "",
+            "since": "2026-11-04T02:11:00Z"
+          },
+          "evidence": [
+            {
+              "source": "openlineage",
+              "observedAt": "2026-11-04T02:11:00Z",
+              "summary": "written by gold-revenue-daily"
+            }
+          ],
+          "detail": {
+            "status": "Written at 4 Nov 02:11 UTC by gold-revenue-daily",
+            "reason": "no job writing it has a cadence, so nothing says when the next write is due",
+            "inputs": [
+              "gold-revenue-daily"
+            ],
+            "outputs": [
+              "revenue"
+            ]
+          }
+        },
+        {
+          "id": "j-a395bf391372d9025b86be81ee10e29a",
+          "role": "job",
+          "kind": "batch",
+          "kindLabel": "SPARK",
+          "name": "gold-revenue-daily",
+          "team": "team-sales",
+          "state": "unknown",
+          "evidence": [
+            {
+              "source": "openlineage",
+              "observedAt": "2026-11-04T02:11:00Z",
+              "summary": "run 01970000-0000-7000-8000-000000000004 completed"
+            }
+          ],
+          "detail": {
+            "status": "Completed at 4 Nov 02:11 UTC",
+            "reason": "2 runs completed, and a cadence takes 5",
+            "runs": [
+              {
+                "state": "ok",
+                "durationSeconds": 720
+              },
+              {
+                "state": "failed",
+                "durationSeconds": 570
+              },
+              {
+                "state": "ok",
+                "durationSeconds": 660
+              }
+            ],
+            "cadence": "no cadence: 2 runs completed, and a cadence takes 5",
+            "numbers": [
+              {
+                "label": "last run",
+                "value": "01970000-0000-7000-8000-000000000004",
+                "machine": true
+              },
+              {
+                "label": "rows written",
+                "value": "48877"
+              }
+            ],
+            "inputs": [
+              "ingest.orders"
+            ],
+            "outputs": [
+              "gold.revenue"
+            ]
+          }
+        },
+        {
+          "id": "j-9bcdcb91593caf251a48e647828b7597",
+          "role": "dashboard",
+          "kind": "dashboard",
+          "kindLabel": "DASHBOARD",
+          "name": "revenue",
+          "team": "team-sales",
+          "state": "ok",
+          "figure": {
+            "text": "viewed",
+            "since": "2026-11-04T08:30:00Z"
+          },
+          "evidence": [
+            {
+              "source": "openlineage",
+              "observedAt": "2026-11-04T08:30:00Z",
+              "summary": "run 01970000-0000-7000-8000-000000000005 completed"
+            }
+          ],
+          "detail": {
+            "status": "Viewed at 4 Nov 08:30 UTC",
+            "runs": [
+              {
+                "state": "ok",
+                "durationSeconds": 0
+              }
+            ],
+            "numbers": [
+              {
+                "label": "last run",
+                "value": "01970000-0000-7000-8000-000000000005",
+                "machine": true
+              }
+            ],
+            "inputs": [
+              "gold.revenue"
+            ]
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "j-2900353b9f04131a29c31103aac7edf1\u003ed-da3b0e2f92820b519707ae5638c19130",
+          "from": "j-2900353b9f04131a29c31103aac7edf1",
+          "to": "d-da3b0e2f92820b519707ae5638c19130",
+          "flow": "idle"
+        },
+        {
+          "id": "d-eda1a59e636f3e5511cd63758eeb2667\u003ej-2900353b9f04131a29c31103aac7edf1",
+          "from": "d-eda1a59e636f3e5511cd63758eeb2667",
+          "to": "j-2900353b9f04131a29c31103aac7edf1",
+          "flow": "idle"
+        },
+        {
+          "id": "d-da3b0e2f92820b519707ae5638c19130\u003ej-a395bf391372d9025b86be81ee10e29a",
+          "from": "d-da3b0e2f92820b519707ae5638c19130",
+          "to": "j-a395bf391372d9025b86be81ee10e29a",
+          "flow": "idle"
+        },
+        {
+          "id": "j-a395bf391372d9025b86be81ee10e29a\u003ed-ce17680ca030445bcb10ad4826330a0e",
+          "from": "j-a395bf391372d9025b86be81ee10e29a",
+          "to": "d-ce17680ca030445bcb10ad4826330a0e",
+          "flow": "idle"
+        },
+        {
+          "id": "d-ce17680ca030445bcb10ad4826330a0e\u003ej-9bcdcb91593caf251a48e647828b7597",
+          "from": "d-ce17680ca030445bcb10ad4826330a0e",
+          "to": "j-9bcdcb91593caf251a48e647828b7597",
+          "flow": "idle"
+        }
+      ]
+    },
+    "changes": {
+      "catalog down": {
+        "after": 0,
+        "observedAt": "2026-11-05T00:00:00Z",
+        "hops": [
+          {
+            "id": "d-da3b0e2f92820b519707ae5638c19130",
+            "role": "dataset",
+            "kind": "table",
+            "kindLabel": "ICEBERG TABLE",
+            "name": "ingest.orders",
+            "team": "team-ingest",
+            "state": "unknown",
+            "figure": {
+              "text": "no write"
+            },
+            "evidence": [
+              {
+                "source": "openlineage",
+                "observedAt": "2026-11-03T12:00:00Z",
+                "summary": "written by ingest-orders"
+              }
+            ],
+            "detail": {
+              "status": "Unknown",
+              "reason": "no run that writes it has completed; catalog unavailable: the catalog answered 500: Internal Server Error",
+              "inputs": [
+                "ingest-orders"
+              ],
+              "outputs": [
+                "gold-revenue-daily"
+              ],
+              "noAnswer": [
+                {
+                  "from": "catalog",
+                  "refused": false
+                }
+              ]
+            }
+          },
+          {
+            "id": "d-ce17680ca030445bcb10ad4826330a0e",
+            "role": "dataset",
+            "kind": "table",
+            "kindLabel": "ICEBERG TABLE",
+            "name": "gold.revenue",
+            "team": "team-sales",
+            "state": "unknown",
+            "figure": {
+              "text": "",
+              "since": "2026-11-04T02:11:00Z"
+            },
+            "evidence": [
+              {
+                "source": "openlineage",
+                "observedAt": "2026-11-04T02:11:00Z",
+                "summary": "written by gold-revenue-daily"
+              }
+            ],
+            "detail": {
+              "status": "Written at 4 Nov 02:11 UTC by gold-revenue-daily",
+              "reason": "no job writing it has a cadence, so nothing says when the next write is due; catalog unavailable: the catalog answered 500: Internal Server Error",
+              "inputs": [
+                "gold-revenue-daily"
+              ],
+              "outputs": [
+                "revenue"
+              ],
+              "noAnswer": [
+                {
+                  "from": "catalog",
+                  "refused": false
+                }
+              ]
+            }
+          }
+        ],
+        "edges": []
+      },
+      "catalog refused": {
+        "after": 0,
+        "observedAt": "2026-11-05T00:00:00Z",
+        "hops": [
+          {
+            "id": "d-da3b0e2f92820b519707ae5638c19130",
+            "role": "dataset",
+            "kind": "table",
+            "kindLabel": "ICEBERG TABLE",
+            "name": "ingest.orders",
+            "team": "team-ingest",
+            "state": "unknown",
+            "figure": {
+              "text": "no write"
+            },
+            "evidence": [
+              {
+                "source": "openlineage",
+                "observedAt": "2026-11-03T12:00:00Z",
+                "summary": "written by ingest-orders"
+              }
+            ],
+            "detail": {
+              "status": "Unknown",
+              "reason": "no run that writes it has completed; catalog unavailable: the catalog refused the request (401)",
+              "inputs": [
+                "ingest-orders"
+              ],
+              "outputs": [
+                "gold-revenue-daily"
+              ],
+              "noAnswer": [
+                {
+                  "from": "catalog",
+                  "refused": true
+                }
+              ]
+            }
+          },
+          {
+            "id": "d-ce17680ca030445bcb10ad4826330a0e",
+            "role": "dataset",
+            "kind": "table",
+            "kindLabel": "ICEBERG TABLE",
+            "name": "gold.revenue",
+            "team": "team-sales",
+            "state": "unknown",
+            "figure": {
+              "text": "",
+              "since": "2026-11-04T02:11:00Z"
+            },
+            "evidence": [
+              {
+                "source": "openlineage",
+                "observedAt": "2026-11-04T02:11:00Z",
+                "summary": "written by gold-revenue-daily"
+              }
+            ],
+            "detail": {
+              "status": "Written at 4 Nov 02:11 UTC by gold-revenue-daily",
+              "reason": "no job writing it has a cadence, so nothing says when the next write is due; catalog unavailable: the catalog refused the request (401)",
+              "inputs": [
+                "gold-revenue-daily"
+              ],
+              "outputs": [
+                "revenue"
+              ],
+              "noAnswer": [
+                {
+                  "from": "catalog",
+                  "refused": true
+                }
+              ]
+            }
+          }
+        ],
+        "edges": []
+      },
+      "checkpoints down, alerts refused": {
+        "after": 0,
+        "observedAt": "2026-11-05T00:00:00Z",
+        "hops": [
+          {
+            "id": "j-2900353b9f04131a29c31103aac7edf1",
+            "role": "job",
+            "kind": "stream",
+            "kindLabel": "FLINK",
+            "name": "ingest-orders",
+            "team": "team-ingest",
+            "state": "unknown",
+            "evidence": [
+              {
+                "source": "openlineage",
+                "observedAt": "2026-11-01T00:00:00Z",
+                "summary": "run 01970000-0000-7000-8000-000000000001 started"
+              }
+            ],
+            "detail": {
+              "status": "Started, with no end recorded",
+              "reason": "metrics unavailable: the metrics API answered 500: ",
+              "runs": [
+                {
+                  "state": "unknown",
+                  "durationSeconds": 0
+                }
+              ],
+              "numbers": [
+                {
+                  "label": "last run",
+                  "value": "01970000-0000-7000-8000-000000000001",
+                  "machine": true
+                },
+                {
+                  "label": "restarts",
+                  "value": "0"
+                }
+              ],
+              "inputs": [
+                "ingest.orders"
+              ],
+              "outputs": [
+                "ingest.orders"
+              ],
+              "noAnswer": [
+                {
+                  "from": "checkpoints",
+                  "refused": false
+                },
+                {
+                  "from": "alerts",
+                  "refused": true
+                }
+              ]
+            }
+          }
+        ],
+        "edges": []
+      },
+      "metrics down": {
+        "after": 0,
+        "observedAt": "2026-11-05T00:00:00Z",
+        "hops": [
+          {
+            "id": "d-eda1a59e636f3e5511cd63758eeb2667",
+            "role": "dataset",
+            "kind": "topic",
+            "kindLabel": "KAFKA TOPIC",
+            "name": "ingest.orders",
+            "team": "team-ingest",
+            "state": "unknown",
+            "evidence": [
+              {
+                "source": "openlineage",
+                "observedAt": "2026-11-03T12:00:00Z",
+                "summary": "read by ingest-orders"
+              }
+            ],
+            "detail": {
+              "status": "Unknown",
+              "reason": "metrics unavailable for ingest-orders: the metrics API answered 500: ",
+              "outputs": [
+                "ingest-orders"
+              ],
+              "noAnswer": [
+                {
+                  "from": "lag",
+                  "refused": false
+                }
+              ]
+            }
+          },
+          {
+            "id": "j-2900353b9f04131a29c31103aac7edf1",
+            "role": "job",
+            "kind": "stream",
+            "kindLabel": "FLINK",
+            "name": "ingest-orders",
+            "team": "team-ingest",
+            "state": "unknown",
+            "evidence": [
+              {
+                "source": "openlineage",
+                "observedAt": "2026-11-01T00:00:00Z",
+                "summary": "run 01970000-0000-7000-8000-000000000001 started"
+              }
+            ],
+            "detail": {
+              "status": "Started, with no end recorded",
+              "reason": "metrics unavailable: the metrics API answered 500: ",
+              "runs": [
+                {
+                  "state": "unknown",
+                  "durationSeconds": 0
+                }
+              ],
+              "numbers": [
+                {
+                  "label": "last run",
+                  "value": "01970000-0000-7000-8000-000000000001",
+                  "machine": true
+                },
+                {
+                  "label": "restarts",
+                  "value": "unavailable: the metrics API answered 500: ",
+                  "failed": true
+                }
+              ],
+              "inputs": [
+                "ingest.orders"
+              ],
+              "outputs": [
+                "ingest.orders"
+              ],
+              "noAnswer": [
+                {
+                  "from": "checkpoints",
+                  "refused": false
+                },
+                {
+                  "from": "alerts",
+                  "refused": false
+                }
+              ]
+            }
+          }
+        ],
+        "edges": []
+      },
+      "metrics refused": {
+        "after": 0,
+        "observedAt": "2026-11-05T00:00:00Z",
+        "hops": [
+          {
+            "id": "d-eda1a59e636f3e5511cd63758eeb2667",
+            "role": "dataset",
+            "kind": "topic",
+            "kindLabel": "KAFKA TOPIC",
+            "name": "ingest.orders",
+            "team": "team-ingest",
+            "state": "unknown",
+            "evidence": [
+              {
+                "source": "openlineage",
+                "observedAt": "2026-11-03T12:00:00Z",
+                "summary": "read by ingest-orders"
+              }
+            ],
+            "detail": {
+              "status": "Unknown",
+              "reason": "metrics unavailable for ingest-orders: the metrics API refused the request (403)",
+              "outputs": [
+                "ingest-orders"
+              ],
+              "noAnswer": [
+                {
+                  "from": "lag",
+                  "refused": true
+                }
+              ]
+            }
+          },
+          {
+            "id": "j-2900353b9f04131a29c31103aac7edf1",
+            "role": "job",
+            "kind": "stream",
+            "kindLabel": "FLINK",
+            "name": "ingest-orders",
+            "team": "team-ingest",
+            "state": "unknown",
+            "evidence": [
+              {
+                "source": "openlineage",
+                "observedAt": "2026-11-01T00:00:00Z",
+                "summary": "run 01970000-0000-7000-8000-000000000001 started"
+              }
+            ],
+            "detail": {
+              "status": "Started, with no end recorded",
+              "reason": "metrics unavailable: the metrics API refused the request (403)",
+              "runs": [
+                {
+                  "state": "unknown",
+                  "durationSeconds": 0
+                }
+              ],
+              "numbers": [
+                {
+                  "label": "last run",
+                  "value": "01970000-0000-7000-8000-000000000001",
+                  "machine": true
+                },
+                {
+                  "label": "restarts",
+                  "value": "unavailable: the metrics API refused the request (403)",
+                  "refused": true
+                }
+              ],
+              "inputs": [
+                "ingest.orders"
+              ],
+              "outputs": [
+                "ingest.orders"
+              ],
+              "noAnswer": [
+                {
+                  "from": "checkpoints",
+                  "refused": true
+                },
+                {
+                  "from": "alerts",
+                  "refused": true
+                }
+              ]
+            }
+          }
+        ],
+        "edges": []
+      },
+      "number down": {
+        "after": 0,
+        "observedAt": "2026-11-05T00:00:00Z",
+        "hops": [
+          {
+            "id": "j-2900353b9f04131a29c31103aac7edf1",
+            "role": "job",
+            "kind": "stream",
+            "kindLabel": "FLINK",
+            "name": "ingest-orders",
+            "team": "team-ingest",
+            "state": "ok",
+            "figure": {
+              "text": "",
+              "since": "2026-11-04T23:59:49Z"
+            },
+            "evidence": [
+              {
+                "source": "openlineage",
+                "observedAt": "2026-11-01T00:00:00Z",
+                "summary": "run 01970000-0000-7000-8000-000000000001 started"
+              }
+            ],
+            "detail": {
+              "status": "Checkpointed at 4 Nov 23:59 UTC",
+              "runs": [
+                {
+                  "state": "unknown",
+                  "durationSeconds": 0
+                }
+              ],
+              "numbers": [
+                {
+                  "label": "last run",
+                  "value": "01970000-0000-7000-8000-000000000001",
+                  "machine": true
+                },
+                {
+                  "label": "restarts",
+                  "value": "unavailable: the metrics API answered 500: ",
+                  "failed": true
+                }
+              ],
+              "inputs": [
+                "ingest.orders"
+              ],
+              "outputs": [
+                "ingest.orders"
+              ]
+            }
+          }
+        ],
+        "edges": []
+      },
+      "number refused": {
+        "after": 0,
+        "observedAt": "2026-11-05T00:00:00Z",
+        "hops": [
+          {
+            "id": "j-2900353b9f04131a29c31103aac7edf1",
+            "role": "job",
+            "kind": "stream",
+            "kindLabel": "FLINK",
+            "name": "ingest-orders",
+            "team": "team-ingest",
+            "state": "ok",
+            "figure": {
+              "text": "",
+              "since": "2026-11-04T23:59:49Z"
+            },
+            "evidence": [
+              {
+                "source": "openlineage",
+                "observedAt": "2026-11-01T00:00:00Z",
+                "summary": "run 01970000-0000-7000-8000-000000000001 started"
+              }
+            ],
+            "detail": {
+              "status": "Checkpointed at 4 Nov 23:59 UTC",
+              "runs": [
+                {
+                  "state": "unknown",
+                  "durationSeconds": 0
+                }
+              ],
+              "numbers": [
+                {
+                  "label": "last run",
+                  "value": "01970000-0000-7000-8000-000000000001",
+                  "machine": true
+                },
+                {
+                  "label": "restarts",
+                  "value": "unavailable: the metrics API refused the request (403)",
+                  "refused": true
+                }
+              ],
+              "inputs": [
+                "ingest.orders"
+              ],
+              "outputs": [
+                "ingest.orders"
+              ]
+            }
+          }
+        ],
+        "edges": []
+      }
+    }
+  }
+}

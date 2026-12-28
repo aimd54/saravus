@@ -46,11 +46,12 @@ export const FIELDS = {
     required: { status: 'string' },
     optional: {
       reason: 'string', runs: 'list:object:Run', cadence: 'string', numbers: 'list:object:Number',
-      inputs: 'list:string', outputs: 'list:string', links: 'list:object:Link',
+      inputs: 'list:string', outputs: 'list:string', links: 'list:object:Link', noAnswer: 'list:object:NoAnswer',
     },
   },
   Run: { required: { state: 'string', durationSeconds: 'int' }, optional: {} },
-  Number: { required: { label: 'string', value: 'string' }, optional: { machine: 'bool' } },
+  Number: { required: { label: 'string', value: 'string' }, optional: { machine: 'bool', refused: 'bool', failed: 'bool' } },
+  NoAnswer: { required: { from: 'string', refused: 'bool' }, optional: {} },
   Link: { required: { label: 'string', url: 'string' }, optional: {} },
   Summaries: { required: { observedAt: 'time', journeys: 'list:object:Summary' }, optional: {} },
   Summary: {
@@ -149,15 +150,19 @@ function detail(v: unknown, at: string): Detail {
     cadence: opt(o.cadence, `${at}.cadence`, str),
     numbers: list(o.numbers, `${at}.numbers`, (n, a) => {
       const no = obj(n, a, FIELDS.Number);
-      // Go omits machine when false, so it is either absent or true.
-      if (no.machine !== undefined && no.machine !== true) throw new DecodeError(`${a}.machine: expected true or nothing`);
-      return { label: str(no.label, `${a}.label`), value: str(no.value, `${a}.value`), machine: no.machine === true };
+      // Go omits these when false, so each is either absent or true.
+      for (const k of ['machine', 'refused', 'failed']) if (no[k] !== undefined && no[k] !== true) throw new DecodeError(`${a}.${k}: expected true or nothing`);
+      return { label: str(no.label, `${a}.label`), value: str(no.value, `${a}.value`), machine: no.machine === true, refused: no.refused === true, failed: no.failed === true };
     }),
     inputs: list(o.inputs, `${at}.inputs`, str),
     outputs: list(o.outputs, `${at}.outputs`, str),
     links: list(o.links, `${at}.links`, (l, a) => {
       const lo = obj(l, a, FIELDS.Link);
       return { label: str(lo.label, `${a}.label`), url: str(lo.url, `${a}.url`) };
+    }),
+    noAnswer: list(o.noAnswer, `${at}.noAnswer`, (n, a) => {
+      const no = obj(n, a, FIELDS.NoAnswer);
+      return { from: str(no.from, `${a}.from`), refused: bool(no.refused, `${a}.refused`) };
     }),
   };
 }

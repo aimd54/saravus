@@ -84,7 +84,7 @@ export function useJourney(id: string, direction: Direction, depth: number, tran
     const set = (f: (l: Live) => Live) => setState((s) => ({ key, live: f(s.key === key ? s.live : LOADING) }));
     const path = `/api/v1/journeys/${encodeURIComponent(id)}`;
     const load = () => {
-      void ask(path + q, decodeJourney, t.current.fetch).then((r) => {
+      void ask(`${path}${q}&marks=1`, decodeJourney, t.current.fetch).then((r) => {
         if (closed) return;
         // Nothing more is asked without a session. A journey stays on
         // screen, for the person to log in when they choose.
@@ -153,7 +153,7 @@ export function useJourney(id: string, direction: Direction, depth: number, tran
       set((l) => ({ ...l, status: 'failed', message: e instanceof Error ? e.message : String(e) }));
     };
     const follow = () => {
-      const s = new t.current.EventSource(`${path}/live${q}&changes=1`);
+      const s = new t.current.EventSource(`${path}/live${q}&changes=1&marks=1`);
       es = s;
       // The journey as this connection has told it, and its changes so far.
       let built: Journey | undefined;

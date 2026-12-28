@@ -114,7 +114,7 @@ func judge(h *journey.Hop, v health.Verdict) {
 	if v.Figure != (journey.Figure{}) {
 		h.Figure = &v.Figure
 	}
-	h.Detail.Status, h.Detail.Reason = v.Status, v.Reason
+	h.Detail.Status, h.Detail.Reason, h.Detail.NoAnswer = v.Status, v.Reason, v.NoAnswer
 }
 
 // called is the name a viewer reads for the job of a dataset's link.
@@ -333,7 +333,7 @@ func (s *Source) read(ctx context.Context, v view.Viewer, now time.Time, d *draw
 					if lag.Err != nil && !l.Full {
 						// The API's own message can quote the question, and
 						// the job's name with it.
-						lag.Err = errNoLag
+						lag.Err, lag.Miss = errNoLag, health.Unsaid
 					}
 					names, lags = append(names, called(l)), append(lags, lag)
 				}

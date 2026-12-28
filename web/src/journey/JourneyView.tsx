@@ -32,6 +32,7 @@ function walkedTo(j: Journey, hop: string): boolean {
 const ENDED = {
   gone: 'The freeze has ended: the journey could not be read again.',
   hop: 'The freeze has ended: a hop it showed is no longer in the journey.',
+  refused: 'The freeze has ended: reading a value it showed is now refused.',
   part: 'The freeze has ended: part of what it showed is no longer in the journey.',
 };
 

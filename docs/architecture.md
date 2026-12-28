@@ -844,6 +844,14 @@ it is `unknown`, with the reason in its figure. An edge's flow is `idle`,
 object: its `side` of the root, `upstream` or `downstream`, and whether it
 `continues`.
 
+The detail of a card lists its live reads that have no answer in `noAnswer`:
+`[{"from":"catalog","refused":true}]`. `from` is `checkpoints`, `alerts`,
+`lag` or `catalog`. A refused read is listed even where the reason on the card
+does not mention it, and `refused` is false for one that failed. A number whose
+read has no answer has `"refused":true` or `"failed":true`. All are sent only
+to a client that adds `marks=1` to the address, on either route
+([ADR-0041](adr/0041-a-refused-read-ends-a-freeze.md)).
+
 Times travel as absolute instants. The interface measures relative times
 against the journey's `observedAt`, so a journey reads the same however
 late it is drawn. `web` judges a journey at the time its graph was last
@@ -1363,15 +1371,19 @@ freeze ends when it lacks:
 - a hop, a box or an edge
 - a hop's name or team, or a name among its inputs and outputs
 - the figure, the evidence, the detail, the runs, the cadence, the numbers or
-  the links of a card, when none are left
+  the links of a card, when none are left, but for a figure that is gone
+  because its live read failed
 - the failure reason, unless the hop's state changed too
 - hops counted beyond a card, or the way on through a box
 
-It ends too when the server answers that the journey is gone or refuses it.
-The page then shows the live state and says that the freeze ended because a
-hop, or another part, is no longer in the journey. It cannot tell a hop that
-left the journey from one the person may no longer see. A value that is
-replaced by another counts as a change and does not end the freeze.
+It ends too when the server answers that the journey is gone or refuses it,
+and when a live read is refused whose answer the view may show
+([ADR-0041](adr/0041-a-refused-read-ends-a-freeze.md)). The page then shows
+the live state and says that the freeze ended because reading a value is now
+refused, or because a hop, or another part, is no longer in the journey. It
+cannot tell a hop that left the journey from one the person may no longer
+see. A value that is replaced by another counts as a change and does not end
+the freeze.
 
 Another root, direction or depth, or opening or closing a box, ends the
 freeze as well. So does following a hop's link to its own journey, and Back
