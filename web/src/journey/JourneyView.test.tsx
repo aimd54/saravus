@@ -3,7 +3,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Transport } from '../api/useJourney';
@@ -54,13 +54,17 @@ function Routed({ over }: { over: Transport }) {
 const view = (over: Transport = transport) => render(<MotionProvider><Routed over={over} /></MotionProvider>);
 const at = (search: string) => history.replaceState(null, '', `/journey/daily-revenue-dashboard?${search}`);
 
-/** Runs the page's pending work until its cards are drawn. It counts turns of
- *  the event loop, not time, so a busy machine only makes it slower. */
-const drawn = async (container: HTMLElement) => {
-  while (container.querySelector('[data-hop]') === null) {
+/** Runs the page's pending work until get finds something, and returns it. It
+ *  counts turns of the event loop, not time, so a busy machine only makes it
+ *  slower. */
+const until = async <T,>(get: () => T | null | undefined | false): Promise<T> => {
+  for (;;) {
+    const found = get();
+    if (found) return found;
     await act(() => new Promise<void>((next) => { setTimeout(next); }));
   }
 };
+const drawn = (container: HTMLElement) => until(() => container.querySelector('[data-hop]'));
 
 beforeEach(() => history.replaceState(null, '', '/journey/daily-revenue-dashboard?direction=upstream&depth=5'));
 
@@ -143,7 +147,7 @@ it('replaces the history entry on a change, and remembers the journey for the ra
   await userEvent.click(screen.getByRole('button', { name: 'Both' }));
   expect(location.search).toContain('direction=both');
   expect(history.length).toBe(entries);
-  await waitFor(() => expect(sessionStorage.getItem('saravus.lastJourney')).toContain('direction=both'));
+  await until(() => sessionStorage.getItem('saravus.lastJourney')?.includes('direction=both'));
 });
 
 it('keeps the journey on screen while the store cannot be reached', async () => {
@@ -157,7 +161,7 @@ it('keeps the journey on screen while the store cannot be reached', async () => 
   expect(container.querySelectorAll('[data-hop]')).toHaveLength(9);
   // The stream's failed event, as the server sends when the store goes.
   act(() => FakeSource.last.emit('failed', '{"error":"the store cannot be reached","status":503}'));
-  expect(await screen.findByText(/The store cannot be reached\. Showing the journey as observed at/)).toBeInTheDocument();
+  expect(await until(() => screen.queryByText(/The store cannot be reached\. Showing the journey as observed at/))).toBeInTheDocument();
   expect(container.querySelectorAll('[data-hop]')).toHaveLength(9);
 });
 
@@ -167,7 +171,7 @@ it('says the store cannot be reached when there is no journey yet', async () => 
     EventSource: FakeSource as unknown as typeof EventSource,
   };
   view(t);
-  expect(await screen.findByText('The store cannot be reached; trying again.')).toBeInTheDocument();
+  expect(await until(() => screen.queryByText('The store cannot be reached; trying again.'))).toBeInTheDocument();
 });
 
 it('says when it is the identity provider that cannot be reached', async () => {
@@ -176,7 +180,7 @@ it('says when it is the identity provider that cannot be reached', async () => {
     EventSource: FakeSource as unknown as typeof EventSource,
   };
   view(t);
-  expect(await screen.findByText('The identity provider cannot be reached; trying again.')).toBeInTheDocument();
+  expect(await until(() => screen.queryByText('The identity provider cannot be reached; trying again.'))).toBeInTheDocument();
 });
 
 it('offers to log in again when the session ends, to come back to the cards as they are', async () => {
@@ -189,7 +193,7 @@ it('offers to log in again when the session ends, to come back to the cards as t
   await drawn(container);
   expect(container.querySelectorAll('[data-hop]')).toHaveLength(9);
   act(() => FakeSource.last.emit('failed', '{"error":"log in first","status":401}'));
-  const link = await screen.findByRole('link', { name: 'Log in again' });
+  const link = await until(() => screen.queryByRole('link', { name: 'Log in again' }));
   expect(link.closest('.sv-banner')).toHaveTextContent(/^Your session has ended\. Showing the journey as observed at .+\. Log in again$/);
   expect(screen.queryByText(/Connection lost/)).toBeNull();
   expect(container.querySelectorAll('[data-hop]')).toHaveLength(9);
@@ -389,7 +393,7 @@ describe('a frozen view', () => {
     await nine(container);
     freeze();
     act(() => FakeSource.last.emit('failed', '{"error":"log in first","status":401}'));
-    expect(await screen.findByRole('link', { name: 'Log in again' })).toBeInTheDocument();
+    expect(await until(() => screen.queryByRole('link', { name: 'Log in again' }))).toBeInTheDocument();
     expect(screen.getByText(/^Frozen\./)).toBeInTheDocument();
   });
 
@@ -408,7 +412,7 @@ describe('a frozen view', () => {
     await nine(container);
     freeze();
     act(() => FakeSource.last.emit('failed', JSON.stringify({ error: 'no', status })));
-    expect(await screen.findByText('The freeze has ended: the journey could not be read again.')).toBeInTheDocument();
+    expect(await until(() => screen.queryByText('The freeze has ended: the journey could not be read again.'))).toBeInTheDocument();
     expect(screen.getByText(words)).toBeInTheDocument();
     expect(container.querySelector('[data-hop]')).toBeNull();
     expect(screen.queryByText(/^Frozen\./)).toBeNull();
@@ -419,7 +423,7 @@ describe('a frozen view', () => {
     await nine(container);
     freeze();
     act(() => FakeSource.last.emit('failed', '{"error":"the source failed","status":500}'));
-    expect(await screen.findByText('The journey could not be loaded: no answer')).toBeInTheDocument();
+    expect(await until(() => screen.queryByText('The journey could not be loaded: no answer'))).toBeInTheDocument();
     expect(screen.getByText(/^Frozen\./)).toBeInTheDocument();
     expect(container.querySelectorAll('[data-hop]')).toHaveLength(9);
   });
@@ -524,7 +528,7 @@ it('keeps the link of a hop past a box while its data is old, and the next journ
   const before = FakeSource.last;
   fireEvent.click(screen.getByRole('link', { name: 'journey of logistics.parcel_scans' }));
   expect(location.pathname).toBe('/journey/logistics-parcel-scans');
-  await waitFor(() => expect(FakeSource.last).not.toBe(before));
+  await until(() => FakeSource.last !== before);
   await drawn(container);
   expect(old()).toBeNull();
   alive();
@@ -561,9 +565,12 @@ describe('a group of hops', () => {
   const wire = (n: number) => JSON.stringify(readersOf(n));
   const members = () => document.querySelectorAll('[data-member]');
   const group = () => new URLSearchParams(location.search).getAll('group');
+  // By its label: a query by role reads the style of every card at each turn.
+  const shown = (label: string) => until(() => screen.queryByLabelText(label, { selector: 'button' }));
+  const unfolded = (hop: string) => until(() => document.querySelector(`.react-flow__node[data-id="${hop}"] [data-unfolded="true"]`));
   const show = async () => {
-    fireEvent.click(await screen.findByRole('button', { name: 'show the 13 jobs' }));
-    await waitFor(() => expect(members()).toHaveLength(13));
+    fireEvent.click(await shown('show the 13 jobs'));
+    await until(() => members().length === 13);
   };
 
   it('is opened by the address, which a press and Esc write in place of the entry', async () => {
@@ -574,10 +581,10 @@ describe('a group of hops', () => {
     unmount();
     // Loaded again from the same address.
     view(transportOf(wire(13)));
-    await waitFor(() => expect(members()).toHaveLength(13));
+    await until(() => members().length === 13);
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(group()).toEqual([]);
-    await waitFor(() => expect(members()).toHaveLength(0));
+    await until(() => members().length === 0);
     expect(history.length).toBe(entries);
   });
 
@@ -586,7 +593,8 @@ describe('a group of hops', () => {
     await show();
     const from = location.search;
     fireEvent.click(members()[0]!.querySelector('.sv-name')!);
-    fireEvent.click(await screen.findByRole('button', { name: 'Full history' }));
+    await unfolded('job-00');
+    fireEvent.click(screen.getByRole('button', { name: 'Full history' }));
     const back = safeReturn(new URLSearchParams(location.search).get('from'), 'x');
     expect(back).toContain(from.slice(from.indexOf('group=')));
     expect(back).toContain('open=job-00');
@@ -595,37 +603,37 @@ describe('a group of hops', () => {
   it('that the address names wrongly is ignored', async () => {
     at('direction=both&group=ffffffff&group=%20');
     view(transportOf(wire(13)));
-    expect(await screen.findByRole('button', { name: 'show the 13 jobs' })).toBeInTheDocument();
+    expect(await shown('show the 13 jobs')).toBeInTheDocument();
     expect(members()).toHaveLength(0);
   });
 
   it('has a card of its own for a member that open names', async () => {
     at('direction=both&open=job-07');
     view(transportOf(wire(13)));
-    await waitFor(() => expect(document.querySelector('.react-flow__node[data-id="job-07"] [data-unfolded="true"]')).not.toBeNull());
+    await unfolded('job-07');
     expect(screen.getByRole('button', { name: 'show the 13 jobs' })).toBeInTheDocument();
   });
 
   it('opens, turns and closes on a frozen journey, which stays frozen', async () => {
     view(transportOf(wire(13)));
-    await screen.findByRole('button', { name: 'show the 13 jobs' });
+    await shown('show the 13 jobs');
     freeze();
     await show();
     fireEvent.click(screen.getByRole('button', { name: 'next' }));
     fireEvent.click(screen.getByRole('button', { name: 'close' }));
-    await screen.findByRole('button', { name: 'show the 13 jobs' });
+    await shown('show the 13 jobs');
     expect(screen.getByRole('button', { name: 'resume' })).toBeInTheDocument();
   });
 
   it('that loses a member ends the freeze, closed as it is, and one that gains one does not', async () => {
     view(transportOf(wire(14)));
-    await screen.findByRole('button', { name: 'show the 14 jobs' });
+    await shown('show the 14 jobs');
     freeze();
     act(() => FakeSource.last.emit('journey', wire(15)));
     expect(screen.getByText(/Newer data is available/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'show the 14 jobs' })).toBeInTheDocument();
     act(() => FakeSource.last.emit('journey', wire(13)));
     expect(screen.getByText('The freeze has ended: a hop it showed is no longer in the journey.')).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: 'show the 13 jobs' })).toBeInTheDocument();
+    expect(await shown('show the 13 jobs')).toBeInTheDocument();
   });
 });
