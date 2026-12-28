@@ -55,6 +55,11 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       {{- if eq $role "intake" }}
+      # A lost DNS query is sent again after 2 seconds, within the 5 that a
+      # fetch of an issuer's keys may take.
+      dnsConfig:
+        options:
+          - {name: timeout, value: "2"}
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
@@ -97,7 +102,8 @@ spec:
             httpGet: {path: /healthz, port: http}
             periodSeconds: 10
             timeoutSeconds: 5
-          # Ready means started, whether or not Postgres answers.
+          # Ready means started, whether or not Postgres answers. For intake it
+          # means too that it has its issuers' keys, or has waited 30 seconds.
           readinessProbe:
             httpGet: {path: /readyz, port: http}
             periodSeconds: 3

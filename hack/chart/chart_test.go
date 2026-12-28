@@ -156,6 +156,11 @@ func TestPods(t *testing.T) {
 			want(t, "the strategy", at(t, d, "spec", "strategy", "rollingUpdate"), parse(t, `{maxSurge: 1, maxUnavailable: 0}`))
 			want(t, "before stopping", at(t, c, "lifecycle"), parse(t, `{preStop: {sleep: {seconds: 5}}}`))
 			want(t, "the grace period", at(t, pod, "terminationGracePeriodSeconds"), 30)
+			var dns any
+			if role == "intake" {
+				dns = parse(t, `{options: [{name: timeout, value: "2"}]}`)
+			}
+			want(t, "the resolver's options", pod.(object)["dnsConfig"], dns)
 			want(t, "liveness", at(t, c, "livenessProbe", "httpGet"), parse(t, `{path: /healthz, port: http}`))
 			want(t, "readiness", at(t, c, "readinessProbe", "httpGet"), parse(t, `{path: /readyz, port: http}`))
 			want(t, "the database's variable", at(t, c, "env", 0, "name"), "SARAVUS_DATABASE_URL")
