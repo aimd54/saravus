@@ -331,7 +331,7 @@ func (k *keeper) name(ctx context.Context) bool {
 		k.load.left[r] = struct{}{}
 	}
 	if k.first() {
-		k.graph.Name(owners)
+		k.graph.Name(owners, k.s.topic)
 	}
 	k.load.named = true
 	return true

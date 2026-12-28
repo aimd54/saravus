@@ -17,6 +17,7 @@ import (
 	"github.com/aimd54/saravus/internal/graph"
 	"github.com/aimd54/saravus/internal/health"
 	"github.com/aimd54/saravus/internal/journey"
+	"github.com/aimd54/saravus/internal/lineage"
 	"github.com/aimd54/saravus/internal/owner"
 	"github.com/aimd54/saravus/internal/store"
 	"github.com/aimd54/saravus/internal/view"
@@ -47,6 +48,14 @@ func (s *Source) sort(datasets []store.Dataset) {
 			datasets[i].Topic = topic
 		}
 	}
+}
+
+// topic tells by a dataset's name alone whether it is a topic.
+func (s *Source) topic(d lineage.Ref) bool {
+	if topic, _, ok := s.kinds.Of(d.String()); ok {
+		return topic
+	}
+	return store.TopicByName(d)
 }
 
 // datasetLabel is the kind of a dataset, and what its card calls it. The

@@ -255,6 +255,9 @@ type Dataset struct {
 	FirstSeen, LastSeen time.Time
 }
 
+// TopicByName reports whether a dataset's namespace is Kafka's.
+func TopicByName(r lineage.Ref) bool { return strings.HasPrefix(r.Namespace, "kafka://") }
+
 // Job is a recorded job. Team is fixed by the first event, or when that one
 // named none, by the first from its sender that did. FirstSeen is exact,
 // LastSeen a minute.

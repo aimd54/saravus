@@ -30,13 +30,16 @@ func (g *Graph) Apply(refs []store.HopRef, h store.Hops) {
 }
 
 // Name holds each hop of owners by its name and its team alone, until it is
-// applied. Edges reach it from the hops applied before it.
-func (g *Graph) Name(owners map[store.HopRef]string) {
+// applied. topic tells by a dataset's name whether it is one. Edges reach a
+// hop from the hops applied before it.
+func (g *Graph) Name(owners map[store.HopRef]string, topic func(lineage.Ref) bool) {
 	refs, nodes := make([]store.HopRef, 0, len(owners)), make([]*node, 0, len(owners))
 	for r, team := range owners {
-		n := datasetNode(store.Dataset{Ref: r.Ref, Team: team})
+		var n *node
 		if r.Kind == store.JobHop {
 			n = unreadNode(g.rules, store.Job{Ref: r.Ref, Team: team})
+		} else {
+			n = datasetNode(store.Dataset{Ref: r.Ref, Team: team, Topic: topic(r.Ref)})
 		}
 		n.bare = true
 		refs, nodes = append(refs, r), append(nodes, n)

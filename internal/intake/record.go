@@ -98,7 +98,7 @@ func (h *handler) record(s sender.Sender, stated string, e lineage.Event, raw []
 // does not depend on the configured kinds, which web applies when it reads.
 func (h *handler) dataset(ref lineage.Ref) store.Dataset {
 	ref = h.o.Aliases.Resolve(ref)
-	return store.Dataset{Ref: ref, Team: h.o.Owners.DatasetTeam(ref), Topic: strings.HasPrefix(ref.Namespace, "kafka://")}
+	return store.Dataset{Ref: ref, Team: h.o.Owners.DatasetTeam(ref), Topic: store.TopicByName(ref)}
 }
 
 // kind reads the job type facet: a dashboard by its job type, a stream by

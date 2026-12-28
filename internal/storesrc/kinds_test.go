@@ -5,8 +5,10 @@ package storesrc_test
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -16,8 +18,11 @@ import (
 
 	"github.com/aimd54/saravus/internal/config"
 	"github.com/aimd54/saravus/internal/health"
+	"github.com/aimd54/saravus/internal/intake"
 	"github.com/aimd54/saravus/internal/journey"
 	"github.com/aimd54/saravus/internal/lineage"
+	"github.com/aimd54/saravus/internal/owner"
+	"github.com/aimd54/saravus/internal/sender"
 	"github.com/aimd54/saravus/internal/store"
 	"github.com/aimd54/saravus/internal/store/memory"
 	"github.com/aimd54/saravus/internal/store/storetest"
@@ -265,5 +270,123 @@ func TestTheKindOfADatasetNotReadYet(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// workloads takes a token for the namespace of the workload that sent it.
+type workloads struct{}
+
+func (workloads) Verify(_ context.Context, raw string) (sender.Sender, error) {
+	return sender.Sender{Issuer: "https://issuer.internal", Subject: raw, Kind: sender.Workload, Namespace: raw}, nil
+}
+
+// lateInto is a store with what intake records of a job of team b, which
+// wrote d every day until three days ago, and one of team a, which read it an
+// hour ago and wrote a table. Both datasets are team a's.
+func lateInto(t *testing.T, d lineage.Ref) (st store.Store, out lineage.Ref) {
+	t.Helper()
+	rules, err := owner.Compile(config.Ownership{Workloads: []config.Pattern{{Match: "team-[ab]", Team: "$0"}}, Datasets: []config.Pattern{{Match: "^", Team: "team-a"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, out = memory.New(), lineage.Ref{Namespace: "iceberg://lakehouse", Name: "a.out"}
+	h := intake.New(intake.Options{Verifier: workloads{}, Owners: rules, Store: st, Log: slog.New(slog.DiscardHandler),
+		MaxBytes: 1 << 20, Rate: 1000, Burst: 1000, Now: func() time.Time { return boardNow }})
+	n := 0
+	send := func(team, job, typ string, at time.Time, sets string) {
+		body := fmt.Sprintf(`{"eventType":%q,"eventTime":%q,"producer":"https://producer.internal",
+			"schemaURL":"https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent",
+			"run":{"runId":%q},"job":{"namespace":%q,"name":%q},%s}`, typ, at.Format(time.RFC3339), storetest.RunID(n), team, job, sets)
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/lineage", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Authorization", "Bearer "+team)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusOK {
+			t.Fatalf("intake answered %d %s", w.Code, w.Body)
+		}
+	}
+	run := func(team, job string, at time.Time, sets string) {
+		n++
+		send(team, job, "START", at.Add(-time.Minute), sets)
+		send(team, job, "COMPLETE", at, sets)
+	}
+	named := func(r lineage.Ref) string { return fmt.Sprintf(`[{"namespace":%q,"name":%q}]`, r.Namespace, r.Name) }
+	for day := 12; day >= 3; day-- {
+		run("team-b", "fill", boardNow.AddDate(0, 0, -day), `"inputs":[],"outputs":`+named(d))
+	}
+	run("team-a", "use", boardNow.Add(-time.Hour), `"inputs":`+named(d)+`,"outputs":`+named(out))
+	return st, out
+}
+
+// A late write puts what lies behind a table at risk, and never what lies
+// behind a topic, whether or not the dataset's row was read. Its writer is of
+// another team, so that the dataset alone can be the cause.
+func TestTheRiskBehindADatasetNotReadYet(t *testing.T) {
+	topic := lineage.Ref{Namespace: "kafka://kafka.internal:9092", Name: "a.orders"}
+	table := lineage.Ref{Namespace: "iceberg://lakehouse", Name: "a.orders"}
+	queue := lineage.Ref{Namespace: "amqp://rabbitmq.internal:5672", Name: "a.orders"}
+	for _, tc := range []struct {
+		name  string
+		d     lineage.Ref
+		kinds []config.DatasetKind
+		kind  journey.Kind
+	}{
+		{"a topic", topic, nil, journey.KindTopic},
+		{"a table", table, nil, journey.KindTable},
+		{"a queue, none configured", queue, nil, journey.KindTable},
+		{"a queue configured as a topic", queue, []config.DatasetKind{{Match: `amqp://.*`, Kind: "topic"}}, journey.KindTopic},
+		{"Kafka configured as a table", topic, []config.DatasetKind{{Match: `kafka://.*`, Kind: "table"}}, journey.KindTable},
+	} {
+		for _, read := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, read %v", tc.name, read), func(t *testing.T) {
+				kinds, err := config.CompileKinds(tc.kinds)
+				if err != nil {
+					t.Fatal(err)
+				}
+				recorded, out := lateInto(t, tc.d)
+				synctest.Test(t, func(t *testing.T) {
+					st := &heavy{Store: recorded, rows: true, jobs: func(r store.HopRef) bool { return r.Ref == tc.d }}
+					st.on.Store(!read)
+					s := storesrc.New(st, health.Defaults(), time.Hour, func() time.Time { return boardNow }).WithKinds(kinds)
+					c, stop := context.WithCancel(ctx)
+					done := make(chan struct{})
+					go func() { defer close(done); s.Keep(c, slog.New(slog.DiscardHandler)) }()
+					defer func() { stop(); <-done }()
+					time.Sleep(2 * time.Minute)
+
+					j, err := s.Journey(ctx, ofA, storesrc.DatasetID(tc.d), journey.Downstream, 1)
+					if err != nil {
+						t.Fatal(err)
+					}
+					i := slices.IndexFunc(j.Hops, func(h journey.Hop) bool { return h.Name == tc.d.Name })
+					if i < 0 {
+						t.Fatal("the dataset is not drawn")
+					}
+					if h := j.Hops[i]; h.Kind != tc.kind || (h.KindLabel == "DATASET") != (!read && tc.kinds == nil) {
+						t.Errorf("drawn as a %s %q, want a %s", h.Kind, h.KindLabel, tc.kind)
+					}
+					// The dataset is one step further up than what is drawn.
+					j, err = s.Journey(ctx, ofA, storesrc.DatasetID(out), journey.Upstream, 1)
+					if err != nil {
+						t.Fatal(err)
+					}
+					seen := 0
+					for _, h := range j.Hops {
+						if h.Name != "use" && h.Name != out.Name {
+							t.Errorf("%s is drawn", h.Name)
+							continue
+						}
+						seen++
+						if atRisk := h.AtRisk != nil; atRisk != (tc.kind == journey.KindTable) {
+							t.Errorf("%s is at risk: %v, behind a %s", h.Name, atRisk, tc.kind)
+						}
+					}
+					if seen != 2 {
+						t.Errorf("%d hops drawn, want the job and its table", seen)
+					}
+				})
+			})
+		}
 	}
 }

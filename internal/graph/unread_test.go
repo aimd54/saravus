@@ -28,7 +28,7 @@ func (l *lake) partly(read, outlined []store.HopRef) *Graph {
 	for r, j := range l.jobs {
 		owners[jobRef(r)] = j.Team
 	}
-	g.Name(owners)
+	g.Name(owners, store.TopicByName)
 	g.Apply(read, l.hops(read))
 	h := l.hops(outlined)
 	h.Runs = nil
