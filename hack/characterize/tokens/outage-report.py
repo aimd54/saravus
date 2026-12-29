@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 """Prints, for each fault of an engine, the events that arrived, those
 the client gave up after an answer, and what the driver timed; and checks
 the outcomes against outage.txt.

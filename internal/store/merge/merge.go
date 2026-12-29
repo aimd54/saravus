@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package merge folds accepted events into rows. The memory store keeps the
 // rows; the Postgres store folds a group of events into one row each before

@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Command identity logs a person in to Keycloak as a client that
 // authenticates with a Kubernetes ServiceAccount token, puts each token

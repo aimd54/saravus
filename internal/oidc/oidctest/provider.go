@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package oidctest runs an identity provider in process for tests. Its
 // answers are Keycloak's recorded ones (internal/fixtures/identity), with

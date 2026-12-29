@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package answers_test checks what a Prometheus API and an Iceberg REST
 // catalog were recorded answering (hack/characterize/answers), and pins

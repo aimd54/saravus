@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { passing } from './edges';

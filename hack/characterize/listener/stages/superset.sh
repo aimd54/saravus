@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 # shellcheck shell=bash
 #
 # A dashboard with two charts, a chart outside it and SQL Lab, each opened

@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package iceberg reads a table's snapshots from an Iceberg REST catalog
 // and tells its writes from its rewrites.

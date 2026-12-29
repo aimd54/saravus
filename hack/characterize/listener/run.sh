@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # Records what Trino sends through its HTTP event listener: writes and
 # failures from its own client and from an Airflow task, and reads from

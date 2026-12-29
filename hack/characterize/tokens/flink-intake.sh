@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 # shellcheck shell=bash
 #
 # Three jobs on one cluster, with detached job tracking on and checkpoint

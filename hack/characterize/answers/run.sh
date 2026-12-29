@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # Records what a Prometheus API and an Iceberg REST catalog answer while a
 # stream runs: Flink writes ingest.orders for two minutes, VictoriaMetrics

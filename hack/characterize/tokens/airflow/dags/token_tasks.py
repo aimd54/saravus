@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 """One task that waits until the driver creates /control/airflow-STEP, so
 that the token can change between a run's START and COMPLETE events."""
 

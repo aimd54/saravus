@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package demo is a scripted source of journeys, for documentation
 // screenshots and for working on the interface without a cluster. It holds

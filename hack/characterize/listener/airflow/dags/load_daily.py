@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 """One write to Trino. The first try divides by zero and the second
 succeeds."""
 

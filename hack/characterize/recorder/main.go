@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Command recorder saves every request it receives, byte for byte, with a
 // description beside it, and answers 200. The first segment of the path

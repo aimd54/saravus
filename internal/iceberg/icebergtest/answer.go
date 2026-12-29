@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package icebergtest builds an Iceberg REST catalog's answer for a table
 // from its history, for tests that need one the recordings lack.

@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 import { CalendarClock, ChartColumn, Lock, Repeat, Rows3, Table2, type LucideIcon } from 'lucide-react';
 import type { Kind } from '../api/types';

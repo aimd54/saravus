@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # Pulls images that are not here yet, so that docker run finds them:
 # pull.sh IMAGE... Asks again only when the registry limits, fails or

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # Runs saravus relay beside a real Trino that authenticates its users,
 # with a real intake and Postgres behind it, and checks the rows that

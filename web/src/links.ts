@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 /** Whether a link to another tool may be shown: an absolute address without
  *  a user, over https, or over http to this machine. */

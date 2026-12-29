@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // A river that winds as an S from its source to its destination. The river
 // takes the current text colour, the destination the accent.

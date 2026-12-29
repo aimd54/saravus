@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package replay sends events again to an intake, from files, so that a
 // gap left by an outage can be filled. Events go through intake's own

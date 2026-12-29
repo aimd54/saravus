@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # The archives and checksums.txt of a release. hack/release/build.sh runs it
 # once the other files are made, and goreleaser publishes nothing: the

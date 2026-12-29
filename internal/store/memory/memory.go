@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package memory is a store held in memory, for tests and the demo. It
 // follows the same contract as Postgres, including its microsecond

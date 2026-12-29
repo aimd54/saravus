@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package graph holds the recorded hops and edges in an index, and draws
 // from it the part a viewer sees around one hop. What a viewer sees is

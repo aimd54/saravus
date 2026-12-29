@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package health judges hops from what was recorded about them. It reads
 // nothing itself: callers pass the runs and the time. A hop is ok only on

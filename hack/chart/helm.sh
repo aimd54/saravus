@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # Runs the pinned helm in a container, with the repository read-only as its
 # directory: helm.sh ARGUMENTS... Without KUBECONFIG_FILE it has no network.

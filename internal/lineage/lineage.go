@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package lineage reads OpenLineage events. Each body is checked against
 // the specification's JSON schema, embedded from spec 2-0-2, then decoded

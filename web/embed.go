@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package web holds the built interface, embedded into the binary. Vite
 // builds it into dist/app; before make web has run, it is empty.

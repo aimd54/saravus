@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package intake receives OpenLineage events: it authenticates the
 // sender, limits its rate, checks the event, names its teams and records

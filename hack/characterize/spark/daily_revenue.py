@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 """Sums one day's orders from ingest.orders into gold.revenue. With "fail"
 as its second argument it raises an error while the job runs."""
 

@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package owner names the team behind a job or a dataset. A workload's
 // jobs belong to the team of its namespace, whatever the event says; a

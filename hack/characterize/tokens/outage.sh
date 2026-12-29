@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 # shellcheck shell=bash
 #
 # What each engine's client does while intake answers 503 or 429, or

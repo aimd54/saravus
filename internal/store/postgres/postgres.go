@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package postgres is the store in Postgres. Events are applied in groups, each
 // in one transaction, which also writes the hops it changed to a list that other

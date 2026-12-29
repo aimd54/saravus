@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # What make chart-e2e installs; it gives the image's tag itself.
 image: {repository: saravus-chart, pullPolicy: Never}

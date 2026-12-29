@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Command issuer signs the short-lived ServiceAccount tokens that the
 // engines send to intake. Its key exists only in the run's directory.

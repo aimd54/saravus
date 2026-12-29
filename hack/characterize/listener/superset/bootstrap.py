@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 """The Trino database, one dataset on lake.sales.daily, a dashboard with
 two charts, and one chart outside it."""
 

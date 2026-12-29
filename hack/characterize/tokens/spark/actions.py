@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 """Runs one action per step in a single application. Each step waits until
 the driver creates /control/spark-STEP, then writes the seconds it took to
 /control/spark-STEP.done. The step stop also ends the application, right

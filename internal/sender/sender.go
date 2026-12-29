@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package sender verifies the tokens senders present. Each token is
 // checked offline against its issuer's published keys: signature,

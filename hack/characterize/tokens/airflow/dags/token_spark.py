@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 """Two Spark jobs, one after the other. Airflow adds its own transport
 settings to the first, which has none; the second has the provider's."""
 

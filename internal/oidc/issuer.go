@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package oidc talks to OpenID Connect issuers. Issuer verifies the tokens
 // one of them signs, whoever presents them: senders at intake, or people

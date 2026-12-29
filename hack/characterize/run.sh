@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # Records what each engine sends through OpenLineage over a small run of
 # the scenario, then writes the recordings into internal/fixtures/recorded

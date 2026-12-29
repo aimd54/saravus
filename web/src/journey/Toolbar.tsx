@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 import { Pause, Play, RefreshCw, Snowflake } from 'lucide-react';
 import type { Direction, Hop } from '../api/types';

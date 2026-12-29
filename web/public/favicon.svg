@@ -1,5 +1,5 @@
 <!-- Copyright The saravus Authors -->
-<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
   <style>path{stroke:#1e1f21;fill:none}rect{fill:#1e1f21}rect.to{fill:#5e48c8}@media (prefers-color-scheme:dark){path{stroke:#e9edf2}rect{fill:#e9edf2}rect.to{fill:#a29dfc}}</style>
   <path d="M9 25H19.5A4.5 4.5 0 0 0 19.5 16H12.5A4.5 4.5 0 0 1 12.5 7H23" stroke-width="3.2"/>

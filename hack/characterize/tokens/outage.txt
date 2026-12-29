@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # What arrives, as job:TYPE, when intake fails for 4 or 18 seconds from
 # the first request: ENGINE/FAULT-SECONDS, the events that arrived and

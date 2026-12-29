@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package store records lineage: datasets, jobs, the edges between them,
 // runs, and recent raw events. Postgres holds it in production; an

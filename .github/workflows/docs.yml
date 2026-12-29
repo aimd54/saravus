@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 
 # Markdown linting, split out from the CI workflow so that documentation
 # changes do not drag the Go and interface builds and tests along with them.

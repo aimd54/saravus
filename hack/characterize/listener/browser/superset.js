@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 //
 // Opens one page of Superset as a person would and prints, as JSON, the
 // status and any error of each answer that carried a query's result.

@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # The saravus image: one static binary with the interface embedded. The
 # interface and the binary are built on the machine's own platform and the

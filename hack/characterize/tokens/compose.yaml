@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # One engine at a time, and what receives its events: the capture server,
 # saravus's intake with its Postgres, the recorder, or a server that fails.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # Checks a built image: check-image.sh IMAGE VERSION. Each container runs
 # as the image's own user with a read-only root and no capability.

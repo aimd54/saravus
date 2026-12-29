@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package storesrc draws journeys from the store. Each hop carries what
 // was recorded about it as dated evidence, and the state the health rules

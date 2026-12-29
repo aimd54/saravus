@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # What relay.sh adds to ../compose.yaml: the relay in Trino's network
 # namespace, as in one pod, and an intake there too, since the relay sends

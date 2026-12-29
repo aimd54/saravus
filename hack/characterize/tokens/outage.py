@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 """Stands in for intake while it fails. The file DIR/fault holds
 "NAME KIND SECONDS": from the first request after it changes, KIND's
 failure lasts SECONDS, then requests are accepted again. KIND is 503 or

@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Command gennotice builds NOTICE from the modules linked into the released
 // binaries. Run it via `make notice`; `make notice-check` fails when the

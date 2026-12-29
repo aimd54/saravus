@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 """Appends one line per request to a file: the engine the path names, the
 Authorization header, and the event's type, job and run. The tokens it sees
 are dummy strings; it answers 201 to every request."""

@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # Keycloak with no feature flag, importing realm.json, and the two
 # ServiceAccounts whose tokens the driver presents. run.sh fills in the

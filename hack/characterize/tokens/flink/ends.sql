@@ -1,5 +1,5 @@
 -- Copyright The saravus Authors
--- SPDX-License-Identifier: Apache-2.0
+-- SPDX-License-Identifier: AGPL-3.0-only
 --
 -- Three streaming jobs: one runs until it is cancelled, one divides by
 -- zero on its first row, and one finishes after ten rows, one a second.

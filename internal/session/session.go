@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package session keeps who is logged in to web. The browser holds a
 // random session ID in a cookie; tokens and groups stay in memory, and a

@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package view holds the rule for what a person sees of a graph that
 // several teams share. It reads nothing itself: callers pass the hops, the

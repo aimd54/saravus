@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 /** The hops' IDs along the path: each after those that feed it, and in the
  *  order given where the path does not say. A cycle, which a box can make,

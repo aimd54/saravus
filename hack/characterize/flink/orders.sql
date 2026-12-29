@@ -1,5 +1,5 @@
 -- Copyright The saravus Authors
--- SPDX-License-Identifier: Apache-2.0
+-- SPDX-License-Identifier: AGPL-3.0-only
 --
 -- Streams the topic orders into the Iceberg table ingest.orders.
 CREATE CATALOG lake WITH (

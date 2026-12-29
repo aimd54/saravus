@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # Airflow with its OpenLineage and Trino providers pinned.
 ARG AIRFLOW_IMAGE

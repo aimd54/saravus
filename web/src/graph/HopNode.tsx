@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 import { Handle, Position, useViewportStore, type Node, type NodeProps } from '@xyflow/react';
 import type { Hop } from '../api/types';

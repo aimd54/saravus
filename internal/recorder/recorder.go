@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package recorder saves events in groups. Whoever brings an event waits
 // until it is saved, and each worker saves whatever is waiting for it

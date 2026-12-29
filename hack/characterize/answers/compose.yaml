@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # Laid over ../compose.yaml by run.sh: Flink reports its metrics for
 # VictoriaMetrics to scrape, and vmalert writes alert states back to it.

@@ -1,5 +1,5 @@
 -- Copyright The saravus Authors
--- SPDX-License-Identifier: Apache-2.0
+-- SPDX-License-Identifier: AGPL-3.0-only
 --
 -- Streams the topic orders into ingest.orders and divides by zero on the
 -- first one.

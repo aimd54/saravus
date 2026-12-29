@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # Two workers, for intake's replicas to spread over. The default network
 # plugin of kind enforces network policies.

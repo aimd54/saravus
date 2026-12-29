@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # What saravus finds in the cluster: Postgres behind a certificate of a
 # private authority, and one pod in each namespace that tries to connect.

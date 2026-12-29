@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Command gate stops the release of a commit unless the repository is public,
 // the tag is a version, the commit is on main, and every check of the list

@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 import { getBezierPath, type Edge, type EdgeProps } from '@xyflow/react';
 import type { Flow } from '../api/types';

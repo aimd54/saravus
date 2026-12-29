@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 """The daily revenue job: one Spark submission per day, scheduled from
 CHAR_START with catch-up, so the first run records scheduled runs. The day
 comes from run_after, since a run triggered by hand has no logical date."""

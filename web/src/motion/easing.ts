@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // The two easings, as functions for the layout tween; CSS uses the
 // same curves through --sv-ease-out and --sv-ease-in.

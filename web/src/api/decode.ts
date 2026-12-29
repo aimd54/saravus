@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Strict decoders for the API's documents. A field the Go side does not
 // send is refused, so a change on one side fails the contract test on the

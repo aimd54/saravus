@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # Runs the Go tests tagged postgres against the server SARAVUS_TEST_POSTGRES
 # names or, without one, a throwaway Postgres in a container, which it then

@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package relay turns what Trino's HTTP event listener says of ended
 // queries into OpenLineage events, and sends them to intake with its own

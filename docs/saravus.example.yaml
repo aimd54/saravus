@@ -1,5 +1,5 @@
 # Copyright The saravus Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: AGPL-3.0-only
 #
 # An example configuration for saravus intake and web. The database URL is not
 # here: it is read from SARAVUS_DATABASE_URL.

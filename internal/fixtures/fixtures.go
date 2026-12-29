@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Package fixtures holds OpenLineage events written by hand from the
 // specification, for what no engine was recorded sending: a dashboard,

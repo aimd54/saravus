@@ -1,5 +1,5 @@
 // Copyright The saravus Authors
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: AGPL-3.0-only
 
 /** Where the browser goes, in one object so that tests can watch it.
  *  leaving is true from a logout on, unless it fails. */
