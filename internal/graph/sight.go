@@ -230,14 +230,15 @@ func (s *sight) order(hops []int32) {
 
 // bad reports whether what is recorded of a visible hop makes it late or
 // failed, as health.Rules judges it: a table once a job writing it is past
-// due, which only one that has completed a run can be, and another team's
-// never.
+// due, which only one that has completed a run can be. Another team's table
+// never is, nor one known by its name alone, whose other writers may not be
+// known yet.
 func (s *sight) bad(i int32) bool {
 	h := s.at(i)
 	if h.job != nil {
 		return h.failed || s.now > s.judged(h).late
 	}
-	if h.dataset.Topic || s.class(i) != view.Full {
+	if h.bare || h.dataset.Topic || s.class(i) != view.Full {
 		return false
 	}
 	rows := slices.ContainsFunc(h.in, func(e end) bool { return !s.faded(e) && s.at(e.to).rows })

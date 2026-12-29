@@ -319,9 +319,10 @@ func lateInto(t *testing.T, d lineage.Ref) (st store.Store, out lineage.Ref) {
 	return st, out
 }
 
-// A late write puts what lies behind a table at risk, and never what lies
-// behind a topic, whether or not the dataset's row was read. Its writer is of
-// another team, so that the dataset alone can be the cause.
+// A late write puts what lies behind a table at risk once the table's row was
+// read, and never what lies behind a topic. It does so whether or not the
+// dataset is drawn. Its writer is of another team, so that the dataset alone
+// can be the cause.
 func TestTheRiskBehindADatasetNotReadYet(t *testing.T) {
 	topic := lineage.Ref{Namespace: "kafka://kafka.internal:9092", Name: "a.orders"}
 	table := lineage.Ref{Namespace: "iceberg://lakehouse", Name: "a.orders"}
@@ -366,24 +367,28 @@ func TestTheRiskBehindADatasetNotReadYet(t *testing.T) {
 					if h := j.Hops[i]; h.Kind != tc.kind || (h.KindLabel == "DATASET") != (!read && tc.kinds == nil) {
 						t.Errorf("drawn as a %s %q, want a %s", h.Kind, h.KindLabel, tc.kind)
 					}
-					// The dataset is one step further up than what is drawn.
-					j, err = s.Journey(ctx, ofA, storesrc.DatasetID(out), journey.Upstream, 1)
-					if err != nil {
-						t.Fatal(err)
-					}
-					seen := 0
-					for _, h := range j.Hops {
-						if h.Name != "use" && h.Name != out.Name {
-							t.Errorf("%s is drawn", h.Name)
-							continue
+					// The dataset is two steps up: not drawn, then drawn.
+					for depth, drawn := range map[int][]string{1: {"use", out.Name}, 2: {"use", out.Name, tc.d.Name}} {
+						j, err = s.Journey(ctx, ofA, storesrc.DatasetID(out), journey.Upstream, depth)
+						if err != nil {
+							t.Fatal(err)
 						}
-						seen++
-						if atRisk := h.AtRisk != nil; atRisk != (tc.kind == journey.KindTable) {
-							t.Errorf("%s is at risk: %v, behind a %s", h.Name, atRisk, tc.kind)
+						var names []string
+						for _, h := range j.Hops {
+							if h.Role == journey.RoleCollapsed {
+								continue
+							}
+							names = append(names, h.Name)
+							want := read && tc.kind == journey.KindTable && h.Name != tc.d.Name
+							if atRisk := h.AtRisk != nil; atRisk != want {
+								t.Errorf("depth %d: %s is at risk: %v, want %v", depth, h.Name, atRisk, want)
+							}
 						}
-					}
-					if seen != 2 {
-						t.Errorf("%d hops drawn, want the job and its table", seen)
+						slices.Sort(names)
+						slices.Sort(drawn)
+						if !slices.Equal(names, drawn) {
+							t.Errorf("depth %d: %v are drawn, want %v", depth, names, drawn)
+						}
 					}
 				})
 			})

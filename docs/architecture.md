@@ -983,9 +983,10 @@ from the list of changes
   taken 40 seconds in all, the hops not read yet are read without their runs,
   within 15 seconds, and the graph is drawn. A job is then `unknown` since its
   runs have not been read yet, and so is a table it writes, unless a job that
-  reports rows makes it late. An edge of that job shows nobody another hop
-  for longer than `health.fadeAfter`, and stays between two hops the viewer
-  sees anyway.
+  reports rows makes it late. A table known by its name alone is `unknown`
+  and puts nothing at risk, drawn or not, since some of its writers may not be
+  known yet. An edge of a job not read yet shows nobody another hop for longer
+  than `health.fadeAfter`, and stays between two hops the viewer sees anyway.
 - An edge is held once both its ends are, with the teams they had when the
   edge was read. Until then it waits for the end that changed.
 
