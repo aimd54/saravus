@@ -1,7 +1,7 @@
 // Copyright The saravus Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { List, LogOut, Moon, Search, Sun, Waypoints } from 'lucide-react';
+import { CodeXml, List, LogOut, Moon, Search, Sun, Waypoints } from 'lucide-react';
 import { useState } from 'react';
 import { logOut } from '../api/session';
 import type { Me } from '../api/types';
@@ -41,7 +41,9 @@ export function Rail({ route, me }: { route: Route; me?: Me }) {
         disabled={!last} onClick={() => last && navigate(last)}><Waypoints size={17} aria-hidden="true" /></button>
       <button type="button" aria-label="Journeys" aria-current={route.name === 'home' ? 'page' : undefined}
         onClick={() => navigate('/')}><List size={17} aria-hidden="true" /></button>
-      <button type="button" className="sv-rail-theme" aria-label={theme === 'dark' ? 'Light theme' : 'Dark theme'} onClick={flip}>
+      <a href="/source" className="sv-rail-source" aria-label="Source code" title="Source code" target="_blank" rel="noreferrer">
+        <CodeXml size={17} aria-hidden="true" /></a>
+      <button type="button" aria-label={theme === 'dark' ? 'Light theme' : 'Dark theme'} onClick={flip}>
         {theme === 'dark' ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
       </button>
       {me && (

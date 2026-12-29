@@ -23,6 +23,7 @@ import (
 	"github.com/aimd54/saravus/internal/journey"
 	"github.com/aimd54/saravus/internal/oidc/oidctest"
 	"github.com/aimd54/saravus/internal/session"
+	"github.com/aimd54/saravus/internal/version"
 	"github.com/aimd54/saravus/internal/view"
 )
 
@@ -143,6 +144,9 @@ func TestNothingRecordedIsServedWithoutASession(t *testing.T) {
 		if res, body := g.get(t, path); res.StatusCode != http.StatusFound || res.Header.Get("Location") != to || body != "" || res.Header.Get("Cache-Control") != "no-store" {
 			t.Errorf("%s: %d to %q, %q", path, res.StatusCode, res.Header.Get("Location"), body)
 		}
+	}
+	if res, _ := g.get(t, "/source"); res.StatusCode != http.StatusFound || res.Header.Get("Location") != version.Source() {
+		t.Errorf("/source: %d to %q, want the source code", res.StatusCode, res.Header.Get("Location"))
 	}
 	for _, path := range []string{"/healthz", "/readyz", "/assets/app.js", "/auth/logged-out"} {
 		res, _ := g.get(t, path)

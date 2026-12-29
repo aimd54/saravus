@@ -73,6 +73,19 @@ func TestHopLinks(t *testing.T) {
 	}
 }
 
+func TestSourceURL(t *testing.T) {
+	if u, err := sourceURL(""); err != nil || u != "" {
+		t.Fatalf("without a file: %q, %v", u, err)
+	}
+	path := filepath.Join(t.TempDir(), "saravus.yaml")
+	if err := os.WriteFile(path, []byte("sourceURL: https://git.internal/saravus\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if u, err := sourceURL(path); err != nil || u != "https://git.internal/saravus" {
+		t.Fatalf("from the file: %q, %v", u, err)
+	}
+}
+
 func TestLiveReader(t *testing.T) {
 	if r, within, err := liveReader("", time.Second); r != nil || within != 0 || err != nil {
 		t.Fatalf("without a file: %v %v %v", r, within, err)

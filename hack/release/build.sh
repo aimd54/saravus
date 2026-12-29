@@ -33,6 +33,8 @@ case "${1:?usage: build.sh snapshot|TAG}" in
   *) die "neither snapshot nor a tag" ;;
 esac
 export RELEASE_VERSION="$version"
+RELEASE_COMMIT="$(git describe --always --dirty --exclude='*')"
+export RELEASE_COMMIT
 date="$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ)"
 # Every binary comes from the toolchain that the Dockerfile names.
 go="$(sed -nE 's/^FROM .*golang:([0-9.]+)-alpine@.*/\1/p' Dockerfile)"
@@ -94,7 +96,7 @@ done
 [[ "$(wc -l <"$FILES/checksums.txt")" == 8 ]] || die "checksums.txt names $(wc -l <"$FILES/checksums.txt") files, want 8"
 host="$(go env GOHOSTARCH)"
 tar -xzf "$FILES/saravus_${version}_linux_$host.tar.gz" -C "$RUN/try"
-want="saravus $version (commit $(git rev-parse --short HEAD), built $date)"
+want="saravus $version (commit $RELEASE_COMMIT, built $date)"
 got="$("$RUN/try/saravus" version)"
 [[ "$got" == "$want" ]] || die "the archive's binary says '$got', want '$want'"
 

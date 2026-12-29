@@ -40,6 +40,9 @@ type Config struct {
 	Metrics   Metrics   `yaml:"metrics"`
 	Catalog   Catalog   `yaml:"catalog"`
 	Links     []Link    `yaml:"links"`
+	// SourceURL is where the interface's link to the source code goes; empty
+	// means the commit the binary was built from.
+	SourceURL string `yaml:"sourceURL"`
 	// Login is nil when web has no login.
 	Login *Login `yaml:"login"`
 	// Relay is nil in a file that configures no relay.
@@ -462,6 +465,12 @@ func (c Config) validate() error {
 		}
 		if s.JWKSTokenFile != "" && s.JWKSURL == "" {
 			add("%s: jwksTokenFile requires jwksURL, the only address the token is sent to", at)
+		}
+	}
+	if c.SourceURL != "" {
+		u, err := url.Parse(c.SourceURL)
+		if err != nil || u.Host == "" || u.User != nil || u.Scheme != "https" && u.Scheme != "http" {
+			add("sourceURL: not an http or https address without a user")
 		}
 	}
 	errs = append(errs, c.validateActsFor()...)

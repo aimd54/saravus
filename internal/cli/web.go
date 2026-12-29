@@ -62,6 +62,10 @@ func newWebCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			source, err := sourceURL(cfgPath)
+			if err != nil {
+				return err
+			}
 			log := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), nil))
 			login, err := webLogin(cfgPath, log)
 			if err != nil {
@@ -91,7 +95,7 @@ func newWebCmd() *cobra.Command {
 			if reader != nil {
 				src.Reading(reader, within)
 			}
-			o := server.Options{Ready: src.Ready, Alive: alive, Login: login, Stream: m.Streams()}
+			o := server.Options{Ready: src.Ready, Alive: alive, Login: login, Source: source, Stream: m.Streams()}
 			if login == nil {
 				o.Viewer = func(context.Context) view.Viewer { return view.Everything() }
 			}
@@ -109,7 +113,7 @@ func newWebCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&cfgPath, "config", "", "the configuration file, for its health, metrics, catalog, links, login and ownership sections and the kinds of its datasets section")
+	f.StringVar(&cfgPath, "config", "", "the configuration file, for its health, metrics, catalog, links, login and ownership sections, its sourceURL and the kinds of its datasets section")
 	f.StringVar(&addr, "addr", "127.0.0.1:8080", "address to listen on")
 	metricsAddr = metricsFlag(cmd)
 	f.DurationVar(&refresh, "refresh", 15*time.Second, "how often open views are refreshed when no event arrives; above 5m, a quiet view says that its data is old")
@@ -157,6 +161,16 @@ func datasetKinds(path string) (config.Kinds, error) {
 		return config.Kinds{}, err
 	}
 	return config.CompileKinds(c.Datasets.Kinds)
+}
+
+// sourceURL reads where the source code is from the file at path; empty when
+// it does not say.
+func sourceURL(path string) (string, error) {
+	if path == "" {
+		return "", nil
+	}
+	c, err := config.Load(path)
+	return c.SourceURL, err
 }
 
 // webLogin prepares the login the file at path describes; nil without one.

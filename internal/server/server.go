@@ -5,6 +5,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/aimd54/saravus/internal/journey"
 	"github.com/aimd54/saravus/internal/session"
+	"github.com/aimd54/saravus/internal/version"
 	"github.com/aimd54/saravus/internal/view"
 )
 
@@ -52,6 +54,9 @@ type Options struct {
 	// Login, when set, says who is asking in place of Viewer, and every page
 	// and API request needs a session.
 	Login *session.Manager
+	// Source is where /source leads, the source code of what runs; that of
+	// the binary's own commit when empty.
+	Source string
 	// Stream, when set, is told of each live stream that shows its journey,
 	// and gives what to call when it ends.
 	Stream func() (end func())
@@ -117,6 +122,12 @@ func New(src Source, ui fs.FS, log *slog.Logger, o Options) http.Handler {
 			}
 		}
 		fmt.Fprintln(w, "ok")
+	})
+	// Open to everybody, as the interface's files are.
+	source := cmp.Or(o.Source, version.Source())
+	mux.HandleFunc("GET /source", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, source, http.StatusFound)
 	})
 	mux.HandleFunc("GET /api/v1/journeys", s.known(s.summaries))
 	mux.HandleFunc("GET /api/v1/journeys/{id}", s.known(s.journey))

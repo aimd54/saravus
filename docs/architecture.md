@@ -561,8 +561,8 @@ to log in again; any other goes to log in at once. Both come back to the
 same URL, which names the unfolded cards. A tab that logs out tells the
 browser's other tabs over a `BroadcastChannel`, and each leaves, to be told
 that it is logged out. A 401 in such a browser carries `"loggedOut": true`,
-on which a page leaves too, its journey included. `/healthz`, `/readyz` and the interface's files
-stay open; they hold nothing recorded.
+on which a page leaves too, its journey included. `/healthz`, `/readyz`,
+`/source` and the interface's files stay open; they hold nothing recorded.
 
 The session's cookie, `__Host-saravus`, holds 32 random bytes and is
 HttpOnly, Secure and `SameSite=Lax`. When `publicURL` is http on a
@@ -814,10 +814,15 @@ the journeys differs.
 |---|---|
 | `GET /healthz` | `ok` as plain text |
 | `GET /readyz` | `ok`; for `web`, 503 until the graph is first loaded |
+| `GET /source` | a redirect to the source code: `sourceURL`, or the binary's own commit |
 | `GET /api/v1/journeys` | the home view: dashboards and end tables, worst first |
 | `GET /api/v1/journeys/{id}` | one journey as JSON |
 | `GET /api/v1/journeys/{id}/live` | the same journey as Server-Sent Events |
 | `GET /api/v1/hops/{id}/history` | one hop's full history, newest run first |
+
+The rail's "Source code" link opens `/source`, so another `sourceURL` needs
+no new build of the interface. A binary built from a tree with uncommitted
+changes, or without git, names no commit and leads to the repository alone.
 
 Any other path under `/api/` answers 404 as JSON. Every other path serves
 the interface: a file from the build if one matches, else `index.html`,

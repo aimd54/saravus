@@ -17,7 +17,7 @@ lint-docs: ## Lint the Markdown files
 BINARY  ?= saravus
 MODULE  := github.com/aimd54/saravus
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
+COMMIT  ?= $(shell git describe --always --dirty --exclude='*' 2>/dev/null || echo none)
 DATE    ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS := -s -w \
 	-X $(MODULE)/internal/version.version=$(VERSION) \

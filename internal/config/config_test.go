@@ -415,3 +415,26 @@ func TestActsForRefuses(t *testing.T) {
 		t.Errorf("one ServiceAccount name under two issuers: %v", err)
 	}
 }
+
+func TestTheSourceURL(t *testing.T) {
+	for in, ok := range map[string]bool{
+		"https://git.internal/data/saravus/-/tree/v1": true,
+		"http://git.internal/saravus.tar.gz":          true,
+		"javascript:alert(1)":                         false,
+		"ftp://git.internal/saravus":                  false,
+		"//git.internal/saravus":                      false,
+		"git.internal/saravus":                        false,
+		"https:///saravus":                            false,
+		"https://reader:s3cret@git.internal/saravus":  false,
+	} {
+		c, err := config.Parse([]byte("sourceURL: " + in))
+		switch {
+		case ok && (err != nil || c.SourceURL != in):
+			t.Errorf("%s: %q, %v", in, c.SourceURL, err)
+		case !ok && (err == nil || !strings.Contains(err.Error(), "sourceURL")):
+			t.Errorf("%s: err %v, want it refused", in, err)
+		case !ok && strings.Contains(err.Error(), "s3cret"):
+			t.Errorf("the refusal holds the password: %v", err)
+		}
+	}
+}

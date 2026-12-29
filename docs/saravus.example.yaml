@@ -274,6 +274,12 @@ links:
     match: 'dashboards/(?:.+ \()?([0-9]+)\)?'
     url: https://superset.internal/superset/dashboard/$1/
 
+# Where the "Source code" link of the interface goes: an http or https
+# address. Without it the link goes to the commit the binary was built from,
+# in saravus's repository. If you run a modified saravus, give the address of
+# your own source here. Everybody who reaches web can read it.
+# sourceURL: https://git.internal/data/saravus/-/tree/our-version
+
 # Who may see what: web logs people in through an OpenID Connect provider
 # and shows each person their teams' hops. Without this section web has no
 # login and shows everything to whoever reaches it.

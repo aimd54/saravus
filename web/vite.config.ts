@@ -55,7 +55,7 @@ export default defineConfig({
     assetsInlineLimit: 0,
     license: { fileName: licences },
   },
-  server: { proxy: { '/api': 'http://127.0.0.1:8080', '/auth': 'http://127.0.0.1:8080' } },
+  server: { proxy: { '/api': 'http://127.0.0.1:8080', '/auth': 'http://127.0.0.1:8080', '/source': 'http://127.0.0.1:8080' } },
   test: {
     environment: 'jsdom',
     setupFiles: ['src/test/setup.ts'],

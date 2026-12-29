@@ -17,7 +17,7 @@ builds:
     ldflags:
       - -s -w
       - -X github.com/aimd54/saravus/internal/version.version={{ .Version }}
-      - -X github.com/aimd54/saravus/internal/version.commit={{ .ShortCommit }}
+      - -X github.com/aimd54/saravus/internal/version.commit={{ .Env.RELEASE_COMMIT }}
       - -X github.com/aimd54/saravus/internal/version.date={{ .CommitDate }}
     mod_timestamp: '{{ .CommitTimestamp }}'
 

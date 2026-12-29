@@ -52,6 +52,13 @@ it('switches the theme and keeps the choice', async () => {
   expect(screen.getByRole('button', { name: 'Light theme' })).toBeInTheDocument();
 });
 
+it('links to the source code, with a login and without', () => {
+  const { rerender } = render(<Rail route={{ name: 'home' }} />);
+  expect(screen.getByRole('link', { name: 'Source code' })).toHaveAttribute('href', '/source');
+  rerender(<Rail route={{ name: 'home' }} me={{ name: 'alice', teams: [], admin: false }} />);
+  expect(screen.getByRole('link', { name: 'Source code' })).toHaveAttribute('href', '/source');
+});
+
 it('shows nobody and no logout without a login', () => {
   render(<Rail route={{ name: 'home' }} />);
   expect(screen.queryByRole('button', { name: /Log out/ })).toBeNull();

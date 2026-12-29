@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/aimd54/saravus/internal/journey"
+	"github.com/aimd54/saravus/internal/version"
 	"github.com/aimd54/saravus/internal/view"
 )
 
@@ -723,6 +724,24 @@ func TestApp(t *testing.T) {
 	}
 	res, _ = get(t, s.URL+"/")
 	wantSecure(t, "/", res)
+}
+
+// The link to the source is followed by nobody here: it leaves the machine.
+func TestSourceLeadsToTheSourceCode(t *testing.T) {
+	stay := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for given, want := range map[string]string{"": version.Source(), "https://git.internal/saravus": "https://git.internal/saravus"} {
+		s := httptest.NewServer(New(&fake{}, ui, slog.New(slog.DiscardHandler), Options{Source: given}))
+		res, err := stay.Get(s.URL + "/source")
+		s.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if to := res.Header.Get("Location"); res.StatusCode != http.StatusFound || to != want || res.Header.Get("Cache-Control") != "no-store" {
+			t.Errorf("with %q: %d to %q, want %q", given, res.StatusCode, to, want)
+		}
+		wantSecure(t, "/source", res)
+	}
 }
 
 func wantSecure(t *testing.T, path string, res *http.Response) {
