@@ -94,6 +94,10 @@ notice: ## Regenerate NOTICE from the modules linked into the binary
 notice-check: ## Fail if NOTICE no longer matches the module graph
 	go run ./hack/gennotice -check
 
+.PHONY: headers-check
+headers-check: ## Fail if a file lacks the licence header of its folder, or a licence text changed
+	go run ./hack/headers
+
 .PHONY: test
 test: ## Run the Go tests with the race detector
 	go test -race -timeout 10m ./...
@@ -160,7 +164,7 @@ characterize-relay: ## Check saravus relay beside a real Trino (Docker; a few mi
 	hack/characterize/listener/relay.sh
 
 .PHONY: check
-check: fmt-check vet lint tidy-check notice-check test test-postgres alerts-check chart-check senders-check web-check embed-check lint-docs ## Every local gate; CI runs the same
+check: fmt-check vet lint tidy-check notice-check headers-check test test-postgres alerts-check chart-check senders-check web-check embed-check lint-docs ## Every local gate; CI runs the same
 
 PLAYWRIGHT_IMAGE := mcr.microsoft.com/playwright:v1.64.1-noble
 

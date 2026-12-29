@@ -27,7 +27,7 @@
 ## Building and testing
 
 - `make check` runs every gate: formatting, vet, lint, tidiness, the
-  attribution file, Go tests, the interface's lint, type check, tests
+  attribution file, licence headers, Go tests, the interface's lint, type check, tests
   and build, the embedded fonts' licences, and the Markdown lint.
 - `make check` also runs `make test-postgres`, which starts Postgres in
   a container pinned by digest, runs the tests tagged `postgres`, and
@@ -171,10 +171,24 @@ join the list, or a test fails.
 
 ## Source headers
 
-Source files, workflows and the Makefile start with:
+Source files, workflows and the Makefile start with these two lines, after a
+shebang or a doctype:
 
     Copyright The saravus Authors
+    SPDX-License-Identifier: AGPL-3.0-only
+
+In `senders/`, `charts/` and `alerts/` the second one is:
+
     SPDX-License-Identifier: Apache-2.0
+
+The migrations up to 0012 keep Apache-2.0 too, since a file that a release has
+never changes.
+
+`make headers-check`, a part of `make check`, fails on a header that is
+missing or not that of its folder. Files that hold no comments, such as JSON,
+that are generated, or that a program recorded need none. `hack/headers` lists
+the kinds of file with a header and without; a new kind fails until it is in
+one of the lists. Third-party files keep their own notices.
 
 ## Decisions
 

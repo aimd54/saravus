@@ -170,7 +170,7 @@ jobs:
       # module cache this job already has, and a dependency bump is the event
       # that makes NOTICE incomplete.
       - name: Format, vet, tidy, attribution, unit tests
-        run: make fmt-check vet tidy-check notice-check test
+        run: make fmt-check vet tidy-check notice-check headers-check test
       - name: Check and test the alert rules
         run: make alerts-check
       # The interface is built and checked in the web job, so this step
