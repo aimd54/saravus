@@ -9,6 +9,17 @@
 - Linear history: rebase, never merge.
 - `make check` passes on every commit.
 
+## What is accepted
+
+- Issues, about any part.
+- Changes to `senders/`, `charts/` and `alerts/`, under Apache-2.0. The
+  sign-off is enough.
+- Changes to the rest are not accepted for now. It is under the AGPL, and may
+  be offered under a commercial licence too one day, which takes the right to
+  license all of it. Open an issue that describes the change instead.
+
+[LICENSING.md](LICENSING.md) says what is under which licence.
+
 ## Layout
 
 - `cmd/saravus`: the binary.
