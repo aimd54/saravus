@@ -14,4 +14,5 @@ home: https://github.com/aimd54/saravus
 sources:
   - https://github.com/aimd54/saravus
 annotations:
+  # Of the chart. The application is under AGPL-3.0-only.
   artifacthub.io/license: Apache-2.0

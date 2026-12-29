@@ -7,7 +7,7 @@ changes only through a new record superseding it.
 | Record | Title | Status |
 |---|---|---|
 | [0001](0001-one-go-binary.md) | One Go binary with the interface embedded | accepted |
-| [0002](0002-interface-stack.md) | The interface stack | accepted |
+| [0002](0002-interface-stack.md) | The interface stack | accepted, superseded in part by 0042 |
 | [0003](0003-journey-api.md) | The journey API, JSON with Server-Sent Events | accepted, extended by 0008, 0020 and 0041 |
 | [0004](0004-openlineage-intake.md) | OpenLineage intake | accepted, superseded in part by 0023 |
 | [0005](0005-the-store.md) | The store, in Postgres and in memory | accepted, superseded in part by 0010, 0021, 0023, 0026 and 0028, extended by 0018, 0027, 0034 and 0035 |
@@ -29,7 +29,7 @@ changes only through a new record superseding it.
 | [0021](0021-the-change-list.md) | Changes are a list in Postgres, read once a second | accepted, superseded in part by 0022 |
 | [0022](0022-the-graph-in-memory.md) | The graph is kept in memory | accepted, superseded in part by 0026 and 0029 |
 | [0023](0023-a-run-is-its-job-and-its-id.md) | A run is its job and its ID | accepted |
-| [0024](0024-the-image-and-releases.md) | One small image, and releases that can be checked | accepted |
+| [0024](0024-the-image-and-releases.md) | One small image, and releases that can be checked | accepted, extended by 0042 |
 | [0025](0025-metrics-that-name-nobody.md) | Metrics on an address of their own, naming nobody | accepted |
 | [0026](0026-upgrades-one-release-at-a-time.md) | Ready means started, and upgrades go one release at a time | accepted, extended by 0040 |
 | [0027](0027-dates-to-the-minute.md) | Jobs and datasets are dated to the minute | accepted |
@@ -47,3 +47,4 @@ changes only through a new record superseding it.
 | [0039](0039-a-migration-lets-go-of-a-table.md) | A migration lets go of a table it cannot have | accepted |
 | [0040](0040-keys-before-the-first-event.md) | Intake fetches the issuers' keys before its first event | accepted |
 | [0041](0041-a-refused-read-ends-a-freeze.md) | A refused read ends a freeze | accepted |
+| [0042](0042-the-agpl.md) | saravus is under the AGPL, what others load is not | accepted |

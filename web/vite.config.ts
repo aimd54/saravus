@@ -13,9 +13,10 @@ const files = (pkg: string) => fileURLToPath(new URL(`./node_modules/${pkg}/file
 const licences = 'licenses.md';
 
 // Vite's licence file covers the packages scripts import; this adds the
-// package of every font the build emits, and fails without its licence.
-const fontLicences = (): Plugin => ({
-  name: 'saravus:font-licences',
+// package of every font the build emits, and fails without its licence. It
+// adds the GPL, the licence of the two elkjs offers that saravus uses.
+const moreLicences = (): Plugin => ({
+  name: 'saravus:more-licences',
   apply: 'build',
   generateBundle: {
     order: 'post',
@@ -35,13 +36,15 @@ const fontLicences = (): Plugin => ({
         const { version, license } = JSON.parse(read('package.json')) as { version: string; license: string };
         text += `\n## ${pkg} - ${version} (${license})\n\n${read('LICENSE').trim()}\n`;
       }
+      if (!text.includes('\n## elkjs - ')) this.error(`${licences} does not name elkjs`);
+      text += `\n## elkjs, under the GPL\n\nsaravus uses elkjs, unmodified, under the GNU General Public License 3.0 or later. Its source is at https://github.com/kieler/elkjs, under the tag of the version above, and is generated from https://github.com/eclipse-elk/elk.\n\n${readFileSync(new URL('../LICENSES/GPL-3.0.txt', import.meta.url), 'utf8').trim()}\n`;
       notice.source = text;
     },
   },
 });
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), fontLicences()],
+  plugins: [react(), tailwindcss(), moreLicences()],
   resolve: {
     alias: {
       // The fonts' latin files only, referenced from tokens.css.

@@ -10,6 +10,7 @@ WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web ./
+COPY LICENSES /src/LICENSES
 RUN npm run build
 
 FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
@@ -26,6 +27,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 COPY LICENSE NOTICE /
+COPY LICENSES /LICENSES
 COPY --from=build /out/saravus /usr/local/bin/saravus
 USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/saravus"]
@@ -33,7 +35,7 @@ ARG VERSION REVISION DATE
 LABEL org.opencontainers.image.title="saravus" \
       org.opencontainers.image.description="The journey of data through a lakehouse, live" \
       org.opencontainers.image.source="https://github.com/aimd54/saravus" \
-      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.version="$VERSION" \
       org.opencontainers.image.revision="$REVISION" \
       org.opencontainers.image.created="$DATE"

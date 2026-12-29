@@ -10,15 +10,23 @@ The web interface embedded in the binary bundles third-party code; its
 licences, the fonts' included, are served by the binary at /licenses.md.
 It embeds the Atkinson Hyperlegible Next and Mono fonts (Braille Institute
 of America), licensed under the SIL Open Font License 1.1. elkjs, used for
-the graph's layout, is licensed under the Eclipse Public License 2.0; its
-source is at https://github.com/kieler/elkjs.
+the graph's layout, is offered under the Eclipse Public License 2.0 or the
+GNU General Public License 3.0 or later; saravus uses it, unmodified, under
+the GNU General Public License. Its source is at
+https://github.com/kieler/elkjs, under the tag of the version that
+/licenses.md names, and is generated from that of the Eclipse Layout Kernel,
+https://github.com/eclipse-elk/elk.
 The binary also embeds OpenLineage's JSON schema for specification
 2-0-2, unmodified, licensed under the Apache License 2.0; its source is
 at https://github.com/OpenLineage/OpenLineage.
 
 Dependencies that ship no NOTICE file are not listed here. They remain
-governed by their own license terms, which this file does not modify. The
-Apache License itself is in LICENSE.
+governed by their own license terms, which this file does not modify.
+
+saravus itself is licensed under the GNU Affero General Public License,
+version 3 only, whose text is in LICENSE. The Apache License is in
+LICENSES/Apache-2.0.txt and the GNU General Public License in
+LICENSES/GPL-3.0.txt.
 
 ==============================================================================
 github.com/coreos/go-oidc/v3

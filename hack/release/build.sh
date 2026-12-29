@@ -96,6 +96,9 @@ done
 [[ "$(wc -l <"$FILES/checksums.txt")" == 8 ]] || die "checksums.txt names $(wc -l <"$FILES/checksums.txt") files, want 8"
 host="$(go env GOHOSTARCH)"
 tar -xzf "$FILES/saravus_${version}_linux_$host.tar.gz" -C "$RUN/try"
+for file in LICENSE NOTICE LICENSES/Apache-2.0.txt LICENSES/GPL-3.0.txt; do
+  cmp "$RUN/try/$file" "$file" || die "the archive's $file is not the repository's"
+done
 want="saravus $version (commit $RELEASE_COMMIT, built $date)"
 got="$("$RUN/try/saravus" version)"
 [[ "$got" == "$want" ]] || die "the archive's binary says '$got', want '$want'"

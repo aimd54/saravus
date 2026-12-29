@@ -7,6 +7,7 @@ package web_test
 
 import (
 	"io/fs"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -73,4 +74,24 @@ func wholeOFL(s string) bool {
 		s = rest
 	}
 	return true
+}
+
+// The interface names the licence it uses elkjs under, with its text.
+func TestTheLicencesHoldTheGPL(t *testing.T) {
+	ui, err := web.FS()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := fs.ReadFile(ui, "licenses.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gpl, err := os.ReadFile("../LICENSES/GPL-3.0.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, after, ok := strings.Cut(string(got), "\n## elkjs, under the GPL\n")
+	if !ok || !strings.Contains(after, strings.TrimSpace(string(gpl))) {
+		t.Error("licenses.md lacks the GPL for elkjs")
+	}
 }

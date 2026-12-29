@@ -131,8 +131,10 @@ The licences of the packages bundled into the interface's scripts, and of
 the embedded fonts, are served at `/licenses.md`, a file written during the
 interface's build. The build fails when a font's package has no licence
 file, and `make embed-check` fails when a font embedded in the binary lacks
-its text. `NOTICE` reproduces the NOTICE files of the Go modules linked into
-the binary, and names the embedded fonts and elkjs's source;
+its text. That file also holds the GPL, under which saravus uses elkjs
+([ADR-0042](adr/0042-the-agpl.md)). `NOTICE` reproduces the NOTICE files of the
+Go modules linked into the binary, and names the embedded fonts and elkjs's
+source;
 `hack/gennotice` generates it, and `make notice-check` fails when it no
 longer matches the module graph.
 

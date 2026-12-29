@@ -23,6 +23,7 @@ done
 # The rules enter the package through a link.
 OUT="$RUN/package" helm package charts/saravus -d /out
 tar -xzf "$RUN/package/saravus-0.0.0.tgz" -C "$RUN/package"
+cmp "$RUN/package/saravus/LICENSE" "$HERE/../../LICENSES/Apache-2.0.txt"
 (cd "$HERE/../.." && PACKAGED="$RUN/package/saravus" go test -count=1 -tags chart ./hack/chart)
 
 # One address for each kind: a schema looked for where it is not would be

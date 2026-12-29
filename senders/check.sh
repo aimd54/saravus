@@ -43,7 +43,7 @@ fetch "$JUNIT_JAR" "$JUNIT_SHA256"
 
 run() { docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$HERE:/senders:ro" -v "$BUILD:/build" "$@"; }
 
-run --network none -v "$HERE/../LICENSE:/LICENSE:ro" \
+run --network none \
   -e CLIENT="/build/deps/$(basename "$OPENLINEAGE_JAVA_JAR")" -e JUNIT="/build/deps/$(basename "$JUNIT_JAR")" \
   "$JDK_IMAGE" bash /senders/java/build.sh || die "the Java provider"
 

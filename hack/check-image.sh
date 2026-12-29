@@ -30,6 +30,7 @@ field() {
 }
 field 65532:65532 '{{.Config.User}}'
 field '["/usr/local/bin/saravus"]' '{{json .Config.Entrypoint}}'
+field AGPL-3.0-only '{{index .Config.Labels "org.opencontainers.image.licenses"}}'
 field "$version" '{{index .Config.Labels "org.opencontainers.image.version"}}'
 for label in title description source licenses revision created; do
   [[ -n "$(docker image inspect -f "{{index .Config.Labels \"org.opencontainers.image.$label\"}}" "$image")" ]] || die "the label $label is empty"
@@ -40,9 +41,9 @@ got="$(docker run --rm "${confined[@]}" "$image" version)" || die "'version' doe
 
 box="$(docker create "${confined[@]}" "$image" version)"
 docker export "$box" | tar -t >"$work/files"
-for file in LICENSE NOTICE; do
-  docker cp -q "$box:/$file" "$work/$file"
-  cmp "$work/$file" "$HERE/../$file" || die "/$file is not the repository's"
+for file in LICENSE NOTICE LICENSES/Apache-2.0.txt LICENSES/GPL-3.0.txt; do
+  docker cp -q "$box:/$file" "$work/licence" || die "there is no /$file"
+  cmp "$work/licence" "$HERE/../$file" || die "/$file is not the repository's"
 done
 docker rm "$box" >/dev/null
 box=""
@@ -70,6 +71,6 @@ curl -fsS --retry 30 --retry-delay 1 --retry-all-errors -o "$work/index.html" "h
   { docker logs "$box" >&2; die "the interface is not served: $(tail -n1 "$work/curl")"; }
 grep -q '<script type="module"' "$work/index.html" || die "the interface is not in the binary"
 curl -fsS -o "$work/licenses.md" "http://$address/licenses.md"
-[[ -s "$work/licenses.md" ]] || die "the interface's licences are not served"
+grep -q 'GNU GENERAL PUBLIC LICENSE' "$work/licenses.md" || die "the interface's licences are not served"
 
 echo "image: $image ($platform) passed, $(docker image inspect -f '{{.Size}}' "$image") bytes"

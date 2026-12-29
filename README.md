@@ -102,7 +102,7 @@ platform has run saravus yet.
 [Decision records](docs/adr/README.md) |
 [Contributing](CONTRIBUTING.md) |
 [Security](SECURITY.md) |
-[Apache-2.0 licence](LICENSE)
+[AGPL-3.0 licence](LICENSING.md)
 
 Saravus is the Roman name of the Saar, the longest stream feeding the Moselle;
 its Celtic root means "to flow". The project is independent and personal,
