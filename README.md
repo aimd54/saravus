@@ -74,6 +74,23 @@ anything further is a box that names only the team.
 [Compatibility](docs/compatibility.md) lists the versions that were tested, and
 what should work or cannot.
 
+## Beside other tools
+
+Other open-source projects read OpenLineage events too, and answer other
+questions:
+
+| Project | What it is for |
+|---|---|
+| [Marquez](https://marquezproject.ai) | Keeping the history of jobs, datasets and runs behind an API, with column lineage. The reference implementation of OpenLineage |
+| [DataHub](https://datahub.com), [OpenMetadata](https://open-metadata.org) | A catalog of the whole platform: search, owners, governance and data quality, with lineage and run history from many connectors |
+| saravus | The state of each hop behind one dashboard, now: what failed, what is late, and what is at risk downstream |
+
+saravus has no catalog, runs no data quality tests, does not show column
+lineage and notifies nobody. A platform that needs those can run it beside one
+of the others: OpenLineage's Java and Python clients have a `composite`
+transport that sends each event to several places. That setup has not been
+tried with saravus.
+
 ## Run it on your data
 
 saravus is one binary and a Postgres database, 16 or later. `saravus intake`
@@ -93,8 +110,9 @@ Every setting is in [saravus.example.yaml](docs/saravus.example.yaml).
 ## Status
 
 Early: settings and the API can still change between 0.x versions. The
-connections were tested against recordings of the real tools, and no complete
-platform has run saravus yet.
+connections are tested against recordings of the real tools. In a short live
+trial, the tools themselves sent the events of one journey, from a Kafka topic
+to a Superset dashboard. No production platform has run saravus yet.
 
 ## More
 
