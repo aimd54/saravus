@@ -10,11 +10,11 @@ Fixes go into a new release. Only the latest one is supported.
 
 The release workflow signs the image, the chart and `checksums.txt` with
 cosign, without a long-lived key, and GitHub holds attestations of how each
-was built. The commands need cosign 3 and the GitHub CLI. Replace `0.2.0` with
+was built. The commands need cosign 3 and the GitHub CLI. Replace `0.3.0` with
 the version.
 
 ```sh
-version=0.2.0
+version=0.3.0
 identity="https://github.com/aimd54/saravus/.github/workflows/release.yml@refs/tags/v$version"
 issuer=https://token.actions.githubusercontent.com
 ```

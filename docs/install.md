@@ -15,7 +15,7 @@ Once the steps below have made the namespace, the Secrets and the two files:
 
 ```sh
 helm upgrade --install saravus oci://ghcr.io/aimd54/charts/saravus \
-  --version 0.2.0 --namespace saravus \
+  --version 0.3.0 --namespace saravus \
   -f values.yaml --set-file config=saravus.yaml
 ```
 

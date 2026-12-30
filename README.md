@@ -25,7 +25,7 @@ with tools that send [OpenLineage](https://openlineage.io) events.
 The demo runs over invented journeys, with no cluster and no database:
 
 ```bash
-docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/aimd54/saravus:0.2.0 \
+docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/aimd54/saravus:0.3.0 \
   demo --addr 0.0.0.0:8080 --step 1
 ```
 
