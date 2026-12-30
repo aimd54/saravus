@@ -76,11 +76,12 @@ until_true() {
     sleep 1
   done
 }
-# client NAMESPACE CMD...: run CMD in the pod of that namespace.
+# client NAMESPACE CMD...: run CMD in the pod of that namespace. It has no
+# stdin: kubectl exec can lose what it is given there and exit 0.
 client() {
   local pod=client
   if [[ "$1" == team-sales ]]; then pod=engine; fi
-  kc -n "$1" exec -i "$pod" -- "${@:2}"
+  kc -n "$1" exec "$pod" -- "${@:2}"
 }
 # sender: what the engine's pod sent, what it is doing, and what is recorded.
 sender() {
@@ -106,7 +107,7 @@ allowed() {
   until_true "$1" 30 answers "$2" "$3"
   log "$1: 200"
 }
-sql() { kc -n postgres exec -i deployment/postgres -- psql -qtAX -v ON_ERROR_STOP=1 -U postgres -d saravus -c "$1"; }
+sql() { kc -n postgres exec deployment/postgres -- psql -qtAX -v ON_ERROR_STOP=1 -U postgres -d saravus -c "$1"; }
 pods() { kc -n saravus get pods -l "app.kubernetes.io/component=$1" --field-selector=status.phase=Running -o jsonpath="$2"; }
 settings=(-f hack/chart/values/e2e.yaml --set image.tag=one)
 upgrade() { helm upgrade --install saravus charts/saravus -n saravus "${settings[@]}" --wait --timeout 5m "$@" >"$RUN/helm.log" 2>&1 || { cat "$RUN/helm.log" >&2; die "helm upgrade"; }; }
@@ -169,7 +170,8 @@ nodes="$(pods intake '{range .items[*]}{.spec.nodeName}{"\n"}{end}' | sort -u | 
 [[ "$nodes" == 2 ]] || die "intake's two pods are on $nodes nodes"
 
 log "one event, with the token of a ServiceAccount"
-client team-sales sh -c 'cat >/tmp/flow.sh' <"$E2E/flow.sh"
+# shellcheck disable=SC2016
+client team-sales sh -c 'printf "%s\n" "$1" >/tmp/flow.sh' sh "$(cat "$E2E/flow.sh")"
 # unsigned URL: the answer to an event without a token.
 unsigned() { client team-sales curl -s -o /dev/null --connect-timeout 2 -m 5 -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' "$1/api/v1/lineage"; }
 # A pod is ready a moment before each node lets connections through to it.
@@ -360,8 +362,8 @@ until_true "Postgres gone" 60 postgres_gone
 kc -n saravus rollout restart deployment/saravus-intake >/dev/null
 sleep 25
 # shellcheck disable=SC2016
-answer="$(client team-sales sh -c 'curl -s -m 30 -D - -o /dev/null -H "Authorization: Bearer $(cat /var/run/secrets/saravus/token)" -H "Content-Type: application/json" -d @- '"$INTAKE/api/v1/lineage" \
-  <<<'{"eventTime":"2026-12-25T00:00:00Z","producer":"https://github.com/aimd54/saravus","schemaURL":"https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent","eventType":"COMPLETE","run":{"runId":"00000003-0000-4000-8000-000000000001"},"job":{"namespace":"team-sales","name":"outage"}}')"
+answer="$(client team-sales sh -c 'curl -s -m 30 -D - -o /dev/null -H "Authorization: Bearer $(cat /var/run/secrets/saravus/token)" -H "Content-Type: application/json" -d "$1" "$2"' sh \
+  '{"eventTime":"2026-12-25T00:00:00Z","producer":"https://github.com/aimd54/saravus","schemaURL":"https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent","eventType":"COMPLETE","run":{"runId":"00000003-0000-4000-8000-000000000001"},"job":{"namespace":"team-sales","name":"outage"}}' "$INTAKE/api/v1/lineage")"
 [[ "$answer" == *" 503 "* && "$answer" == *Retry-After:* ]] || die "an event during the outage: $answer"
 expect "web during the outage" 200 gateway "$WEB/api/v1/journeys"
 ready="$(kc -n saravus get pods -l app.kubernetes.io/component=intake -o jsonpath='{range .items[*]}{.status.containerStatuses[0].ready} {.status.containerStatuses[0].restartCount}{"\n"}{end}' | sort)"
