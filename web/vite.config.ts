@@ -12,16 +12,17 @@ const files = (pkg: string) => fileURLToPath(new URL(`./node_modules/${pkg}/file
 
 const licences = 'licenses.md';
 
-// Vite's licence file covers the packages scripts import; this adds the
-// package of every font the build emits, and fails without its licence. It
-// adds the GPL, the licence of the two elkjs offers that saravus uses.
+// Vite's licence file covers the packages scripts import; this adds
+// tailwindcss, whose base styles are in the stylesheet, and the package of
+// every font the build emits, and fails without the licence of one. It adds
+// the GPL, the licence of the two elkjs offers that saravus uses.
 const moreLicences = (): Plugin => ({
   name: 'saravus:more-licences',
   apply: 'build',
   generateBundle: {
     order: 'post',
     handler(_, bundle) {
-      const packages = new Set<string>();
+      const packages = new Set(['tailwindcss']);
       for (const file of Object.values(bundle)) {
         if (file.type !== 'asset' || !/\.(woff2?|ttf|otf)$/.test(file.fileName)) continue;
         const pkg = file.originalFileNames.map((n) => /node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(n)?.[1]).find(Boolean);

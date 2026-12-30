@@ -95,3 +95,19 @@ func TestTheLicencesHoldTheGPL(t *testing.T) {
 		t.Error("licenses.md lacks the GPL for elkjs")
 	}
 }
+
+// The stylesheet holds Tailwind's base styles, so its licence is served too.
+func TestTheLicencesHoldTailwinds(t *testing.T) {
+	ui, err := web.FS()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := fs.ReadFile(ui, "licenses.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, after, ok := strings.Cut(string(got), "\n## tailwindcss - ")
+	if !ok || !strings.Contains(after, "Copyright (c) Tailwind Labs, Inc.") {
+		t.Error("licenses.md lacks the licence of tailwindcss")
+	}
+}

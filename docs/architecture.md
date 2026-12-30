@@ -127,9 +127,9 @@ and adds eight, and step 2 rolls it back. The table with 300 readers is at
 `/journey/wr-orders?direction=both&depth=4`, and one of its readers fails at
 step 1. The home page leaves those readers out.
 
-The licences of the packages bundled into the interface's scripts, and of
-the embedded fonts, are served at `/licenses.md`, a file written during the
-interface's build. The build fails when a font's package has no licence
+The licences of the packages bundled into the interface's scripts and
+stylesheet, and of the embedded fonts, are served at `/licenses.md`, a file
+written during the interface's build. The build fails when a font's package has no licence
 file, and `make embed-check` fails when a font embedded in the binary lacks
 its text. That file also holds the GPL, under which saravus uses elkjs
 ([ADR-0042](adr/0042-the-agpl.md)). `NOTICE` reproduces the NOTICE files of the
