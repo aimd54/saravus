@@ -1,6 +1,6 @@
 <!-- markdownlint-disable MD033 MD041 -->
-<img align="right" src="docs/assets/mark-light.svg#gh-light-mode-only" alt="" width="72" height="72">
-<img align="right" src="docs/assets/mark-dark.svg#gh-dark-mode-only" alt="" width="72" height="72">
+<img align="right" src="docs/assets/mark-light.svg#gh-light-mode-only" alt="" width="56" height="56">
+<img align="right" src="docs/assets/mark-dark.svg#gh-dark-mode-only" alt="" width="56" height="56">
 <!-- markdownlint-enable MD033 MD041 -->
 
 # saravus
