@@ -134,8 +134,8 @@ file, and `make embed-check` fails when a font embedded in the binary lacks
 its text. That file also holds the GPL, under which saravus uses elkjs
 ([ADR-0042](adr/0042-the-agpl.md)). `NOTICE` reproduces the NOTICE files of the
 Go modules linked into the binary, and names the embedded fonts and elkjs's
-source;
-`hack/gennotice` generates it, and `make notice-check` fails when it no
+source. `LICENSES/go-modules.txt` holds the licences of those modules and of Go.
+`hack/gennotice` generates both, and `make notice-check` fails when one no
 longer matches the module graph.
 
 ## Intake

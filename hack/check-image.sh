@@ -41,7 +41,7 @@ got="$(docker run --rm "${confined[@]}" "$image" version)" || die "'version' doe
 
 box="$(docker create "${confined[@]}" "$image" version)"
 docker export "$box" | tar -t >"$work/files"
-for file in LICENSE NOTICE LICENSES/Apache-2.0.txt LICENSES/GPL-3.0.txt; do
+for file in LICENSE NOTICE LICENSES/Apache-2.0.txt LICENSES/GPL-3.0.txt LICENSES/go-modules.txt; do
   docker cp -q "$box:/$file" "$work/licence" || die "there is no /$file"
   cmp "$work/licence" "$HERE/../$file" || die "/$file is not the repository's"
 done

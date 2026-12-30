@@ -20,8 +20,8 @@ The binary also embeds OpenLineage's JSON schema for specification
 2-0-2, unmodified, licensed under the Apache License 2.0; its source is
 at https://github.com/OpenLineage/OpenLineage.
 
-Dependencies that ship no NOTICE file are not listed here. They remain
-governed by their own license terms, which this file does not modify.
+The licences of the Go modules linked into the binary, and that of Go itself,
+are in LICENSES/go-modules.txt.
 
 saravus itself is licensed under the GNU Affero General Public License,
 version 3 only, whose text is in LICENSE. The Apache License is in

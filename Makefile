@@ -87,11 +87,11 @@ tidy-check: ## Fail if go.mod or go.sum are not tidy
 	go mod tidy -diff
 
 .PHONY: notice
-notice: ## Regenerate NOTICE from the modules linked into the binary
+notice: ## Regenerate NOTICE and LICENSES/go-modules.txt from the modules linked into the binary
 	go run ./hack/gennotice
 
 .PHONY: notice-check
-notice-check: ## Fail if NOTICE no longer matches the module graph
+notice-check: ## Fail if either no longer matches the module graph
 	go run ./hack/gennotice -check
 
 .PHONY: headers-check

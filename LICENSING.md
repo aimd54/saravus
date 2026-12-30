@@ -12,7 +12,7 @@ licence texts decide.
 | `charts/`: the Helm chart | [Apache-2.0](charts/saravus/LICENSE) |
 | `alerts/`: the alert rules | [Apache-2.0](alerts/LICENSE) |
 | The database migrations 0001 to 0012, which v0.2.0 released | [Apache-2.0](LICENSES/Apache-2.0.txt) |
-| Third-party code | its own, as [NOTICE](NOTICE) and the interface's `/licenses.md` say |
+| Third-party code | its own, as [NOTICE](NOTICE), [LICENSES/go-modules.txt](LICENSES/go-modules.txt) and the interface's `/licenses.md` say |
 
 A file's header names its licence. Files that can hold none, such as JSON, are
 under the licence of their folder, unless they come from a third party.
