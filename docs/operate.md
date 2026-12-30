@@ -117,10 +117,10 @@ the last 84 of each job. Set `runsDays: 365` in the same upgrade to keep them.
 
 ## Going back
 
-A version refuses a configuration with a section it does not know, such as
-`retention` before the version that brought it. `helm rollback` brings back the
+A version refuses a configuration with a section or a key it does not know,
+such as `retention` or `sourceURL` before the version that brought it. `helm rollback` brings back the
 configuration of the release it returns to. With `helm upgrade` to an older
-version, remove the section first.
+version, remove it first.
 
 The version before runs on the schema of the next minor one, so `helm
 rollback saravus` is enough after an upgrade by one minor version. If a

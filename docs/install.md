@@ -154,8 +154,11 @@ kubectl --namespace saravus rollout status deployment/saravus-intake
 kubectl --namespace saravus rollout status deployment/saravus-web
 ```
 
-A pod is ready once the database's schema is up to date, and `web` once it
-has read the store too. One that stays unready says why in its log.
+A pod is ready once the database's schema is up to date. `intake` also waits
+for the keys of its senders' issuers, for 30 seconds at most, and `web` until
+it has read the store. One that stays unready says why in its log. An `intake`
+that is ready may lack the keys of an issuer: [operate.md](operate.md) says
+how to tell.
 
 Ready pods do not show that events arrive. Set up one sender
 ([senders.md](senders.md)), run one job, and look for its table in the
@@ -175,3 +178,7 @@ that ends TLS, with `SARAVUS_DATABASE_URL` in their environment. The proxy
 must not compress `web`'s answers under `/api/`
 ([operate.md](operate.md#behind-a-proxy-or-a-gateway)).
 [architecture.md](architecture.md) lists their flags.
+
+Where `intake` runs, set `options timeout:2` in `/etc/resolv.conf`, as the
+chart does for its pods. A lost DNS query is then sent again after 2 seconds.
+The default is 5, which is all the time that a fetch of an issuer's keys has.
