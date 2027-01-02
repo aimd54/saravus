@@ -33,8 +33,18 @@ func crash(t *testing.T, s *Store) {
 	}
 	defer func() { _ = a.Close(ctx) }()
 	var pid int
-	if err := a.QueryRow(ctx, "SELECT pid FROM pg_stat_activity WHERE datname = $1 AND state <> 'idle' LIMIT 1", s.pool.Config().ConnConfig.Database).Scan(&pid); err != nil {
-		t.Fatal(err)
+	// Events are written in groups, and between two groups every session is idle.
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(time.Millisecond) {
+		err := a.QueryRow(ctx, "SELECT pid FROM pg_stat_activity WHERE datname = $1 AND state <> 'idle' LIMIT 1", s.pool.Config().ConnConfig.Database).Scan(&pid)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatal(err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no session is writing")
+		}
 	}
 	_, err = a.Exec(ctx, fmt.Sprintf("COPY (SELECT) TO PROGRAM 'kill -9 %d'", pid))
 	for range 500 {
@@ -63,6 +73,13 @@ func TestEveryAcknowledgedEventSurvivesACrash(t *testing.T) {
 	var stored, lost atomic.Int64
 	var stop atomic.Bool
 	var wg sync.WaitGroup
+	// The senders end before the store closes, even when the test fails early.
+	halt := func() {
+		stop.Store(true)
+		wg.Wait()
+		rec.Close()
+	}
+	defer halt()
 	for i := range 64 {
 		wg.Go(func() {
 			for n := 0; !stop.Load(); n++ {
@@ -90,9 +107,7 @@ func TestEveryAcknowledgedEventSurvivesACrash(t *testing.T) {
 		}
 		crash(t, s)
 	}
-	stop.Store(true)
-	wg.Wait()
-	rec.Close()
+	halt()
 	if lost.Load() == 0 {
 		t.Fatal("no event was turned away, so nothing crashed")
 	}
