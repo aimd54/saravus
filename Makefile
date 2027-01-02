@@ -155,6 +155,10 @@ characterize-ends: ## Record how a cancelled, a failed and a finished Flink job 
 characterize-outages: ## Check what each client does while intake fails (Docker; about 45 minutes; ENGINES="spark" for one)
 	POSTGRES_IMAGE='$(POSTGRES_IMAGE)' OUTAGE_ENGINES='$(ENGINES)' hack/characterize/tokens/run.sh outage
 
+.PHONY: characterize-both
+characterize-both: ## Check what reaches saravus and another server when one of them fails (Docker; about 45 minutes; ENGINES="spark" for one)
+	POSTGRES_IMAGE='$(POSTGRES_IMAGE)' OUTAGE_ENGINES='$(ENGINES)' hack/characterize/tokens/run.sh both
+
 .PHONY: characterize-trino
 characterize-trino: ## Record what Trino's HTTP event listener sends (Docker; several minutes)
 	hack/characterize/listener/run.sh

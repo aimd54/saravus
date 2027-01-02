@@ -95,6 +95,13 @@
   fails when an outcome differs from
   `hack/characterize/tokens/outage.txt`; `ENGINES=spark` runs one engine.
   Run it after changing the pin of an engine or of OpenLineage.
+- `make characterize-both` checks, in containers, what reaches each of two
+  destinations when one of them fails, then has each engine send to
+  `saravus intake` and to Marquez with each stopped in turn. It takes about
+  45 minutes and fails when an outcome differs from
+  `hack/characterize/tokens/both.txt`; `ENGINES=spark` runs one engine.
+  Run it after changing a provider, or the pin of an engine or of
+  OpenLineage.
 - `make characterize-trino` records what Trino's HTTP event listener
   sends for writes, failures, an Airflow task and Superset's dashboards,
   and replaces `internal/fixtures/listener/`. It needs Docker, about

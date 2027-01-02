@@ -88,8 +88,10 @@ questions:
 saravus has no catalog, runs no data quality tests, does not show column
 lineage and notifies nobody. A platform that needs those can run it beside one
 of the others: OpenLineage's Java and Python clients have a `composite`
-transport that sends each event to several places. That setup has not been
-tried with saravus.
+transport that sends each event to several places. Spark, Flink and Airflow
+were run with it, sending to saravus and to Marquez, with each of the two
+stopped in turn: [the settings](docs/senders.md#sending-to-another-tool-as-well)
+keep a failure of one from losing events for the other.
 
 ## Run it on your data
 

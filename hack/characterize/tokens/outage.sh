@@ -6,6 +6,8 @@
 # refuses connections, for 4 or 18 seconds from its first request, and how
 # long that holds the engine. The outcomes must be those of outage.txt.
 OUTAGE="$OUT/outage"
+# shellcheck source=timings.sh
+. "$TOKENS/timings.sh"
 mkdir -p "$OUTAGE"
 : > "$OUTAGE/attempts.ndjson"
 : > "$OUTAGE/timings.txt"
@@ -17,12 +19,6 @@ fault() {
   printf '%s\n' "$*" > "$OUTAGE/fault.part"
   command mv -f "$OUTAGE/fault.part" "$OUTAGE/fault"
   until [[ "$(cat "$OUTAGE/armed" 2>/dev/null)" == "$1" ]]; do sleep 0.1; done
-}
-now() { date +%s%3N; }
-# timed NAME WHAT START: note the seconds since START, from now.
-timed() {
-  local ms=$(($(now) - $3))
-  printf '%s %s took %d.%d s\n' "$1" "$2" $((ms / 1000)) $((ms % 1000 / 100)) >> "$OUTAGE/timings.txt"
 }
 # settled IDLE: whether the server has seen something for this fault, and
 # then nothing for IDLE seconds.

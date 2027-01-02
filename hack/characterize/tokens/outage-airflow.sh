@@ -7,27 +7,6 @@
 # shellcheck source=airflow-app.sh
 . "$TOKENS/airflow-app.sh"
 export AIRFLOW_LINEAGE_URL=http://127.0.0.1:5003 AIRFLOW_LINEAGE_ENDPOINT=/api/v1/lineage
-# held RUN NAME: note how long sending held the task before its work and
-# after it: from the client's creation to the end of that part of the log.
-held() {
-  task_logs "$1"
-  python3 -I - "$OUT/airflow-task-$1.log" "$2" >> "$OUTAGE/timings.txt" <<'PY' || die "timing the task of $1"
-import datetime, json, sys
-file, name = sys.argv[1:]
-seconds, since = [], None
-for line in open(file):
-    entry = json.loads(line)
-    at = datetime.datetime.fromisoformat(entry["timestamp"])
-    if entry["event"].startswith("OpenLineageClient will use"):
-        since = at
-    elif entry["event"] == "::endgroup::" and since:
-        seconds.append((at - since).total_seconds())
-        since = None
-before, after = seconds
-print(f"{name}/start the task's work waited {before:.1f} s")
-print(f"{name}/end the task stayed {after:.1f} s after its work")
-PY
-}
 for settings in default longer; do
   if [[ "$settings" == longer ]]; then
     export AIRFLOW_RETRY='{"backoff_factor": 1}' AIRFLOW_EMIT_TIMEOUT=40 AIRFLOW_OVERTIME=60

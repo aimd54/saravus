@@ -3,8 +3,10 @@
 """Stands in for intake while it fails. The file DIR/fault holds
 "NAME KIND SECONDS": from the first request after it changes, KIND's
 failure lasts SECONDS, then requests are accepted again. KIND is 503 or
-429, answered with Retry-After: 5, or refused, where nothing listens on
-the port. Each attempt is one line of DIR/attempts.ndjson."""
+429, answered with Retry-After: 5; refused, where nothing listens on the
+port; hang, where a request is read and never answered; or slow, where it
+is accepted after 3 seconds. Each attempt is one line of
+DIR/attempts.ndjson, which says whether it carried a token."""
 
 import json
 import sys
@@ -36,8 +38,14 @@ class Intake(BaseHTTPRequestHandler):
     def do_POST(self):
         event = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         with lock:
-            status = int(fault["kind"]) if failing() else 200
-            note(status, type=event["eventType"], job=event["job"]["name"], run=event["run"]["runId"], time=event["eventTime"])
+            kind = fault["kind"] if failing() else "none"
+            status = {"none": 200, "slow": 200, "hang": "hung"}.get(kind) or int(kind)
+            note(status, token="Authorization" in self.headers, type=event["eventType"], job=event["job"]["name"], run=event["run"]["runId"], time=event["eventTime"])
+        if kind == "hang":
+            time.sleep(60)  # longer than any client waits
+            return
+        if kind == "slow":
+            time.sleep(3)
         self.send_response(status)
         if status != 200:
             self.send_header("Retry-After", "5")

@@ -33,3 +33,23 @@ step() {
   : > "$OUT/control/spark-$1"
   wait_for "Spark's action $1 is done" 120 test -e "$OUT/control/spark-$1.done"
 }
+
+# spark_both NAME SARAVUS OTHER STEP...: start an application that sends to
+# both addresses, with a token to the first.
+spark_both() {
+  local name="$1" saravus="$2" other="$3"
+  shift 3
+  dc run -d --name "saravus-char-token-$name" spark --name token-actions --jars "$OL_JAR,$PROVIDER_JAR" \
+    --conf spark.extraListeners=io.openlineage.spark.agent.OpenLineageSparkListener \
+    --conf spark.openlineage.namespace=team-sales \
+    --conf spark.openlineage.transport.type=composite \
+    --conf spark.openlineage.transport.transports.saravus.type=http \
+    --conf "spark.openlineage.transport.transports.saravus.url=$saravus" \
+    --conf spark.openlineage.transport.transports.saravus.endpoint=/api/v1/lineage \
+    --conf spark.openlineage.transport.transports.saravus.auth.type=io.github.aimd54.saravus.openlineage.FileTokenProvider \
+    --conf spark.openlineage.transport.transports.saravus.auth.tokenFile=/secret/token \
+    --conf spark.openlineage.transport.transports.other.type=http \
+    --conf "spark.openlineage.transport.transports.other.url=$other" \
+    --conf spark.openlineage.transport.transports.other.endpoint=/api/v1/lineage \
+    /harness/spark/actions.py "$@" > "$OUT/up-$name.log" 2>&1 || die "starting $name (see $OUT/up-$name.log)"
+}

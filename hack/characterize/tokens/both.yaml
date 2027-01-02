@@ -1,0 +1,63 @@
+# Copyright The saravus Authors
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Added to compose.yaml for the runs with two destinations: each engine
+# sends through OpenLineage's composite transport, to saravus with a token
+# and to another server without one: two failing servers, then intake and
+# Marquez.
+services:
+  to-saravus: &destination
+    image: ${SPARK_IMAGE}
+    network_mode: service:capture
+    user: "${HOST_UID}:${HOST_GID}"
+    entrypoint: [python3, -I, /harness/outage.py, /outage/saravus, "5003"]
+    volumes:
+      - ./outage.py:/harness/outage.py:ro
+      - ../.run/tokens/both:/outage
+  to-other:
+    <<: *destination
+    entrypoint: [python3, -I, /harness/outage.py, /outage/other, "5004"]
+
+  jobmanager: &flink
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: localhost
+        taskmanager.host: localhost
+        taskmanager.numberOfTaskSlots: 3
+        execution.checkpointing.interval: 2s
+        restart-strategy.type: none
+        execution.job-status-changed-listeners: io.openlineage.flink.listener.OpenLineageJobStatusChangedListenerFactory
+        openlineage.job.namespace: team-ingest
+        openlineage.flink.enableDetachedJobTracking: true
+        openlineage.flink.disableCheckpointTracking: true
+        openlineage.trackingIntervalInSeconds: 3
+        openlineage.transport.type: composite
+        openlineage.transport.transports.saravus.type: http
+        openlineage.transport.transports.saravus.url: ${SARAVUS_URL:-http://127.0.0.1:5003}
+        openlineage.transport.transports.saravus.endpoint: /api/v1/lineage
+        openlineage.transport.transports.saravus.auth.type: io.github.aimd54.saravus.openlineage.FileTokenProvider
+        openlineage.transport.transports.saravus.auth.tokenFile: /secret/token
+        openlineage.transport.transports.other.type: http
+        openlineage.transport.transports.other.url: ${OTHER_URL:-http://127.0.0.1:5004}
+        openlineage.transport.transports.other.endpoint: /api/v1/lineage
+  taskmanager: *flink
+
+  airflow:
+    environment:
+      AIRFLOW__OPENLINEAGE__TRANSPORT: >-
+        {"type": "composite", "transports": {
+        "saravus": {"type": "http", "url": "${SARAVUS_URL:-http://127.0.0.1:5003}", "endpoint": "/api/v1/lineage",
+        "auth": {"type": "saravus_openlineage.FileTokenProvider", "tokenFile": "/secret/token"},
+        "retry": ${AIRFLOW_RETRY}},
+        "other": {"type": "http", "url": "${OTHER_URL:-http://127.0.0.1:5004}", "endpoint": "/api/v1/lineage",
+        "retry": ${AIRFLOW_RETRY}}}}
+
+  # Its image fixes the role, the password and the database, all marquez.
+  marquez:
+    image: marquezproject/marquez:0.51.1@sha256:0721c976cff17d8b14f7949d85d6dac9c7ea37cb9fe857caa19833730fcb1a50
+    network_mode: service:capture
+    environment:
+      MARQUEZ_PORT: "5005"
+      MARQUEZ_ADMIN_PORT: "5006"
+      POSTGRES_HOST: 127.0.0.1
+      SEARCH_ENABLED: "false"

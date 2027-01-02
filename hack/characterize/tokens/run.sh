@@ -10,12 +10,13 @@
 # the engine sends to saravus's intake with signed tokens that expire and
 # are renewed. What arrived stays in .run/tokens.
 #
-#   hack/characterize/tokens/run.sh [spark|flink|airflow|ends|outage]...
+#   hack/characterize/tokens/run.sh [spark|flink|airflow|ends|outage|both]...
 #
 # Without an argument it runs the three engines, one after the other, and
 # writes nothing into the repository. ends records how Flink's jobs end
 # and replaces internal/fixtures/ends. outage checks what each client does
-# while intake fails, for the engines in OUTAGE_ENGINES.
+# while intake fails, and both what it does with two destinations while one
+# of them fails, for the engines in OUTAGE_ENGINES.
 set -euo pipefail
 
 TOKENS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -35,12 +36,13 @@ set +a
 
 OUT="$RUN/tokens"
 EVENTS="$OUT/capture/events.ndjson"
-dc() { docker compose -p saravus-char-token -f "$TOKENS/compose.yaml" --env-file "$HERE/pins.env" "$@"; }
+compose=(-f "$TOKENS/compose.yaml")
+dc() { docker compose -p saravus-char-token "${compose[@]}" --env-file "$HERE/pins.env" "$@"; }
 
 engines=("$@")
 ((${#engines[@]})) || engines=(spark flink airflow)
 for engine in "${engines[@]}"; do
-  [[ "$engine" =~ ^(spark|flink|airflow|ends|outage)$ ]] || die "unknown engine $engine"
+  [[ "$engine" =~ ^(spark|flink|airflow|ends|outage|both)$ ]] || die "unknown engine $engine"
 done
 
 [[ -z "$(dc ps -aq)" ]] || die "the project saravus-char-token has containers already; remove them first"

@@ -253,6 +253,103 @@ so the two do not mix. Transport settings kept only in
 `spark-defaults.conf`, with the injection on, are **untested**: turn the
 injection off there.
 
+## Sending to another tool as well
+
+OpenLineage's clients have a `composite` transport, which sends each event to
+several places. With it, an engine can send to saravus and to another tool that
+reads OpenLineage events. Each destination has a name, here `saravus` and
+`other`, and settings of its own, so saravus's token goes to saravus only.
+
+`make characterize-both` ran the settings below on the versions named above.
+Each engine sent a run to `saravus intake` and to Marquez 0.51.1, which received
+the same events. With either one stopped, the other received all of them.
+
+**Spark**: replace the `spark.openlineage.transport` settings with these.
+
+```sh
+  --conf spark.openlineage.transport.type=composite \
+  --conf spark.openlineage.transport.transports.saravus.type=http \
+  --conf spark.openlineage.transport.transports.saravus.url=https://saravus-intake.internal \
+  --conf spark.openlineage.transport.transports.saravus.endpoint=/api/v1/lineage \
+  --conf spark.openlineage.transport.transports.saravus.auth.type=io.github.aimd54.saravus.openlineage.FileTokenProvider \
+  --conf spark.openlineage.transport.transports.saravus.auth.tokenFile=/var/run/secrets/saravus/token \
+  --conf spark.openlineage.transport.transports.other.type=http \
+  --conf spark.openlineage.transport.transports.other.url=https://marquez.internal \
+  --conf spark.openlineage.transport.transports.other.endpoint=/api/v1/lineage \
+```
+
+**Flink**: replace the `openlineage.transport` settings, for the client and the
+JobManager.
+
+```yaml
+openlineage.transport.type: composite
+openlineage.transport.transports.saravus.type: http
+openlineage.transport.transports.saravus.url: https://saravus-intake.internal
+openlineage.transport.transports.saravus.endpoint: /api/v1/lineage
+openlineage.transport.transports.saravus.auth.type: io.github.aimd54.saravus.openlineage.FileTokenProvider
+openlineage.transport.transports.saravus.auth.tokenFile: /var/run/secrets/saravus/token
+openlineage.transport.transports.other.type: http
+openlineage.transport.transports.other.url: https://marquez.internal
+openlineage.transport.transports.other.endpoint: /api/v1/lineage
+```
+
+**Airflow**: set the retries and the time limits too. Without them, a failure
+of the first destination loses events for the second.
+
+```sh
+AIRFLOW__OPENLINEAGE__TRANSPORT='{"type": "composite", "transports": {"saravus": {"type": "http", "url": "https://saravus-intake.internal", "endpoint": "/api/v1/lineage", "auth": {"type": "saravus_openlineage.FileTokenProvider", "tokenFile": "/var/run/secrets/saravus/token"}, "retry": {"backoff_factor": 1, "read": 1}}, "other": {"type": "http", "url": "https://marquez.internal", "endpoint": "/api/v1/lineage", "retry": {"backoff_factor": 1, "read": 1}}}}'
+AIRFLOW__OPENLINEAGE__EXECUTION_TIMEOUT=40
+AIRFLOW__CORE__TASK_SUCCESS_OVERTIME=60
+```
+
+Leave `continueOnFailure` and `withThreadPool` (Spark and Flink) and
+`continue_on_failure` and `continue_on_success` (Airflow) at their defaults,
+which are true. Without them, one destination's answer can keep an event from
+the other.
+
+### When one of the two fails
+
+The destination that fails loses what
+[a single one would](#when-intake-is-unavailable). What the other receives, when
+the first fails for 18 seconds:
+
+| Sender | The other destination receives |
+|---|---|
+| Spark, Flink | every event |
+| Airflow, the settings above | every event |
+| Airflow, default settings | every event of DAG runs; no task event when the destination listed first answers 503 or never answers |
+
+Spark and Flink send to both at once. Airflow sends to one after the other, in
+the order of the settings, and tries the first again before it turns to the
+second. By default Airflow stops a task's sending after 10 seconds, when the
+first destination may still be retried. `"read": 1` limits the attempts at a
+server that accepts a connection and does not answer: two, of 5 seconds each.
+
+Either destination can hold the engine, whichever of the two it is:
+
+| One destination | Spark, per event, outside its actions | Flink, submitting and cancelling | Airflow, before and after a task, default | Airflow, the settings above |
+|---|---|---|---|---|
+| answers 503 | up to 5 seconds | 4 seconds longer each | 13 seconds each | 20 seconds each |
+| refuses connections | nothing | nothing | 9 seconds each | 30 seconds each |
+| never answers | 5 seconds | 4 seconds longer each | 13 seconds each | 10 seconds each |
+| answers after 3 seconds | 3 seconds | 2 seconds longer each | 3 seconds each | 3 seconds each |
+
+A Spark application waits at its end for the events still queued: with a
+destination that never answered, it ended about 20 seconds after its last
+action. In Airflow the times of two failing destinations add up, until the limit
+(**untested**).
+
+A destination that never answers may have stored the event all the same. Airflow
+sends it again, so the other tool may receive it more than once. intake stores
+it once.
+
+### Spark jobs that Airflow starts
+
+With `AIRFLOW__OPENLINEAGE__SPARK_INJECT_TRANSPORT_INFO=True`, Airflow passes
+both destinations on to the Spark job, without saravus's token. The other tool
+receives the job's events, and intake answers 401 to each. Give the job both
+destinations in its `conf`, as for [one](#spark-jobs-started-from-airflow).
+
 ## When a token is missing or refused
 
 No engine stops or slows its work for an event lost this way, and none
@@ -344,8 +441,9 @@ worker slot longer, once before its work and once after:
 | refused connections | 9 seconds each, both events lost | 30 seconds each, both events arrive |
 
 A longer outage still loses a task's events, after about 25 seconds of 503
-or 30 seconds of refused connections on each side. An address that never
-answers holds a task until the limit is reached (**untested**).
+or 30 seconds of refused connections on each side. A server that accepts
+connections and never answers holds a task until the limit is reached, and
+for 3 seconds more.
 
 The end of a DAG run does not wait for its last task's event: every run
 was marked successful within 5 seconds of the task's work.
